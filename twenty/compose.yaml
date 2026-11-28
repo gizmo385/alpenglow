@@ -2,7 +2,7 @@ name: twenty
 
 services:
   server:
-    image: twentycrm/twenty:v2.62.0@sha256:251d83ffa37c8916aaa7cd129ddb6829a941b2e2858747479579980d4e8f56a4
+    image: twentycrm/twenty:v2.65.0@sha256:12ba515d431a7bc24b843fc7d9f4888ae432969023dea4d5c00c7c19f2545f9f
     volumes:
       - server-local-data:/app/packages/twenty-server/.local-storage
     env_file:
@@ -25,7 +25,7 @@ services:
       caddy.reverse_proxy: "@crm {{upstreams http 3000}}"
 
   worker:
-    image: twentycrm/twenty:v2.62.0@sha256:251d83ffa37c8916aaa7cd129ddb6829a941b2e2858747479579980d4e8f56a4
+    image: twentycrm/twenty:v2.65.0@sha256:12ba515d431a7bc24b843fc7d9f4888ae432969023dea4d5c00c7c19f2545f9f
     volumes:
       - server-local-data:/app/packages/twenty-server/.local-storage
     command: ["yarn", "worker:prod"]
