@@ -156,8 +156,9 @@ const FALLBACK: PhosphorIcon = CubeTransparentIcon;
 function normalize(name: string | null | undefined): string {
   if (!name) return "";
   return name
-    .replace(/\bph-fill\b/g, "")
-    .replace(/\bph\b/g, "")
+    .split(/\s+/)
+    .filter((part) => part !== "ph" && part !== "ph-fill")
+    .join(" ")
     .trim()
     .replace(/^ph-/, "");
 }
