@@ -15,6 +15,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { api } from "./client";
 import type {
   AutoUpdates,
+  CustomBuilds,
   CategoryInfo,
   Overview,
   SecuritySummary,
@@ -111,6 +112,11 @@ export function useCategories(): Poll<CategoryInfo[]> {
 /** /api/autoupdate, polled every 30s. */
 export function useAutoUpdates(): Poll<AutoUpdates> {
   return usePolling(api.autoUpdates, 30_000);
+}
+
+/** /api/builds, polled every 30s (faster from the view while one rebuilds). */
+export function useBuilds(): Poll<CustomBuilds> {
+  return usePolling(api.builds, 30_000);
 }
 
 /** /api/services/{id}/security, polled every 60s (the scan runs nightly;

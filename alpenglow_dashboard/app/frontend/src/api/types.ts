@@ -279,6 +279,35 @@ export interface UpdateBatchResponse {
   rejected: { service: string; reason: string }[];
 }
 
+// GET /api/builds — services built from a Dockerfile on the server (builds.py)
+export interface CustomBuild {
+  id: string;
+  name: string;
+  icon: string;
+  /** The build context as written in compose.yaml ("./app", "/home/…"). */
+  context: string;
+  /** Compose services built from it. */
+  services: string[];
+  /** FROM images across its Dockerfiles; empty when unreadable. */
+  bases: string[];
+  /** When its newest built image was created. */
+  builtAt?: string | null;
+  /** Set while a rebuild runs. */
+  rebuilding?: "cache" | "nocache" | null;
+  /** Why its last rebuild failed, until the next one. */
+  rebuildError?: string | null;
+}
+
+export interface CustomBuilds {
+  builds: CustomBuild[];
+}
+
+// POST /api/builds/{id}/rebuild
+export interface RebuildRequest {
+  noCache?: boolean;
+  confirm?: boolean;
+}
+
 // GET /api/updates
 export interface UpdateEntry {
   id: string;

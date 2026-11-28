@@ -61,6 +61,8 @@ _BUSY_STATUS: dict[str, models.Status] = {
     "start": "restarting",
     "stop": "restarting",
     "pull": "updating",
+    "build": "updating",
+    "build-nocache": "updating",
 }
 
 
@@ -118,7 +120,8 @@ def _compose_commands(service_id: str, action: str, services: Sequence[str] = ()
     """The docker-compose argv(s) for an action.
 
     ``restart|stop|start`` are single commands; ``pull`` is ``pull`` then
-    ``up -d`` to recreate with the freshly pulled image. ``services`` limits a
+    ``up -d`` to recreate with the freshly pulled image; ``build`` and
+    ``build-nocache`` likewise rebuild from the Dockerfile, then recreate. ``services`` limits a
     pull to those compose services (automatic updates pull only the images
     they update, so a sidecar on a moving tag isn't swept along).
     """
@@ -136,6 +139,12 @@ def _compose_commands(service_id: str, action: str, services: Sequence[str] = ()
         return [base + ["up", "-d"]]
     if action == "pull":
         return [base + ["pull", *services], base + ["up", "-d", *services]]
+    if action == "build":
+        return [base + ["build", *services], base + ["up", "-d", *services]]
+    if action == "build-nocache":
+        # Fresh base images and every layer rebuilt, e.g. to pick up a
+        # re-pushed base tag's security fixes.
+        return [base + ["build", "--pull", "--no-cache", *services], base + ["up", "-d", *services]]
     raise ValueError(f"unknown action {action!r}")
 
 
@@ -165,7 +174,7 @@ async def _run(cmd: list[str], timeout: float) -> tuple[int, str]:
 
 async def _run_commands(service_id: str, action: str, services: Sequence[str] = ()) -> tuple[bool, str]:
     """Run an action's compose command(s); return (ok, stderr of the failure)."""
-    timeout = _TIMEOUT_PULL if action == "pull" else _TIMEOUT_DEFAULT
+    timeout = _TIMEOUT_DEFAULT if action in ("restart", "stop", "start") else _TIMEOUT_PULL
     for cmd in _compose_commands(service_id, action, services):
         rc, stderr = await _run(cmd, timeout)
         if rc != 0:

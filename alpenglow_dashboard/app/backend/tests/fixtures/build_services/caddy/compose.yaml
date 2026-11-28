@@ -1,0 +1,7 @@
+services:
+  caddy:
+    build: .
+    container_name: caddy
+  caddy-edge:
+    build: .
+    container_name: caddy-edge

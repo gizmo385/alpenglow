@@ -23,6 +23,7 @@ import {
   BrainIcon,
   BriefcaseIcon,
   BroadcastIcon,
+  CaretDownIcon,
   ChartLineIcon,
   CheckCircleIcon,
   CircleIcon,
@@ -41,6 +42,7 @@ import {
   GitBranchIcon,
   GlobeHemisphereWestIcon,
   GlobeIcon,
+  HammerIcon,
   HardDrivesIcon,
   HeartbeatIcon,
   HouseIcon,
@@ -81,6 +83,8 @@ import {
 } from "@phosphor-icons/react";
 
 const MAP: Record<string, PhosphorIcon> = {
+  "caret-down": CaretDownIcon,
+  hammer: HammerIcon,
   "address-book": AddressBookIcon,
   archive: ArchiveIcon,
   "arrow-clockwise": ArrowClockwiseIcon,

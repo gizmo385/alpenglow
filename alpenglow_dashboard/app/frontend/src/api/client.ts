@@ -4,6 +4,8 @@
 import type {
   ActionRequest,
   AutoUpdates,
+  CustomBuilds,
+  RebuildRequest,
   ActionResponse,
   BeszelContainer,
   CategoryIconRequest,
@@ -102,6 +104,9 @@ export const api = {
   applyUpdates: (body: UpdateBatchRequest) =>
     mutate<UpdateBatchResponse>("/api/updates/apply", "POST", body),
   autoUpdates: () => request<AutoUpdates>("/api/autoupdate"),
+  builds: () => request<CustomBuilds>("/api/builds"),
+  rebuild: (id: string, body: RebuildRequest) =>
+    mutate<ActionResponse>(`/api/builds/${id}/rebuild`, "POST", body),
   runAutoUpdates: (unit?: string) =>
     mutate<{ started: boolean }>("/api/autoupdate/run", "POST", unit ? { unit } : {}),
   resumeAutoUpdate: (unit: string) =>

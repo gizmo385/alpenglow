@@ -52,6 +52,14 @@
 .svcName {
   font-weight: 500;
 }
+/* Service names link to the service page, as on the Security page. */
+.svcLink {
+  color: var(--color-text);
+  text-decoration: none;
+}
+.svcLink:hover {
+  color: var(--color-accent-300);
+}
 
 /* Mono value cells. */
 .mono {
@@ -272,4 +280,68 @@ a.verdict:hover {
   .verdictCell {
     max-width: 360px;
   }
+}
+
+/* Custom builds (CustomBuilds.tsx): Rebuild split button. */
+.split {
+  position: relative;
+  display: inline-flex;
+}
+.splitMain {
+  border-top-right-radius: 0;
+  border-bottom-right-radius: 0;
+}
+.splitCaret {
+  margin-left: -1px;
+  padding-left: 6px;
+  padding-right: 6px;
+  border-top-left-radius: 0;
+  border-bottom-left-radius: 0;
+}
+.splitMenu {
+  position: absolute;
+  top: calc(100% + 4px);
+  right: 0;
+  z-index: 20;
+  min-width: 250px;
+  padding: 4px;
+  border: 1px solid var(--color-neutral-700);
+  border-radius: var(--radius-md);
+  background: var(--color-neutral-900);
+  box-shadow: var(--shadow-md);
+}
+.splitItem {
+  display: flex;
+  align-items: flex-start;
+  gap: 9px;
+  width: 100%;
+  padding: 8px 10px;
+  border: 0;
+  border-radius: calc(var(--radius-md) - 2px);
+  background: transparent;
+  color: var(--color-neutral-300);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.splitItem svg {
+  margin-top: 1px;
+  flex: none;
+}
+.splitItem:hover,
+.splitItem:focus-visible {
+  background: var(--color-neutral-800);
+  color: var(--color-text);
+  outline: none;
+}
+.splitItemTitle {
+  font-family: var(--font-heading);
+  font-size: 13px;
+  font-weight: 500;
+  color: var(--color-text);
+}
+.splitItemNote {
+  margin-top: 2px;
+  font-size: 11px;
+  color: var(--color-neutral-500);
 }
