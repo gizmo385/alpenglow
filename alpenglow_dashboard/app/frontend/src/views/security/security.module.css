@@ -302,6 +302,9 @@
 .pending {
   color: #f5b942;
 }
+.failed {
+  color: #e08a8a;
+}
 .colAction {
   width: 112px;
   text-align: right;

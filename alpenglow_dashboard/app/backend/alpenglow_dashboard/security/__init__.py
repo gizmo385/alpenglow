@@ -224,7 +224,8 @@ async def entry_fields() -> dict[str, dict]:
         group = v.group if v else verdicts.WAITING
         out[sid] = {
             "securityVerdict": group,
-            "securityNote": (v.note if v and v.note else None) or _waiting_note(sf),
+            "securityNote": (v.note if v and v.note else None)
+                            or (f"Assessment failed: {v.failed}" if v and v.failed else None) or _waiting_note(sf),
             "securityColor": verdicts.COLORS[group],
             "securityCardUrl": v.url if v else None,
             "securityOpen": len(sf.open),
@@ -366,6 +367,7 @@ def summary(scan: findings.Scan | None, by_service: dict[str, verdicts.Verdict],
             kev=any(o.finding.kev for o in sf.open), verdict=group,
             verdictNote=(v.note if v else "") or None, verdictColor=verdicts.COLORS[group],
             verdictAt=v.assessed_at if v else None, cardUrl=v.url if v else None,
+            verdictFailed=v.failed if v else None,
             **_row_context(contexts.get(sid), sf), rescanning=sid in rescanning,
         ))
     order = {g["name"]: i for i, g in enumerate(verdicts.GROUPS)}
@@ -402,6 +404,7 @@ def service_view(sid: str, scan: findings.Scan | None, b: Board, tier: str,
         verdictNote=(v.note if v else "") or None,
         verdictColor=verdicts.COLORS[v.group] if v else None,
         verdictAt=v.assessed_at if v else None,
+        verdictFailed=v.failed if v else None,
         reply=reply or None,
         cardUrl=v.url if v else None,
         canAsk=open_card is not None,
@@ -551,7 +554,7 @@ async def rescan_then_reassess(s: Settings, service_id: str, request: Path) -> s
         verdict = (await verdicts_by_service()).get(service_id)
         if verdict is None:
             return "closed"  # the new image has nothing open: no card left to assess
-        if verdict.group == verdicts.WAITING:
+        if verdict.group == verdicts.WAITING and not verdict.failed:
             return "asked by sync"
         await reassess(service_id)
         return "asked" if scanned else "asked without a rescan"
@@ -656,6 +659,9 @@ _MOCK = {
     "immich": (verdicts.WAITING, None,
                [("GHSA-imm2-4x8r-qq3p", "Critical", "immich", "v3.4.2", "3.4.3", False)],
                "public", "v3.4.2", "v3.4.3", False),
+    "motioneye": (verdicts.WAITING, None,
+                  [("GHSA-phv5-334h-mxcw", "Critical", "motioneye", "0.44.0", "0.44.1", False)],
+                  "tailnet", "0.44.0", None, False),
     "jellyfin": (verdicts.UPSTREAM, "krb5, apt and zlib fixes are waiting on the next Jellyfin image.",
                  [("CVE-2026-40355", "High", "libkrb5-3", "1.21.3-5", "1.21.3-6", False)],
                  "tailnet", "10.11.11", None, False),
@@ -664,6 +670,9 @@ _MOCK = {
                  "public", "26.8.3", None, False),
 }
 
+
+# Services whose last assessment failed in mock mode, and why.
+_MOCK_FAILED = {"motioneye": "Claude didn't return a result (exit code 1)."}
 
 _MOCK_REPLY = """Verdict: Next upgrade. The OpenSSL finding is real but unreachable as we run Caddy; take the fix with the next rebuild.
 **OpenSSL in the base image (CVE-2026-95692)**
@@ -693,8 +702,9 @@ def _mock_entry_fields() -> dict[str, dict]:
 
 
 def _mock_summary() -> models.SecuritySummary:
-    rows = [models.SecurityServiceRow(id=sid, name={"freshrss": "FreshRSS"}.get(sid, sid.title()), open=len(fs), worst=fs[0][1], kev=fs[0][5],
+    rows = [models.SecurityServiceRow(id=sid, name={"freshrss": "FreshRSS", "motioneye": "motionEye"}.get(sid, sid.title()), open=len(fs), worst=fs[0][1], kev=fs[0][5],
                                       verdict=g, verdictNote=note, verdictColor=verdicts.COLORS[g],
+                                      verdictFailed=_MOCK_FAILED.get(sid),
                                       verdictAt=mock._ago(hours=4) if note else None, tier=tier, version=version,
                                       latestVersion=latest, tracked=True, localBuild=local)
             for sid, (g, note, fs, tier, version, latest, local) in _MOCK.items()]
@@ -713,6 +723,7 @@ def _mock_service(sid: str) -> models.ServiceSecurity:
               for i, sev, p, ver, fix, kev in fs],
         ignored=[], belowBar=37 if fs else 0,
         verdict=group, verdictNote=note, verdictColor=verdicts.COLORS[group] if group else None,
+        verdictFailed=_MOCK_FAILED.get(sid),
         verdictAt=mock._ago(hours=4) if note else None,
         reply=_MOCK_REPLY if note else None, canAsk=bool(fs),
     )

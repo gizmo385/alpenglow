@@ -110,6 +110,12 @@ answer.
 - **The job can't reach a site:** the egress proxy logs each allow and deny.
   `sudo -u claude-jobs env DOCKER_HOST=$JOBS_DOCKER docker logs claude-egress-<profile>`
   (`JOBS_DOCKER` as in step 2).
+- **"The job failed: Claude didn't return a result":** Claude exited without
+  printing its JSON result. The comment gives the exit code, says if the job
+  ran out of memory, and quotes the end of Claude's stderr. The prompt goes
+  in on stdin, not as an argument, because Linux won't start a program with
+  an argument over 128 KiB and a card with hundreds of findings is bigger
+  than that (that used to fail with no output at all).
 
 ## Profiles
 

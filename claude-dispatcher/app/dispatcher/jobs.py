@@ -21,6 +21,7 @@ from __future__ import annotations
 import hashlib
 import json
 import logging
+import socket
 from dataclasses import dataclass
 
 import docker
@@ -52,9 +53,12 @@ def proxy_name(profile: Profile) -> str:
     return f"claude-egress-{profile.name}"
 
 
-def command(profile: Profile, prompt: str) -> list[str]:
+def command(profile: Profile) -> list[str]:
+    """Claude's arguments. The prompt goes in on stdin (see ``Runner.run``):
+    Linux refuses to start a program with any one argument over 128 KiB, and
+    a card listing hundreds of findings is bigger than that."""
     cmd = [
-        "-p", prompt,
+        "-p",
         "--output-format", "json",
         "--max-turns", str(profile.max_turns),
         "--allowedTools", ",".join(profile.allowed_tools),
@@ -104,11 +108,17 @@ def container_options(profile: Profile, token: str, telemetry: bool = False) -> 
         nano_cpus=int(profile.cpus * 1e9),
         runtime=profile.runtime,
         labels={LABEL: "job", f"{LABEL}.profile": profile.name},
-        detach=True,
+        # The prompt is written to stdin. Created without detach, docker-py
+        # also sets StdinOnce, so stdin closes once the prompt is all sent.
+        stdin_open=True,
     )
 
 
-def parse_output(stdout: str) -> JobResult:
+def tail(text: str, lines: int = 20) -> str:
+    return "\n".join(text.strip().splitlines()[-lines:])
+
+
+def result_line(stdout: str) -> JobResult | None:
     """Claude Code's ``--output-format json`` result, from the last JSON line."""
     for line in reversed(stdout.strip().splitlines()):
         try:
@@ -122,8 +132,30 @@ def parse_output(stdout: str) -> JobResult:
                 turns=data.get("num_turns"),
                 cost_usd=data.get("total_cost_usd"),
             )
-    tail = "\n".join(stdout.strip().splitlines()[-20:])
-    return JobResult(text=f"Claude didn't return a result. Last output:\n{tail}", is_error=True)
+    return None
+
+
+def no_result(stdout: str, stderr: str = "", exit_code: int | None = None, oom: bool = False) -> JobResult:
+    """The failure when Claude printed no result: what there is to go on is the
+    exit code, whether the container ran out of memory, and the end of what
+    Claude wrote to stderr and stdout."""
+    why = "Claude didn't return a result"
+    if exit_code is not None:
+        why += f" (exit code {exit_code})"
+    parts = [why + "."]
+    if oom:
+        parts.append("The job ran out of memory; raise the profile's memory limit.")
+    if stderr.strip():
+        parts.append(f"Error output:\n{tail(stderr)}")
+    if stdout.strip():
+        parts.append(f"Last output:\n{tail(stdout)}")
+    if not stderr.strip() and not stdout.strip():
+        parts.append("It wrote nothing to stdout or stderr.")
+    return JobResult(text="\n\n".join(parts), is_error=True)
+
+
+def parse_output(stdout: str) -> JobResult:
+    return result_line(stdout) or no_result(stdout)
 
 
 class Runner:
@@ -180,17 +212,44 @@ class Runner:
     def run(self, profile: Profile, prompt: str) -> JobResult:
         self.ensure_egress(profile)
         options = container_options(profile, self.token, telemetry=bool(self.otlp_upstream))
-        container = self.client.containers.run(command=command(profile, prompt), **options)
+        container = self.client.containers.create(command=command(profile), **options)
         try:
+            self._start_with_stdin(container, prompt.encode())
             try:
-                container.wait(timeout=profile.timeout_minutes * 60)
+                status = container.wait(timeout=profile.timeout_minutes * 60)
             except (ReadTimeout, RequestsConnectionError):
                 container.kill()
                 return JobResult(text=f"Stopped after {profile.timeout_minutes} minutes.", is_error=True)
             stdout = container.logs(stdout=True, stderr=False).decode(errors="replace")
-            return parse_output(stdout)
+            result = result_line(stdout)
+            if result is None:
+                stderr = container.logs(stdout=False, stderr=True).decode(errors="replace")
+                try:
+                    container.reload()
+                    oom = bool(container.attrs.get("State", {}).get("OOMKilled"))
+                except NotFound:
+                    oom = False
+                code = status.get("StatusCode") if isinstance(status, dict) else None
+                log.warning("job for %s returned no result (exit %s, oom=%s): %s",
+                            profile.name, code, oom, tail(stderr, 5))
+                result = no_result(stdout, stderr, code, oom)
+            return result
         finally:
             try:
                 container.remove(force=True)
             except NotFound:
                 pass
+
+    def _start_with_stdin(self, container, data: bytes) -> None:
+        """Start the container and write ``data`` to its stdin, then close it."""
+        sock = container.attach_socket(params={"stdin": 1, "stream": 1})
+        raw = getattr(sock, "_sock", sock)
+        try:
+            container.start()
+            raw.sendall(data)
+            raw.shutdown(socket.SHUT_WR)
+        except OSError as err:
+            # Claude exited before reading it all; its exit code and stderr say why.
+            log.warning("couldn't write the prompt to the job's stdin: %s", err)
+        finally:
+            raw.close()  # not sock.close(): its HTTP response flushes it again when collected

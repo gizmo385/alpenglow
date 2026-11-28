@@ -385,6 +385,8 @@ export interface SecurityServiceRow {
   verdictColor: string | null;
   /** When Claude gave the verdict. */
   verdictAt: string | null;
+  /** Waiting, but the last assessment failed (or never came back): why. Retry with Reassess. */
+  verdictFailed?: string | null;
   cardUrl: string | null;
   /** public | tailnet | management | internal */
   tier: string | null;
@@ -452,6 +454,8 @@ export interface ServiceSecurity {
   verdictColor: string | null;
   /** When Claude gave the verdict. */
   verdictAt: string | null;
+  /** Waiting, but the last assessment failed (or never came back): why. Retry with Reassess. */
+  verdictFailed?: string | null;
   /** Reassess was pressed and the scanner is looking at the image again first. */
   rescanning: boolean;
   /** Claude's latest reply on the card. */

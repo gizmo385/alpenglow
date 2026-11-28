@@ -341,6 +341,56 @@ def test_from_cards_reads_labels_and_staleness():
     assert got[0].url == "https://board/tasks/2"
 
 
+def stamped(text, created):
+    return {"comment": text, "created": created}
+
+
+def test_a_failed_assessment_stops_waiting():
+    import datetime as dt
+
+    now = dt.datetime(2026, 11, 28, 22, 0, tzinfo=dt.UTC)
+    created = "2026-11-25T08:00:00Z"
+    working = stamped("<p>Working on this (security profile).</p>", "2026-11-25T08:00:05Z")
+    # What the dispatcher posts when the job dies (claude-dispatcher main.reply_text and vikunja.to_html).
+    failed = stamped("<p>The job failed:</p><p>Claude didn&#x27;t return a result (exit code 255).</p>"
+                     "<p>Error output:<br>exec /usr/local/bin/claude: argument list too long</p>"
+                     "<p>— Claude, security profile</p>", "2026-11-25T08:00:09Z")
+    assert v.failure([working, failed], created, now) == "Claude didn't return a result (exit code 255)."
+    assert v.failure([working, stamped("<p>The dispatcher hit an error running this job; see its logs.</p>", "x")],
+                     created, now) == "The dispatcher hit an error running this job; see its logs."
+    # Asked again after the failure: waiting for that one.
+    retry = stamped(f"<p>@claude {c.REASSESS_MARK}. Please assess.</p>", "2026-11-28T21:50:00Z")
+    assert v.failure([working, failed, retry], created, now) is None
+    assert v.failure([working, failed, retry, working | {"created": "2026-11-28T21:50:02Z"}], created, now) is None
+    # Never answered: lost after a while, not straight away.
+    assert v.failure([], "2026-11-28T21:00:00Z", now) is None
+    assert v.failure([working], created, now).startswith("No reply from Claude after 85 hours")
+    # Claude replied: not a failure, whatever the label says.
+    reply = stamped("<p>Verdict: Not affected. Fine.</p><p>— Claude, security profile</p>", "2026-11-25T08:03:00Z")
+    assert v.failure([working, reply], created, now) is None
+
+    cards_ = [sec_card(1, "motioneye", ["CVE-1"]), sec_card(2, "redis", ["CVE-7"], labels=["Verdict: Not affected"])]
+    cards_[0].card.raw["created"] = created
+    got = v.from_cards(cards_, {1: [working, failed], 2: [reply, failed]}, None, now)
+    by = {x.service: x for x in got}
+    assert by["motioneye"].group == v.WAITING
+    assert by["motioneye"].failed == "Claude didn't return a result (exit code 255)."
+    # A failed follow-up question doesn't undo a verdict that still stands.
+    assert by["redis"].group == v.NOT_AFFECTED and by["redis"].failed is None
+
+
+def test_retry_asks_again_after_a_failure(monkeypatch, tmp_path: Path):
+    s, request, did = _reassess_world(monkeypatch, tmp_path, v.WAITING)
+
+    async def failed():
+        return {"caddy": v.Verdict("caddy", "Caddy: 1 open", v.WAITING, failed="The job failed.")}
+
+    monkeypatch.setattr(security, "verdicts_by_service", failed)
+    request.unlink()
+    assert asyncio.run(security.rescan_then_reassess(s, "caddy", request)) == "asked"
+    assert did == ["sync", "reassess caddy"]
+
+
 def test_latest_reply_and_payload():
     cs = [comment("Verdict: Act now. One."), comment("thanks"), comment("Verdict: Next upgrade. Two.")]
     assert v.latest_reply(cs) == "Verdict: Next upgrade. Two."
@@ -485,7 +535,9 @@ def test_load_scan_rereads_on_change(monkeypatch, tmp_path: Path):
 
 def test_routes_in_mock_mode(client):
     summary = client.get("/api/security").json()
-    assert models.SecuritySummary.model_validate(summary).counts.waiting == 1
+    parsed = models.SecuritySummary.model_validate(summary)
+    assert parsed.counts.waiting == 2  # one being assessed, one whose assessment failed
+    assert [r.id for r in parsed.services if r.verdictFailed] == ["motioneye"]
     detail = client.get("/api/services/caddy/security").json()
     assert models.ServiceSecurity.model_validate(detail).canAsk
     csrf = {"X-CSRF-Token": client.get("/api/csrf").json()["token"]}
@@ -495,7 +547,7 @@ def test_routes_in_mock_mode(client):
     assert client.post(ask, json={"question": "  "}, headers=csrf).status_code == 422
     assert client.post("/api/services/caddy/security/reassess").status_code == 403  # no CSRF token
     assert client.post("/api/services/caddy/security/reassess", headers=csrf).json() == {"asked": 1, "rescanning": False}
-    assert client.post("/api/security/reassess", headers=csrf).json() == {"asked": 5}
+    assert client.post("/api/security/reassess", headers=csrf).json() == {"asked": 6}
     assert client.get("/internal/security/annotations").json()["items"] == []
     ov = client.get("/api/overview").json()
     assert ov["updates"]["security"]["nextUpgrade"] == 1
