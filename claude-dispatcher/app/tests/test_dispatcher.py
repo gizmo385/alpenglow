@@ -12,7 +12,7 @@ from fastapi.testclient import TestClient
 
 from dispatcher import config
 from dispatcher.config import Config, Profile
-from dispatcher.jobs import JobResult, command, container_options, parse_output
+from dispatcher.jobs import JobResult, Runner, command, container_options, no_result, parse_output
 from dispatcher.main import Dispatcher, build_prompt, create_app, find_verdict, reply_text
 from dispatcher.vikunja import Vikunja, to_html
 from dispatcher.webhook import html_to_text, parse, verify
@@ -106,8 +106,10 @@ def test_container_is_locked_down():
     assert opts["nano_cpus"] == 500_000_000 and opts["mem_limit"] == "1g"
     assert opts["environment"]["HTTPS_PROXY"] == "http://claude-egress-test:3128"
     assert "volumes" not in opts and "privileged" not in opts
-    cmd = command(p, "hello")
-    assert cmd[:2] == ["-p", "hello"] and cmd[cmd.index("--allowedTools") + 1] == "Read,WebFetch"
+    cmd = command(p)
+    assert cmd[0] == "-p" and cmd[cmd.index("--allowedTools") + 1] == "Read,WebFetch"
+    # The prompt goes in on stdin, which closes once it's sent.
+    assert opts["stdin_open"] and "detach" not in opts
 
 
 def test_telemetry_is_opt_in_and_tagged_with_the_profile():
@@ -126,6 +128,93 @@ def test_parse_output():
     out = "noise\n" + json.dumps({"result": "All good", "is_error": False, "num_turns": 3, "total_cost_usd": 0.12})
     assert parse_output(out) == JobResult("All good", False, 3, 0.12)
     assert parse_output("boom").is_error
+
+
+def test_no_result_says_why():
+    # What a prompt over Linux's 128 KiB argument limit used to produce: no
+    # stdout at all, and the reason only on stderr.
+    r = no_result("", "exec /usr/local/bin/claude: argument list too long\n", 255)
+    assert r.is_error
+    assert r.text.startswith("Claude didn't return a result (exit code 255).")
+    assert "argument list too long" in r.text
+    assert "ran out of memory" in no_result("", "", 137, oom=True).text
+    assert "wrote nothing" in no_result("").text
+
+
+class FakeSocket:
+    def __init__(self):
+        self.sent = b""
+        self.closed = self.shut = False
+
+    def sendall(self, data):
+        self.sent += data
+
+    def shutdown(self, how):
+        self.shut = True
+
+    def close(self):
+        self.closed = True
+
+
+class FakeContainer:
+    def __init__(self, stdout=b"", stderr=b"", code=0, oom=False):
+        self.sock = FakeSocket()
+        self.out, self.err, self.code = stdout, stderr, code
+        self.attrs = {"State": {"OOMKilled": oom}}
+        self.started = self.removed = False
+
+    def attach_socket(self, params):
+        assert params == {"stdin": 1, "stream": 1}
+        return self.sock
+
+    def start(self):
+        self.started = True
+
+    def wait(self, timeout):
+        return {"StatusCode": self.code}
+
+    def logs(self, stdout, stderr):
+        return self.out if stdout else self.err
+
+    def reload(self):
+        pass
+
+    def remove(self, force):
+        self.removed = True
+
+
+class FakeContainers:
+    def __init__(self, container):
+        self.container = container
+        self.created: list[dict] = []
+
+    def create(self, **kwargs):
+        self.created.append(kwargs)
+        return self.container
+
+
+def run_with(container, prompt):
+    client = type("Client", (), {"containers": FakeContainers(container)})()
+    runner = Runner("tok", client=client)
+    runner.ensure_egress = lambda p: None
+    return runner.run(Profile(name="test"), prompt), client.containers.created[0]
+
+
+def test_runner_sends_the_prompt_on_stdin():
+    out = json.dumps({"result": "Verdict: Not affected", "is_error": False, "num_turns": 4}).encode()
+    c = FakeContainer(stdout=out)
+    prompt = "x" * 300_000  # well over the 128 KiB a single argument may be
+    result, created = run_with(c, prompt)
+    assert result == JobResult("Verdict: Not affected", False, 4)
+    assert prompt not in created["command"]
+    assert c.started and c.sock.sent == prompt.encode() and c.sock.shut and c.sock.closed and c.removed
+
+
+def test_runner_reports_exit_code_and_stderr_without_a_result():
+    c = FakeContainer(stderr=b"Error: invalid API key\n", code=1)
+    result, _ = run_with(c, "hello")
+    assert result.is_error
+    assert "exit code 1" in result.text and "invalid API key" in result.text
 
 
 # ── dispatcher ──────────────────────────────────────────────────────────────

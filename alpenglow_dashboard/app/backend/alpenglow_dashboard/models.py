@@ -440,6 +440,7 @@ class SecurityServiceRow(BaseModel):
     verdictNote: Optional[str] = None
     verdictColor: Optional[str] = None
     verdictAt: Optional[str] = None  # when Claude gave the verdict
+    verdictFailed: Optional[str] = None  # waiting, but the last assessment failed: why
     cardUrl: Optional[str] = None
     tier: Optional[str] = None  # public | tailnet | management | internal
     version: Optional[str] = None  # the version running, from the update tracker
@@ -503,6 +504,7 @@ class ServiceSecurity(BaseModel):
     verdictNote: Optional[str] = None
     verdictColor: Optional[str] = None
     verdictAt: Optional[str] = None  # when Claude gave the verdict
+    verdictFailed: Optional[str] = None  # waiting, but the last assessment failed: why
     reply: Optional[str] = None  # Claude's latest reply on the card
     cardUrl: Optional[str] = None
     canAsk: bool = False  # an open card exists to ask a follow-up on

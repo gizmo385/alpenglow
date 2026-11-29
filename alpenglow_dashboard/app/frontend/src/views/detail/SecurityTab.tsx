@@ -111,7 +111,7 @@ function Finding({ f }: { f: SecurityFinding }) {
 /** Ask Claude for a fresh verdict on the card. The scanner looks at the
  *  service's running image again first, so an upgrade since the nightly scan
  *  is what gets assessed. */
-function Reassess({ serviceId, onAsked }: { serviceId: string; onAsked: () => void }) {
+function Reassess({ serviceId, onAsked, retry = false }: { serviceId: string; onAsked: () => void; retry?: boolean }) {
   const toast = useToast();
   const [busy, setBusy] = useState(false);
 
@@ -134,7 +134,7 @@ function Reassess({ serviceId, onAsked }: { serviceId: string; onAsked: () => vo
 
   return (
     <Button variant="ghost" className={sec.cardLink} onClick={submit} disabled={busy} title="Ask Claude for a fresh verdict">
-      <ArrowClockwiseIcon size={13} /> Reassess
+      <ArrowClockwiseIcon size={13} /> {retry ? "Retry" : "Reassess"}
     </Button>
   );
 }
@@ -188,7 +188,8 @@ function Body({ data, refresh }: { data: ServiceSecurity; refresh: () => void })
     );
   }
   const failed = data.images.filter((i) => i.error);
-  const canReassess = data.canAsk && !data.rescanning && data.verdict !== "Waiting for assessment";
+  const canReassess = data.canAsk && !data.rescanning
+    && (data.verdict !== "Waiting for assessment" || !!data.verdictFailed);
   return (
     <>
       <div className={`card elev-sm ${sec.section}`}>
@@ -203,7 +204,7 @@ function Body({ data, refresh }: { data: ServiceSecurity; refresh: () => void })
             {data.verdictAt && ` · assessed ${relativeAgo(data.verdictAt)}`}
             {data.belowBar > 0 && ` · ${data.belowBar} lower-risk findings not shown`}
           </span>
-          {canReassess && <Reassess serviceId={data.id} onAsked={refresh} />}
+          {canReassess && <Reassess serviceId={data.id} onAsked={refresh} retry={!!data.verdictFailed} />}
           {data.cardUrl && (
             <a
               style={canReassess ? { marginLeft: 0 } : undefined}
@@ -217,7 +218,12 @@ function Body({ data, refresh }: { data: ServiceSecurity; refresh: () => void })
             Rescanning this service's image. Claude assesses again as soon as that's done.
           </div>
         )}
-        {data.reply && data.verdict === "Waiting for assessment" && (
+        {data.verdictFailed && !data.rescanning && (
+          <div className={sec.failed}>
+            The last assessment failed: {data.verdictFailed} Retry asks Claude again; the card has the full error.
+          </div>
+        )}
+        {data.reply && data.verdict === "Waiting for assessment" && !data.verdictFailed && (
           <div className={sec.muted}>
             The findings or the running image changed since this reply, so Claude is assessing again. Its earlier
             reply is below.
@@ -226,7 +232,9 @@ function Body({ data, refresh }: { data: ServiceSecurity; refresh: () => void })
         {data.reply ? (
           <Reply text={data.reply} />
         ) : (
-          data.open.length > 0 && <div className={sec.muted}>Claude is assessing these findings.</div>
+          data.open.length > 0 && !data.verdictFailed && (
+            <div className={sec.muted}>Claude is assessing these findings.</div>
+          )
         )}
         {data.canAsk && <Ask serviceId={data.id} onAsked={refresh} />}
       </div>

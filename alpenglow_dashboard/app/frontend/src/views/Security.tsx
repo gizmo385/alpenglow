@@ -63,6 +63,7 @@ function Version({ row }: { row: SecurityServiceRow }) {
 
 function Reviewed({ row }: { row: SecurityServiceRow }) {
   if (row.rescanning) return <span className={css.pending}>rescanning the image…</span>;
+  if (row.verdictFailed) return <span className={css.failed}>assessment failed</span>;
   if (row.verdict === WAITING) return <span className={css.pending}>being assessed…</span>;
   return <span>{row.verdictAt ? `reviewed ${relativeAgo(row.verdictAt)}` : "reviewed"}</span>;
 }
@@ -73,7 +74,9 @@ function Row({ row, quiet, onReassess, busy }: {
   onReassess: (row: SecurityServiceRow) => void;
   busy: boolean;
 }) {
-  const canReassess = !row.rescanning && row.verdict !== WAITING;
+  // A failed assessment isn't coming back on its own, so it can be retried.
+  const canReassess = !row.rescanning && (row.verdict !== WAITING || !!row.verdictFailed);
+  const label = row.verdictFailed ? "Retry" : "Reassess";
   return (
     <tr className={quiet ? css.quietRow : undefined}>
       <td className={css.colService}>
@@ -88,7 +91,9 @@ function Row({ row, quiet, onReassess, busy }: {
         <Version row={row} />
       </td>
       <td className={css.colReason}>
-        {row.verdictNote ?? (row.verdict === WAITING ? "No verdict yet." : "See the card for the reasoning.")}
+        {row.verdictFailed
+          ? <span className={css.failed}>The assessment failed: {row.verdictFailed}</span>
+          : row.verdictNote ?? (row.verdict === WAITING ? "No verdict yet." : "See the card for the reasoning.")}
         {!quiet && (
           <div className={css.findingCount}>
             {row.open} finding{row.open === 1 ? "" : "s"}
@@ -107,10 +112,10 @@ function Row({ row, quiet, onReassess, busy }: {
             onClick={() => onReassess(row)}
             disabled={busy}
             title="Rescan the image, then ask Claude for a fresh verdict"
-            aria-label={`Reassess ${row.name}`}
+            aria-label={`${label} ${row.name}`}
           >
             <ArrowClockwiseIcon size={13} />
-            {!quiet && " Reassess"}
+            {(!quiet || row.verdictFailed) && ` ${label}`}
           </Button>
         )}
       </td>
