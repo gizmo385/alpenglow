@@ -97,6 +97,53 @@ async def _built_at(images: list[str]) -> Optional[str]:
     return newest
 
 
+def service_bases(repo: inventory.RepoService) -> dict[str, list[str]]:
+    """``{compose service: [FROM images]}`` for the services this dir builds."""
+    out: dict[str, list[str]] = {}
+    for name, svc in repo.services.items():
+        spec = _build_spec(svc)
+        if spec is None:
+            continue
+        context, dockerfile = spec
+        ctx = Path(context).expanduser()
+        if not ctx.is_absolute():
+            ctx = repo.compose_path.parent / ctx
+        out[name] = dockerfile_bases(ctx / dockerfile)
+    return out
+
+
+def base_image_dirs() -> dict[str, list[str]]:
+    """``{normalized base image: [service dirs that build FROM it]}``.
+
+    How a release of a Dockerfile's base image finds the services it updates:
+    their containers run the locally built image, so no compose ``image:``
+    names it.
+    """
+    from .integrations.updates import normalize_image  # avoids an import cycle
+
+    out: dict[str, list[str]] = {}
+    for sid, repo in inventory.scan_repo().items():
+        for bases in service_bases(repo).values():
+            for base in bases:
+                dirs = out.setdefault(normalize_image(base), [])
+                if sid not in dirs:
+                    dirs.append(sid)
+    return out
+
+
+def services_built_from(service_id: str, image_names: list[str]) -> list[str]:
+    """The compose services of this dir whose Dockerfile builds FROM any of these
+    images (versions.yaml keys, or any ref of them)."""
+    from .integrations.updates import normalize_image  # avoids an import cycle
+
+    repo = inventory.scan_repo().get(service_id)
+    if repo is None:
+        return []
+    wanted = {normalize_image(n) for n in image_names}
+    return [svc for svc, bases in service_bases(repo).items()
+            if any(normalize_image(b) in wanted for b in bases)]
+
+
 def scan() -> list[tuple[inventory.RepoService, models.CustomBuild, list[str]]]:
     """Every service dir with a built compose service: (repo, build, image tags)."""
     from .integrations.updates import _meta_for  # avoids an import cycle
@@ -107,19 +154,14 @@ def scan() -> list[tuple[inventory.RepoService, models.CustomBuild, list[str]]]:
         contexts: list[str] = []
         bases: list[str] = []
         images: list[str] = []
-        for name, svc in repo.services.items():
-            spec = _build_spec(svc)
-            if spec is None:
-                continue
-            context, dockerfile = spec
+        for name, svc_bases in service_bases(repo).items():
+            svc = repo.services[name]
+            context = _build_spec(svc)[0]
             services.append(name)
             if context not in contexts:
                 contexts.append(context)
             images.append(_image_name(repo, name, svc))
-            ctx = Path(context).expanduser()
-            if not ctx.is_absolute():
-                ctx = repo.compose_path.parent / ctx
-            for base in dockerfile_bases(ctx / dockerfile):
+            for base in svc_bases:
                 if base not in bases:
                     bases.append(base)
         if not services:

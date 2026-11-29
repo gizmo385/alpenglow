@@ -39,6 +39,10 @@ overrides:
   eclipse-mosquitto: eclipse-mosquitto/mosquitto
   clickhouse/clickhouse-server: ClickHouse/ClickHouse
   clickhouse/clickhouse-keeper: ClickHouse/ClickHouse
+  # Dockerfile base images (cve-scanner), checked via PINNED_IMAGES_FILE. They
+  # aren't in the local image store to read an OCI label from.
+  anchore/syft: anchore/syft
+  anchore/grype: anchore/grype
 
 names:
   home-assistant/core: Home Assistant

@@ -548,6 +548,14 @@ def mock_updates() -> models.Updates:
             currentVersion="2.1.2-alpine", latestVersion="2.1.2-alpine", releasedAt=_ago(days=2),
             changelogUrl=None, source="rebuild",
         ))
+    # A Dockerfile base image (builds.py): Update repins it there and rebuilds.
+    entries.append(models.UpdateEntry(
+        id="cve-scanner", name="CVE Scanner", icon="ph-shield-check", image="anchore/syft",
+        currentVersion="v1.57.2", latestVersion="v1.58.0", releasedAt=_ago(days=1),
+        changelogUrl="https://github.com/anchore/syft/releases", baseImage=True,
+        verdict="Easy", verdictColor="#2e7d32",
+        verdictNote="New package catalogers; no CLI or output changes the scanner relies on.",
+    ))
     return models.Updates(
         services=entries,
         lastUpdated=_ago(minutes=12),

@@ -126,3 +126,66 @@ def test_rebuild_rejected_while_busy(client):
     actions._BUSY["cve-scanner"] = "updating"
     res = client.post("/api/builds/cve-scanner/rebuild", json={}, headers=_csrf(client))
     assert res.status_code == 409
+
+
+# ── Dockerfile base images in the update queue ────────────────────────────────
+
+
+def test_base_image_dirs(real_env):
+    dirs = builds.base_image_dirs()
+    assert dirs["anchore/syft"] == ["cve-scanner"]
+    assert dirs["caddy"] == ["caddy"]
+
+
+def test_services_built_from(real_env):
+    assert builds.services_built_from("cve-scanner", ["anchore/syft"]) == ["scanner"]
+    assert builds.services_built_from("cve-scanner", ["redis"]) == []
+    assert builds.services_built_from("caddy", ["caddy"]) == ["caddy", "caddy-edge"]
+
+
+def test_tracker_entry_for_a_base_image_matches_its_service(real_env):
+    from alpenglow_dashboard.integrations import updates
+
+    payload = {"services": [
+        {"name": "Syft", "image": "anchore/syft:v1.57.2", "has_updates": True},
+        {"name": "Redis", "image": "redis:8", "has_updates": True},
+        {"name": "Nobody", "image": "someone/else:1", "has_updates": True},
+    ]}
+    matched, unmatched = updates._match_entries(payload)
+    by_image = {e["image"]: e for e in matched["cve-scanner"]}
+    assert set(by_image) == {"redis:8", "anchore/syft:v1.57.2"}
+    assert by_image["anchore/syft:v1.57.2"]["_base_image"] is True
+    assert "_base_image" not in by_image["redis:8"]
+    assert unmatched == ["Nobody (someone/else:1)"]
+
+
+async def test_update_of_a_base_image_rebuilds_then_pulls(real_env, monkeypatch):
+    from alpenglow_dashboard import repin
+
+    calls: list = []
+
+    async def fake_run(cmd, timeout):
+        calls.append(cmd[cmd.index("--project-directory") + 2:])
+        return 0, ""
+
+    monkeypatch.setattr(actions, "_run", fake_run)
+    target = repin.Target(name="anchore/syft", current_tag="v1.57.2", current_version="v1.57.2",
+                          latest_version="v1.58.0")
+    ok, _ = await actions._deploy("cve-scanner", {"cve-scanner": [(target, "v1.58.0")]})
+    assert ok
+    assert calls == [["build", "scanner"], ["up", "-d", "scanner"], ["pull"], ["up", "-d"]]
+
+
+async def test_update_of_a_pulled_image_only_pulls(real_env, monkeypatch):
+    from alpenglow_dashboard import repin
+
+    calls: list = []
+
+    async def fake_run(cmd, timeout):
+        calls.append(cmd[cmd.index("--project-directory") + 2:])
+        return 0, ""
+
+    monkeypatch.setattr(actions, "_run", fake_run)
+    target = repin.Target(name="redis", current_tag="8", current_version="8", latest_version="8.2")
+    ok, _ = await actions._deploy("cve-scanner", {"cve-scanner": [(target, "8.2")]})
+    assert ok and calls == [["pull"], ["up", "-d"]]

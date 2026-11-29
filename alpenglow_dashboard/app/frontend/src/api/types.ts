@@ -327,6 +327,8 @@ export interface UpdateEntry {
   updated?: boolean;
   /** Why the service's last Update failed, until its next one. */
   updateError?: string | null;
+  /** A base image in the service's Dockerfile: Update repins it there and rebuilds. */
+  baseImage?: boolean;
   /** "follow": a new per-build image on a followed tag, not a release.
    *  "rebuild": the same tag now points at a different image. */
   source?: string | null;

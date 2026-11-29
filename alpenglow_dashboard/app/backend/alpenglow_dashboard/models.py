@@ -404,6 +404,9 @@ class UpdateEntry(BaseModel):
     updated: bool = False
     # Why the service's last Update failed, until its next one.
     updateError: Optional[str] = None
+    # The image is a base image in the service's Dockerfile: Update repins it
+    # there and rebuilds, rather than pulling.
+    baseImage: bool = False
     # "follow" when the entry comes from a versions.yaml `auto: {follow: TAG}`
     # pin rather than a GitHub release: a new per-build image on that tag.
     # "rebuild" when the pinned tag itself now points at a different image.

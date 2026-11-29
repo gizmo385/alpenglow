@@ -291,13 +291,22 @@ async def _repin_all(service_ids: list[str]) -> tuple[Repinned, dict[str, str]]:
 
 
 async def _deploy(service_id: str, repinned: Repinned) -> tuple[bool, str]:
-    """Pull & recreate. A failure is reported, never rolled back.
+    """Pull & recreate, after rebuilding any container whose Dockerfile base
+    image was repinned. A failure is reported, never rolled back.
 
     Going back to the old version isn't always safe (a new release may already
     have migrated its database), so a failed upgrade leaves the new pin in
     place for a person to look at.
     """
-    ok, stderr = await _run_commands(service_id, "pull")
+    from . import builds  # avoids an import cycle
+
+    # A repinned Dockerfile base image only takes effect in a rebuild of the
+    # containers built FROM it. A normal cached build: the FROM line changed,
+    # so that layer and those after it are rebuilt, and nothing else is pulled.
+    rebuild = builds.services_built_from(service_id, [t.name for t, _ in repinned.get(service_id, [])])
+    ok, stderr = await _run_commands(service_id, "build", rebuild) if rebuild else (True, "")
+    if ok:
+        ok, stderr = await _run_commands(service_id, "pull")
     if ok or service_id not in repinned:
         return ok, stderr
     return False, f"{stderr}\n[update] {_pins_note(repinned[service_id])}; not rolled back"
