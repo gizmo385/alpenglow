@@ -393,3 +393,25 @@ def test_audit_ts_is_iso_z(real_env):
     from datetime import datetime
 
     datetime.fromisoformat(ts.replace("Z", "+00:00"))
+
+
+# ── the dashboard recreating itself ───────────────────────────────────────────
+
+
+@pytest.mark.parametrize("action", ["build", "build-nocache", "pull", "start"])
+def test_dashboard_hands_its_own_recreate_to_a_one_off_container(action, monkeypatch):
+    monkeypatch.setenv("SERVICES_ROOT", "/services")
+    cmds = actions._compose_commands("alpenglow_dashboard", action, ["dashboard"] if action != "start" else [])
+    up = cmds[-1]
+    project = ["--project-directory", "/services/alpenglow_dashboard"]
+    tail = ["up", "-d", "dashboard"] if action != "start" else ["up", "-d"]
+    assert up == ["docker", "compose", *project, "run", "--detach", "--rm", "--no-deps", "dashboard",
+                  "docker", "compose", *project, *tail]
+    # Anything before the recreate (pull, build) still runs in here.
+    assert all("run" not in c for c in cmds[:-1])
+
+
+def test_other_services_recreate_directly(monkeypatch):
+    monkeypatch.setenv("SERVICES_ROOT", "/services")
+    _, up = actions._compose_commands("caddy", "build", ["caddy"])
+    assert up[-3:] == ["up", "-d", "caddy"] and "run" not in up

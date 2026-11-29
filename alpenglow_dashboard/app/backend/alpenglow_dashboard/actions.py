@@ -116,14 +116,45 @@ def is_busy(service_id: str) -> bool:
 # ── compose command construction ──────────────────────────────────────────────
 
 
+# The dashboard's compose service. Its own one-off container (compose run)
+# carries the docker CLI, the proxy access and the /services mount.
+SELF_COMPOSE_SERVICE = "dashboard"
+
+
+def _handoff_self_recreate(cmd: list[str], base: list[str]) -> list[str]:
+    """Run the dashboard's own ``up -d`` from a detached one-off container.
+
+    ``up -d`` stops the running dashboard before it starts the new one. Run
+    from in here, that stop kills compose itself halfway, leaving the dashboard
+    down until someone starts it by hand. A ``compose run`` container isn't
+    the service's container, so ``up`` leaves it running to finish the job.
+    It removes itself (``--rm``), and this command returns as soon as it starts.
+    """
+    project = base[base.index("--project-directory") + 1]
+    return base + [
+        "run", "--detach", "--rm", "--no-deps", SELF_COMPOSE_SERVICE,
+        "docker", "compose", "--project-directory", project, *cmd[len(base):],
+    ]
+
+
 def _compose_commands(service_id: str, action: str, services: Sequence[str] = ()) -> list[list[str]]:
+    cmds = _compose_commands_for(service_id, action, services)
+    if service_id != SELF_SERVICE:
+        return cmds
+    base = cmds[0][:4]
+    return [_handoff_self_recreate(c, base) if c[4:6] == ["up", "-d"] else c for c in cmds]
+
+
+def _compose_commands_for(service_id: str, action: str, services: Sequence[str] = ()) -> list[list[str]]:
     """The docker-compose argv(s) for an action.
 
     ``restart|stop|start`` are single commands; ``pull`` is ``pull`` then
     ``up -d`` to recreate with the freshly pulled image; ``build`` and
     ``build-nocache`` likewise rebuild from the Dockerfile, then recreate. ``services`` limits a
     pull to those compose services (automatic updates pull only the images
-    they update, so a sidecar on a moving tag isn't swept along).
+    they update, so a sidecar on a moving tag isn't swept along). For the
+    dashboard itself, :func:`_compose_commands` hands ``up -d`` off to a one-off
+    container (see :func:`_handoff_self_recreate`).
     """
     base = [
         "docker",
