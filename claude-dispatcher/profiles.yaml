@@ -167,8 +167,10 @@ profiles:
       a source link: the findings that drive the verdict, the fix (upgrade
       to which version, a rebuild, or a mitigation such as a config change),
       and any finding to add to cve-scanner/ignore.yaml with a one-line
-      reason. Group findings with the same answer rather than going one by
-      one. If something important couldn't be verified, say so in one line.
+      reason. When a whole package is unused as we run the service (a
+      bundled component for a feature we don't use), suggest one package
+      entry for it rather than listing its findings. Group findings with the
+      same answer rather than going one by one. If something important couldn't be verified, say so in one line.
 
       When a comment says there are new findings or that the running image
       changed, assess the whole list again and give a fresh verdict: an
