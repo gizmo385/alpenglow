@@ -61,6 +61,8 @@ _BUSY_STATUS: dict[str, models.Status] = {
     "start": "restarting",
     "stop": "restarting",
     "pull": "updating",
+    "build": "updating",
+    "build-nocache": "updating",
 }
 
 
@@ -118,7 +120,8 @@ def _compose_commands(service_id: str, action: str, services: Sequence[str] = ()
     """The docker-compose argv(s) for an action.
 
     ``restart|stop|start`` are single commands; ``pull`` is ``pull`` then
-    ``up -d`` to recreate with the freshly pulled image. ``services`` limits a
+    ``up -d`` to recreate with the freshly pulled image; ``build`` and
+    ``build-nocache`` likewise rebuild from the Dockerfile, then recreate. ``services`` limits a
     pull to those compose services (automatic updates pull only the images
     they update, so a sidecar on a moving tag isn't swept along).
     """
@@ -136,6 +139,12 @@ def _compose_commands(service_id: str, action: str, services: Sequence[str] = ()
         return [base + ["up", "-d"]]
     if action == "pull":
         return [base + ["pull", *services], base + ["up", "-d", *services]]
+    if action == "build":
+        return [base + ["build", *services], base + ["up", "-d", *services]]
+    if action == "build-nocache":
+        # Fresh base images and every layer rebuilt, e.g. to pick up a
+        # re-pushed base tag's security fixes.
+        return [base + ["build", "--pull", "--no-cache", *services], base + ["up", "-d", *services]]
     raise ValueError(f"unknown action {action!r}")
 
 
@@ -165,7 +174,7 @@ async def _run(cmd: list[str], timeout: float) -> tuple[int, str]:
 
 async def _run_commands(service_id: str, action: str, services: Sequence[str] = ()) -> tuple[bool, str]:
     """Run an action's compose command(s); return (ok, stderr of the failure)."""
-    timeout = _TIMEOUT_PULL if action == "pull" else _TIMEOUT_DEFAULT
+    timeout = _TIMEOUT_DEFAULT if action in ("restart", "stop", "start") else _TIMEOUT_PULL
     for cmd in _compose_commands(service_id, action, services):
         rc, stderr = await _run(cmd, timeout)
         if rc != 0:
@@ -282,13 +291,22 @@ async def _repin_all(service_ids: list[str]) -> tuple[Repinned, dict[str, str]]:
 
 
 async def _deploy(service_id: str, repinned: Repinned) -> tuple[bool, str]:
-    """Pull & recreate. A failure is reported, never rolled back.
+    """Pull & recreate, after rebuilding any container whose Dockerfile base
+    image was repinned. A failure is reported, never rolled back.
 
     Going back to the old version isn't always safe (a new release may already
     have migrated its database), so a failed upgrade leaves the new pin in
     place for a person to look at.
     """
-    ok, stderr = await _run_commands(service_id, "pull")
+    from . import builds  # avoids an import cycle
+
+    # A repinned Dockerfile base image only takes effect in a rebuild of the
+    # containers built FROM it. A normal cached build: the FROM line changed,
+    # so that layer and those after it are rebuilt, and nothing else is pulled.
+    rebuild = builds.services_built_from(service_id, [t.name for t, _ in repinned.get(service_id, [])])
+    ok, stderr = await _run_commands(service_id, "build", rebuild) if rebuild else (True, "")
+    if ok:
+        ok, stderr = await _run_commands(service_id, "pull")
     if ok or service_id not in repinned:
         return ok, stderr
     return False, f"{stderr}\n[update] {_pins_note(repinned[service_id])}; not rolled back"

@@ -19,6 +19,10 @@
  * poll so the busy state appears/clears promptly. The backend rescans once, when
  * the last Update in flight has finished, however many were started.
  *
+ * A base-image row (`baseImage`) is a FROM image in the service's Dockerfile:
+ * Update repins it there and rebuilds the containers built from it instead of
+ * pulling (builds.py, actions._deploy).
+ *
  * A "rebuild" row is a pinned tag that now points at a different image (the
  * publisher re-pushed it, e.g. with a CVE fix): Latest shows the same tag,
  * marked rebuilt, and Update repins it to the new digest (integrations/follows.py).
@@ -40,6 +44,7 @@ import { useData } from "../store/data";
 import { useToast } from "../store/toast";
 import viewStyles from "./views.module.css";
 import { AutoNote, AutoUpdates, unitFor } from "./updates/AutoUpdates";
+import { CustomBuilds } from "./updates/CustomBuilds";
 import styles from "./updates/updates.module.css";
 import { ShieldLabel } from "./security/Shield";
 
@@ -417,7 +422,9 @@ export function Updates() {
                     <td>
                       <div className={styles.svcCell}>
                         <Icon name={e.icon} size={15} className={styles.svcIcon} />
-                        <span className={styles.svcName}>{e.name}</span>
+                        <Link className={`${styles.svcName} ${styles.svcLink}`} to={`/services/${e.id}`}>
+                          {e.name}
+                        </Link>
                       </div>
                       {auto.data && <AutoNote unit={unitFor(auto.data, e)} mode={auto.data.mode} />}
                     </td>
@@ -426,6 +433,11 @@ export function Updates() {
                     <td className={`${styles.mono} ${styles.version} ${styles.latest}`}>
                       {e.latestVersion}
                       {e.source === "rebuild" && <div className={styles.rebuilt}>rebuilt</div>}
+                      {e.baseImage && (
+                        <div className={styles.rebuilt} title="A base image in its Dockerfile: Update repins it and rebuilds">
+                          base image · rebuilds
+                        </div>
+                      )}
                     </td>
                     <td className={styles.released}>{relativeAgo(e.releasedAt)}</td>
                     <td className={styles.verdictCell}>
@@ -491,6 +503,7 @@ export function Updates() {
           </table>
         </Card>
       )}
+      <CustomBuilds />
       <AutoUpdates data={auto.data} refresh={auto.refresh} />
     </div>
   );

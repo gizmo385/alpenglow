@@ -7,8 +7,12 @@ services:
     image: ghcr.io/gizmo385/image-updates-tracker:main
     volumes:
       - ./overrides.yaml:/config/overrides.yaml:ro
+      # Its pinned images are checked too, so a Dockerfile's base images
+      # (cve-scanner's syft and grype) get release checks like running ones.
+      - ../versions.yaml:/config/versions.yaml:ro
     env_file: .env
     environment:
+      PINNED_IMAGES_FILE: /config/versions.yaml
       # Upgrades cards are filed by the dashboard from this service's
       # /api/updates; the tracker itself doesn't talk to Vikunja.
       # Traces to SigNoz via Alloy. service.name matches the name Alloy derives

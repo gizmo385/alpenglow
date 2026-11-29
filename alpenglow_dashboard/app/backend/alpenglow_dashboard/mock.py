@@ -548,12 +548,54 @@ def mock_updates() -> models.Updates:
             currentVersion="2.1.2-alpine", latestVersion="2.1.2-alpine", releasedAt=_ago(days=2),
             changelogUrl=None, source="rebuild",
         ))
+    # A Dockerfile base image (builds.py): Update repins it there and rebuilds.
+    entries.append(models.UpdateEntry(
+        id="cve-scanner", name="CVE Scanner", icon="ph-shield-check", image="anchore/syft",
+        currentVersion="v1.57.2", latestVersion="v1.58.0", releasedAt=_ago(days=1),
+        changelogUrl="https://github.com/anchore/syft/releases", baseImage=True,
+        verdict="Easy", verdictColor="#2e7d32",
+        verdictNote="New package catalogers; no CLI or output changes the scanner relies on.",
+    ))
     return models.Updates(
         services=entries,
         lastUpdated=_ago(minutes=12),
         refreshing=False,
         trackerUnavailable=False,
     )
+
+
+# Custom builds (builds.py): id → when its image was last built. Rebuilds in
+# mock mode update it.
+MOCK_BUILT_AT: dict[str, str] = {
+    "alpenglow_dashboard": _ago(hours=26),
+    "caddy": _ago(days=9),
+    "claude-dispatcher": _ago(days=4),
+    "cve-scanner": _ago(days=2),
+    "postgres": _ago(days=21),
+    "youtube_rss_manager": _ago(hours=7),
+}
+
+_MOCK_BUILDS = [
+    ("alpenglow_dashboard", "Alpenglow Dashboard", "ph-squares-four", "./app", ["dashboard"],
+     ["node:24-slim", "python:3.13-slim"]),
+    ("caddy", "Caddy", "ph-globe", ".", ["caddy", "caddy-edge"], ["caddy:2.11.9-builder", "caddy:2.11.9"]),
+    ("claude-dispatcher", "Claude Dispatcher", "ph-terminal-window", "./app", ["dispatcher"], ["python:3.13-slim"]),
+    ("cve-scanner", "CVE Scanner", "ph-shield-check", "./app", ["scanner"],
+     ["anchore/syft:v1.57.2", "anchore/grype:v0.122.1", "python:3.13-slim"]),
+    ("postgres", "Postgres", "ph-database", ".", ["postgres"], ["postgres:17.10"]),
+    ("youtube_rss_manager", "YouTube RSS", "ph-youtube-logo", "/home/chris/workspace/youtube-rss-manager",
+     ["youtube_rss_downloader"], ["python:3.13-slim"]),
+]
+
+
+def mock_builds(rebuilding: dict[str, str], errors: dict[str, str]) -> models.CustomBuilds:
+    return models.CustomBuilds(builds=[
+        models.CustomBuild(
+            id=sid, name=name, icon=icon, context=context, services=services, bases=bases,
+            builtAt=MOCK_BUILT_AT.get(sid), rebuilding=rebuilding.get(sid), rebuildError=errors.get(sid),
+        )
+        for sid, name, icon, context, services, bases in _MOCK_BUILDS
+    ])
 
 
 def mock_action(sid: str, action: str) -> models.ActionResponse:

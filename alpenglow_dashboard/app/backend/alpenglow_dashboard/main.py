@@ -10,7 +10,7 @@ from fastapi import FastAPI
 from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
 
-from . import actions, auth, autoupdate, categories, digest, inventory, models, security, streams, tags, upgrades
+from . import actions, auth, builds, autoupdate, categories, digest, inventory, models, security, streams, tags, upgrades
 from .integrations import overview as overview_routes
 from .integrations import updates as updates_routes
 
@@ -41,6 +41,7 @@ def create_app() -> FastAPI:
     app.include_router(tags.router)
     app.include_router(categories.router)
     app.include_router(actions.router)
+    app.include_router(builds.router)
     app.include_router(streams.router)
     app.include_router(overview_routes.router)
     app.include_router(updates_routes.router)

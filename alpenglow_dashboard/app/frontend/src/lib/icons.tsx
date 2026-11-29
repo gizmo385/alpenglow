@@ -23,6 +23,7 @@ import {
   BrainIcon,
   BriefcaseIcon,
   BroadcastIcon,
+  CaretDownIcon,
   ChartLineIcon,
   CheckCircleIcon,
   CircleIcon,
@@ -41,6 +42,7 @@ import {
   GitBranchIcon,
   GlobeHemisphereWestIcon,
   GlobeIcon,
+  HammerIcon,
   HardDrivesIcon,
   HeartbeatIcon,
   HouseIcon,
@@ -81,6 +83,8 @@ import {
 } from "@phosphor-icons/react";
 
 const MAP: Record<string, PhosphorIcon> = {
+  "caret-down": CaretDownIcon,
+  hammer: HammerIcon,
   "address-book": AddressBookIcon,
   archive: ArchiveIcon,
   "arrow-clockwise": ArrowClockwiseIcon,
@@ -156,8 +160,9 @@ const FALLBACK: PhosphorIcon = CubeTransparentIcon;
 function normalize(name: string | null | undefined): string {
   if (!name) return "";
   return name
-    .replace(/\bph-fill\b/g, "")
-    .replace(/\bph\b/g, "")
+    .split(/\s+/)
+    .filter((part) => part !== "ph" && part !== "ph-fill")
+    .join(" ")
     .trim()
     .replace(/^ph-/, "");
 }

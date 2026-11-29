@@ -404,6 +404,9 @@ class UpdateEntry(BaseModel):
     updated: bool = False
     # Why the service's last Update failed, until its next one.
     updateError: Optional[str] = None
+    # The image is a base image in the service's Dockerfile: Update repins it
+    # there and rebuilds, rather than pulling.
+    baseImage: bool = False
     # "follow" when the entry comes from a versions.yaml `auto: {follow: TAG}`
     # pin rather than a GitHub release: a new per-build image on that tag.
     # "rebuild" when the pinned tag itself now points at a different image.
@@ -509,3 +512,36 @@ class ServiceSecurity(BaseModel):
 
 class SecurityAsk(BaseModel):
     question: str
+
+
+# ── custom builds (builds.py) ─────────────────────────────────────────────────
+
+
+class CustomBuild(BaseModel):
+    """A /services dir whose compose file builds an image from a Dockerfile."""
+
+    id: str
+    name: str
+    icon: str
+    # The build context as written in compose.yaml ("./app", "/home/…").
+    context: str
+    # Compose services built from it (caddy builds two from one context).
+    services: list[str] = []
+    # Every FROM image across their Dockerfiles, in order, deduped. Empty when
+    # the Dockerfile can't be read (e.g. a context outside /services).
+    bases: list[str] = []
+    # When the most recently built of its images was created.
+    builtAt: Optional[str] = None
+    # "cache" or "nocache" while a rebuild is running.
+    rebuilding: Optional[Literal["cache", "nocache"]] = None
+    # Why its last rebuild failed, until the next one.
+    rebuildError: Optional[str] = None
+
+
+class CustomBuilds(BaseModel):
+    builds: list[CustomBuild] = []
+
+
+class RebuildRequest(BaseModel):
+    noCache: bool = False
+    confirm: bool = False

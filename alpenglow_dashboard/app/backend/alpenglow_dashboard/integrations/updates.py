@@ -181,7 +181,9 @@ def _newest_release(entry: dict) -> Optional[dict]:
 def _match_entries(payload: dict) -> tuple[dict[str, list[dict]], list[str]]:
     """Return ``({dir_id: [tracker_entry, ...]}, unmatched_names)`` for pending updates.
 
-    Only ``has_updates=true`` entries are considered. A dir can have several
+    Only ``has_updates=true`` entries are considered. An image is matched to the
+    dir whose compose file names it, and to every dir whose Dockerfile builds
+    FROM it (those entries carry ``_base_image``; Update rebuilds them). A dir can have several
     (signoz owns both ``signoz/signoz`` and ``signoz/signoz-otel-collector``);
     the entry whose ``repo`` matches the dir id comes first, as the dir's
     "primary" update, then the rest in tracker order.
@@ -189,7 +191,10 @@ def _match_entries(payload: dict) -> tuple[dict[str, list[dict]], list[str]]:
     services = payload.get("services")
     if not isinstance(services, list):
         return {}, []
+    from .. import builds  # avoids an import cycle
+
     img_map = _image_to_dir()
+    base_map = builds.base_image_dirs()
     matched: dict[str, list[dict]] = {}
     unmatched: list[str] = []
     for entry in services:
@@ -197,10 +202,14 @@ def _match_entries(payload: dict) -> tuple[dict[str, list[dict]], list[str]]:
             continue
         norm = normalize_image(str(entry.get("image", "")))
         sid = img_map.get(norm)
-        if sid is None:
+        if sid is not None:
+            matched.setdefault(sid, []).append(entry)
+        # A Dockerfile's base image updates every dir that builds FROM it.
+        for base_sid in base_map.get(norm, []):
+            if base_sid != sid:
+                matched.setdefault(base_sid, []).append({**entry, "_base_image": True})
+        if sid is None and norm not in base_map:
             unmatched.append(f"{entry.get('name')} ({entry.get('image')})")
-            continue
-        matched.setdefault(sid, []).append(entry)
     for sid, entries in matched.items():
         entries.sort(key=lambda e: str(e.get("repo") or "") != sid)  # stable
     return matched, unmatched
@@ -363,6 +372,7 @@ def _build_updates(payload: dict, annotations: Optional[dict] = None,
                     changelogUrl=fields["changelogUrl"],
                     updated=updated,
                     updateError=update_error,
+                    baseImage=bool(entry.get("_base_image")),
                     **_verdict_fields(entry, annotations or {}),
                 )
             )
