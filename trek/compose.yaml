@@ -1,6 +1,6 @@
 services:
   trek:
-    image: mauriceboe/trek:5.2.0@sha256:ca317266c71e79bc58123f49e5ddbf2b8549a255f01a73d510b9a18b5ef135b2
+    image: mauriceboe/trek:5.2.2@sha256:593377c1aa873fca6d5b513b00abde369fbcfae22ec57754bf1a287e2682d1ee
     restart: unless-stopped
     env_file: .env
     volumes:

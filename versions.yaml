@@ -97,14 +97,14 @@ images:
     tag: v4.0.0-ls238
     digest: sha256:8daff71cbdc8ef9b9e2db35617dcff250f3f219fe3f8110940107ceed0f9eb7b
   mauriceboe/trek:
-    tag: 5.2.0
-    digest: sha256:ca317266c71e79bc58123f49e5ddbf2b8549a255f01a73d510b9a18b5ef135b2
+    tag: 5.2.2
+    digest: sha256:593377c1aa873fca6d5b513b00abde369fbcfae22ec57754bf1a287e2682d1ee
   otel/ebpf-instrument:
     tag: v1.0.0
     digest: sha256:a68d70e934260f72540f157ccf4fb4adfa38f11de060d7d905696dad6a3fca02
   otel/opentelemetry-collector-contrib:
-    tag: 0.165.0
-    digest: sha256:e40d61f10c9a617cca1ffd1be4d7e2b3a4b0f0001798ff07e58cabe82e618cea
+    tag: 0.166.0
+    digest: sha256:3e18fe04181de50bdd72e23ad4a4d6214b54351e63d496f1c58127cc4541ad7f
   pihole/pihole:
     tag: 2026.11.0
     digest: sha256:66c798d79a95c2691f280329c3611dba1746117c61c9f331907ca35a06a52778
@@ -156,8 +156,8 @@ images:
       soak: 0d
       verdict: Easy
   redis:
-    tag: 8.10.3-alpine
-    digest: sha256:7958cfbb9d152f87dadfbc89f1b0b15938f0b81ff8982feb327476f4911935c3
+    tag: 8.12.0-alpine
+    digest: sha256:5af80107c1eeecb484a2269b80a26d12bfa6521787da4663bd9f19f60a163483
   eclipse-mosquitto:
     tag: 2.1.2-alpine
     digest: sha256:75d6662dee52c947dc9dd9c29f1d8d7ffef78ddaf38001caa09755681e8bbc98
@@ -197,28 +197,28 @@ images:
     tag: v2.1.20
     digest: sha256:9d4e4c1408f71f669ffdc34836d801442dddd7c176838c6d129938d2c1bd95b1
   signoz/signoz:
-    tag: v0.151.0
-    digest: sha256:27cfe2131b3c5f398dcc8b63bb3c76126fd2dc422339b62f3e603b937bdc4140
+    tag: v0.152.0
+    digest: sha256:27ed50b3a022f72646675082c65b3011a00df28568488faada71a664651e5387
     compatibility:
       - signoz/signoz-otel-collector (versioned separately; check the release notes for the collector version SigNoz expects)
       - signoz/ingester/ingester.yaml and signoz/clickhouse/ (config is hand-maintained since leaving Foundry)
   signoz/signoz-otel-collector:
-    tag: v0.144.18
-    digest: sha256:9f414a1217a832410928853e538929ee33dfd28b39bd5603a015f15fa843b39e
+    tag: v0.144.19
+    digest: sha256:0d1fbafa9ee8aecc9fead3d577362d04a771158f3622d0e3fcde792017f5faae
     compatibility:
       - signoz/signoz (versioned separately)
       - signoz/ingester/ingester.yaml
   clickhouse/clickhouse-server:
-    tag: 26.10.11
-    digest: sha256:2a2381abe12f844a12ab33cc950095097f08e285eb2d321dd7be83b7a4c9356a
+    tag: 26.11.5
+    digest: sha256:32c69c954eaaf66b5a37522f9883b918131f126209caa913af97b81f705d2da9
     group: clickhouse
     reason: SigNoz's telemetry store
     compatibility:
       - The ClickHouse version SigNoz supports (SigNoz release notes and issues)
       - signoz/clickhouse/config-0-0.yaml (allow_simdjson must stay 1)
   clickhouse/clickhouse-keeper:
-    tag: 26.10.11
-    digest: sha256:b714cb0416a2dd807faf3d5ab5ffa65f348c89c5ca167329e69958550cf7ae21
+    tag: 26.11.5
+    digest: sha256:daa150ed49c137a3c4f4f4d1ae07b2ad4cbb2679f8f593b715e20cd328b98989
     group: clickhouse
     reason: Moves with clickhouse/clickhouse-server
   johly/airtrail:
