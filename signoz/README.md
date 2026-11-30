@@ -106,6 +106,29 @@ the config trims that (2026-09-28):
   response text and tool commands/paths, but not tool output. Claude
   dispatcher jobs send metrics only, tagged `job.profile=<profile>`, through
   their egress proxy (see `../claude-dispatcher/README.md`).
+- **OTLP from Claude's cloud sessions**: the same `otlp.acbc.house` also
+  answers on the public edge (:10443), but only `POST /v1/metrics` and
+  `/v1/logs` with `Authorization: Bearer <OTLP_PUBLIC_TOKEN>` (from
+  `caddy/.env`, lowercase hex). Everything else gets a 404, and with no token
+  set nothing gets through. Anyone with the token can write telemetry, not
+  read it. In the project's cloud environment (claude.ai project settings,
+  Cloud environment, gear icon):
+  - Network access: add `otlp.acbc.house` to Allowed domains.
+  - Environment variables:
+    ```
+    CLAUDE_CODE_ENABLE_TELEMETRY=1
+    OTEL_METRICS_EXPORTER=otlp
+    OTEL_LOGS_EXPORTER=otlp
+    OTEL_EXPORTER_OTLP_PROTOCOL=http/protobuf
+    OTEL_EXPORTER_OTLP_ENDPOINT=https://otlp.acbc.house
+    OTEL_RESOURCE_ATTRIBUTES=source=claude-cloud
+    ```
+  - The token: add it as a Network secret for `otlp.acbc.house` so the
+    session can't read it. Otherwise set
+    `OTEL_EXPORTER_OTLP_HEADERS=Authorization=Bearer <token>`, which code in
+    the session can read.
+
+  Then filter on `source = claude-cloud` in SigNoz.
 
 ## Dashboards
 
