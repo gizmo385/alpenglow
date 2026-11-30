@@ -1,5 +1,7 @@
 # Never flag our own Tailscale devices. Private ranges (the LAN, docker
-# networks) are already covered by crowdsecurity/whitelists.
+# networks) are already covered by crowdsecurity/whitelists. Keep these ranges
+# in sync with ../allowlist.sh, which protects them from the community
+# blocklist and manual decisions as well.
 name: acbc/tailnet-whitelist
 description: "Whitelist the Tailscale tailnet"
 whitelist:
