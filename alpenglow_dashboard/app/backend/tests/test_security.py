@@ -74,10 +74,51 @@ def test_ignore_matches_image_name_and_aliases():
     assert f.strip_tag("docker.io/library/redis:8@sha256:x") == "redis"
 
 
+def test_package_ignores_match_by_glob_and_image():
+    chrome = f.Finding.from_dict(finding("CVE-50", package="chromium-common"))
+    ssl = f.Finding.from_dict(finding("CVE-51"))
+    rule = f.Ignore(package="chromium*", image="louislam/uptime-kuma", reason="no browser monitors")
+    assert rule.matches({"louislam/uptime-kuma"}, chrome)
+    assert not rule.matches({"louislam/uptime-kuma"}, ssl)
+    assert not rule.matches({"jellyfin/jellyfin"}, chrome)  # only in the image named
+    assert f.Ignore(package="CHROMIUM*").matches({"x"}, chrome)  # case doesn't matter
+    assert not f.Ignore().matches({"x"}, chrome)  # needs an id or a package
+    # id and package together: both must match
+    assert not f.Ignore("CVE-50", package="libssl3").matches({"x"}, chrome)
+    assert rule.label == "package chromium* (louislam/uptime-kuma)"
+
+
+def test_repo_ignore_file_loads():
+    path = Path(__file__).resolve().parents[4] / "cve-scanner" / "ignore.yaml"
+    rules = f.load_ignores(path)
+    assert rules and all((r.id or r.package) and r.reason for r in rules)
+
+
+def test_card_groups_a_package_with_many_findings_and_its_ignore_rule():
+    many = [finding(f"CVE-{100 + i}", package="chromium", fixed=("131.0",)) for i in range(40)]
+    doc = {"scanned_at": "x", "images": [image("louislam/uptime-kuma:2", "kuma", many + [finding("CVE-1")])]}
+    sf = f.build(doc, [], 0.1).services["kuma"]
+    desc = c.card_description("kuma", c.Context("Uptime Kuma"), sf)
+    assert desc.count("<li>") == c.FULL_PER_PACKAGE + 2  # five chromium in full, one "and more", libssl3
+    assert "…and 35 more in chromium 1.0, fixed in 131.0: CVE-105, CVE-106" in desc
+    assert "CVE-139" in desc and f"{c.FINDINGS_LINE} CVE-1, CVE-100" in desc  # every id is still covered
+
+    rule = f.Ignore(package="chromium*", image="louislam/uptime-kuma", reason="no browser monitors")
+    sf = f.build(doc, [rule], 0.1).services["kuma"]
+    assert [o.id for o in sf.open] == ["CVE-1"] and len(sf.ignored) == 40
+    desc = c.card_description("kuma", c.Context("Uptime Kuma"), sf)
+    assert ("Ignored in cve-scanner/ignore.yaml: package chromium* (louislam/uptime-kuma), 40 findings "
+            "(no browser monitors)") in desc
+    assert "CVE-120" not in desc
+
+
 def test_load_ignores(tmp_path: Path):
     p = tmp_path / "ignore.yaml"
-    p.write_text("ignore:\n  - id: CVE-1\n    image: caddy\n    reason: static Go\n  - nope\n")
-    assert f.load_ignores(p) == [f.Ignore("CVE-1", "caddy", "static Go")]
+    p.write_text("ignore:\n  - id: CVE-1\n    image: caddy\n    reason: static Go\n  - nope\n"
+                 "  - package: chromium*\n    image: louislam/uptime-kuma\n    reason: no browser monitors\n"
+                 "  - image: caddy\n")
+    assert f.load_ignores(p) == [f.Ignore("CVE-1", "caddy", "static Go"),
+                                 f.Ignore("", "louislam/uptime-kuma", "no browser monitors", "chromium*")]
     assert f.load_ignores(tmp_path / "missing.yaml") == []
 
 

@@ -201,6 +201,46 @@ def _finding_line(o: OpenFinding) -> str:
     return head + (f"<br>{e(f.summary)}" if f.summary else "")
 
 
+# A package with more open findings than this gets its first few in full and
+# the rest as a list of ids, so one big component (a bundled browser, say)
+# doesn't turn the card into hundreds of lines for Claude to read.
+FULL_PER_PACKAGE = 5
+
+
+def _open_lines(sf: ServiceFindings) -> list[str]:
+    e = html.escape
+    by_package: dict[tuple[str, str], list[OpenFinding]] = {}
+    for o in sf.open:  # most serious first, so each package's head is its worst
+        by_package.setdefault((o.finding.package, o.finding.version), []).append(o)
+    lines = []
+    for (package, version), group in by_package.items():
+        lines += [_finding_line(o) for o in group[:FULL_PER_PACKAGE]]
+        rest = group[FULL_PER_PACKAGE:]
+        if rest:
+            fixed = sorted({v for o in rest for v in o.finding.fixed_in})
+            fix = f", fixed in {e(', '.join(fixed[-3:]))}" if fixed else ""
+            lines.append(f"…and {len(rest)} more in {e(package)} {e(version)}{fix}: "
+                         + e(", ".join(o.id for o in rest)))
+    return lines
+
+
+def _ignored_text(sf: ServiceFindings) -> str:
+    """One entry per ignore rule, so a package rule covering hundreds of
+    findings is one line, not hundreds."""
+    e = html.escape
+    by_rule: dict = {}
+    for o, i in sf.ignored:
+        by_rule.setdefault(i, []).append(o)
+    parts = []
+    for i, group in by_rule.items():
+        reason = e(i.reason or "no reason given")
+        if i.package and not i.id:
+            parts.append(f"{e(i.label)}, {len(group)} finding{'s' if len(group) != 1 else ''} ({reason})")
+        else:
+            parts += [f"{e(o.id)} ({reason})" for o in group]
+    return ", ".join(parts)
+
+
 def card_description(sid: str, ctx: Context, sf: ServiceFindings) -> str:
     e = html.escape
     lines = [
@@ -219,11 +259,10 @@ def card_description(sid: str, ctx: Context, sf: ServiceFindings) -> str:
         lines.append(f'Compose file: <a href="{e(ctx.compose_url)}">{e(ctx.compose_url)}</a>')
     out = "".join(f"<p>{line}</p>" for line in lines)
     out += f"<p>Open findings ({len(sf.open)}):</p><ul>"
-    out += "".join(f"<li>{_finding_line(o)}</li>" for o in sf.open)
+    out += "".join(f"<li>{line}</li>" for line in _open_lines(sf))
     out += "</ul>"
     if sf.ignored:
-        out += "<p>Ignored in cve-scanner/ignore.yaml: " + ", ".join(
-            f"{e(o.id)} ({e(i.reason or 'no reason given')})" for o, i in sf.ignored) + "</p>"
+        out += "<p>Ignored in cve-scanner/ignore.yaml: " + _ignored_text(sf) + "</p>"
     out += f"<p>{SERVICE_LINE} {e(sid)}</p><p>{FINDINGS_LINE} {e(', '.join(sorted(sf.open_ids)))}</p>"
     out += f"<p>{IMAGES_LINE} {e(', '.join(sorted(image_ids(sf))))}</p>"
     return out

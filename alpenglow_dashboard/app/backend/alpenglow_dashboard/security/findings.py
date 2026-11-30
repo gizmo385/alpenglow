@@ -17,6 +17,7 @@ Pure apart from reading the two files, so it's easy to test.
 
 from __future__ import annotations
 
+import fnmatch
 import json
 import logging
 from dataclasses import dataclass, field
@@ -99,12 +100,29 @@ def why_open(f: Finding, epss_threshold: float) -> str | None:
 
 @dataclass(frozen=True)
 class Ignore:
-    id: str
+    id: str = ""  # a finding id or alias; empty when ``package`` picks the findings
     image: str = "*"  # an image name without tag, or * for every image
     reason: str = ""
+    # A package name, or a glob like "chromium*": every finding in a matching
+    # package, for a component the service ships but we never use.
+    package: str = ""
 
     def matches(self, image_names: set[str], f: Finding) -> bool:
-        return self.id in f.ids and (self.image == "*" or self.image in image_names)
+        if not self.id and not self.package:
+            return False
+        if self.id and self.id not in f.ids:
+            return False
+        if self.package and not fnmatch.fnmatchcase(f.package.casefold(), self.package.casefold()):
+            return False
+        return self.image == "*" or self.image in image_names
+
+    @property
+    def label(self) -> str:
+        """How the card and the dashboard name what's ignored."""
+        what = self.id or f"package {self.package}"
+        if self.id and self.package:
+            what += f" in {self.package}"
+        return what if self.image == "*" else f"{what} ({self.image})"
 
 
 def load_ignores(path: Path | None) -> list[Ignore]:
@@ -117,8 +135,11 @@ def load_ignores(path: Path | None) -> list[Ignore]:
         return []
     out = []
     for raw in data.get("ignore") or []:
-        if isinstance(raw, dict) and raw.get("id"):
-            out.append(Ignore(str(raw["id"]), str(raw.get("image") or "*"), str(raw.get("reason") or "")))
+        if isinstance(raw, dict) and (raw.get("id") or raw.get("package")):
+            out.append(Ignore(str(raw.get("id") or ""), str(raw.get("image") or "*"), str(raw.get("reason") or ""),
+                              str(raw.get("package") or "")))
+        else:
+            log.warning("security: ignore.yaml entry %r needs an id or a package; skipped", raw)
     return out
 
 
