@@ -126,6 +126,7 @@ the config trims that (2026-09-28):
     OTEL_EXPORTER_OTLP_PROTOCOL=http/protobuf
     OTEL_EXPORTER_OTLP_ENDPOINT=https://otlp.acbc.house
     OTEL_RESOURCE_ATTRIBUTES=source=claude-cloud
+    OTEL_METRIC_EXPORT_INTERVAL=10000
     ```
   - The token, as another environment variable:
     `OTEL_EXPORTER_OTLP_HEADERS=Authorization=Bearer <token>`. A Network
