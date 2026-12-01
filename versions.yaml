@@ -176,8 +176,8 @@ images:
     policy: float
     reason: Not pinned yet
   ghcr.io/gizmo385/youtube-rss-manager:
-    tag: sha-d1bdd7b
-    digest: sha256:65ac0f0b67191ebabfe88c4532e580408e17b1fd3e470a3fe1649a263ec776ca
+    tag: sha-af0d540
+    digest: sha256:7457503a0396800df38595a100578ed39e9f1aa5d9a976882e28f9f0760345c9
     policy: auto-eligible
     reason: Publishes only latest and sha-* tags; updates by following latest
     auto:
@@ -234,3 +234,6 @@ images:
     digest: sha256:661583704a253c0448ed63998b5ea2cd9d5a76ee71eedc4aed439b8ce3e93a1c
     policy: approve
     reason: Copied into cve-scanner's image; matches package lists against vulnerabilities
+  ghcr.io/gizmo385/youtube-rss-manager-downloader:
+    tag: sha-af0d540
+    digest: sha256:db8bb9e2af8e153789cde26ed09340d206ea90efb5b260503e68fb9b44a7eac9
