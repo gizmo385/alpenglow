@@ -53,12 +53,11 @@ JOBS_DOCKER="unix:///run/user/$(id -u claude-jobs)/docker.sock"
 tar -C job -c . | sudo -u claude-jobs env DOCKER_HOST=$JOBS_DOCKER docker build -t claude-job:local -
 ```
 
-Rebuild after changing `job/` (for example to bump `CLAUDE_CODE_VERSION`).
-
-The egress proxy runs from this image too, and it's only recreated when its
-allowlist or `OTLP_UPSTREAM` changes. After changing `egress-proxy.js` alone,
-remove the `claude-egress-*` containers on the job daemon so the next job
-starts a new one.
+After changing `job/` (for example to bump `CLAUDE_CODE_VERSION` or edit
+`egress-proxy.js`), run `./rebuild-job-image.sh`. It rebuilds the image and
+removes the `claude-egress-*` containers, which run from this image too and
+are otherwise only recreated when their allowlist or `OTLP_UPSTREAM` changes.
+It won't remove them while a job is running.
 
 ### 3. Configure and start the dispatcher
 
