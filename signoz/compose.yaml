@@ -225,15 +225,16 @@ services:
       caddy_1.@otlp.host: "otlp.acbc.house"
       caddy_1.reverse_proxy: "@otlp {{upstreams http 4318}}"
       # The same hostname on the public edge, for Claude's cloud sessions,
-      # which aren't on the tailnet. Only POST /v1/metrics and /v1/logs with a
-      # bearer token are forwarded, to the token-checking receiver on :4319
-      # (otelcol.receiver.otlp "public" in alloy/config.alloy). Anything else
+      # which aren't on the tailnet. Only POST /v1/metrics, /v1/logs and
+      # /v1/traces with a bearer token are forwarded, to the token-checking
+      # receiver on :4319 (otelcol.receiver.otlp "public" in
+      # alloy/config.alloy). Anything else
       # gets the wildcard block's 404. Caddy only checks the token's shape,
       # so an empty "Bearer " never reaches Alloy.
       caddy_2: "*.acbc.house:10443"
       caddy_2.@otlp_public.host: "otlp.acbc.house"
       caddy_2.@otlp_public.method: "POST"
-      caddy_2.@otlp_public.path: "/v1/metrics /v1/logs"
+      caddy_2.@otlp_public.path: "/v1/metrics /v1/logs /v1/traces"
       caddy_2.@otlp_public.header_regexp: 'Authorization "^Bearer [0-9a-f]+$$"'
       caddy_2.handle: "@otlp_public"
       caddy_2.handle.request_body.max_size: "4MB"
