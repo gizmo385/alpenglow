@@ -25,5 +25,6 @@ labels:
     - attack.T1595.003
   spoofable: 0
   confidence: 3
-  # Watch-only: the hub scenario already records a ban decision for scanners.
+  # Alert only: the hub scenario (crowdsecurity/http-sensitive-files) already
+  # bans the scanner, so this one doesn't add a second decision.
   remediation: false

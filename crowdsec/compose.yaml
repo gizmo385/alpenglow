@@ -1,8 +1,17 @@
-# CrowdSec in watch-only mode: it reads Caddy's access log and the host's
-# auth.log, flags attacks, and reports them to SigNoz (metrics + its own logs,
-# alerting to Discord). No bouncer is installed, so nothing is ever blocked.
-# To start blocking, add the caddy-crowdsec-bouncer module to caddy/Dockerfile
-# and register it with `cscli bouncers add`.
+# CrowdSec reads Caddy's access log and the host's auth.log, flags attacks,
+# and reports them to SigNoz (metrics + its own logs, alerting to Discord).
+# Caddy's bouncer module (caddy/Dockerfile) pulls the resulting ban decisions
+# from the Local API below and answers banned IPs with 403 on the public
+# :10443 sites only. sshd is detected but not blocked: nothing on the host acts
+# on decisions.
+#
+# Who can't be banned: LAN and docker ranges (crowdsecurity/whitelists, from
+# the linux collection) and the tailnet (parsers/tailnet-whitelist.yaml) never
+# raise alerts. Those parsers don't cover the community blocklist or manual
+# decisions, so allowlist.sh also puts the same ranges in the `home` LAPI
+# allowlist, which does.
+# Tailnet and LAN traffic reaches the :443 sites, which never check the
+# bouncer, so a bad decision can't lock you out of those either.
 #
 # Signals are shared with the CrowdSec community (CAPI) in exchange for its
 # blocklist; set DISABLE_ONLINE_API=true to opt out.
@@ -11,6 +20,9 @@ services:
     image: crowdsecurity/crowdsec:v1.8.2@sha256:65b74942f7e7ed5c60fde4ac15fc4ba715904c398c8b16dd451f4907d90347d4
     container_name: crowdsec
     restart: unless-stopped
+    # BOUNCER_KEY_caddy: registers Caddy's bouncer on startup. Same value as
+    # CROWDSEC_API_KEY in caddy/.env (generate with `openssl rand -hex 32`).
+    env_file: .env
     environment:
       TZ: America/Denver
       COLLECTIONS: >-
@@ -33,7 +45,8 @@ services:
       prometheus.io/scrape: "true"
       prometheus.io/port: "6060"
     networks:
-      # Only so Alloy can scrape the metrics.
+      # Alloy scrapes the metrics, and Caddy's bouncer reaches the Local API at
+      # http://crowdsec:8080. Neither port is published on the host.
       - caddy
 
 volumes:

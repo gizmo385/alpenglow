@@ -27,6 +27,16 @@
 	# makes the `respond 404` fallbacks run only when no service matched;
 	# without it they answer every request.
 	order respond after reverse_proxy
+	# CrowdSec bouncer: pulls ban decisions from the crowdsec container's Local
+	# API every 15s and answers banned IPs with 403. Only the public :10443
+	# blocks below use it; the LAN/tailnet :443 sites never check it. If the
+	# LAPI is down, Caddy still starts and lets everything through.
+	crowdsec {
+		api_url http://crowdsec:8080
+		api_key {env.CROWDSEC_API_KEY}
+		ticker_interval 15s
+	}
+	order crowdsec first
 	servers {
 		trusted_proxies static private_ranges
 	}
@@ -56,6 +66,9 @@ http://:9180 {
 
 # Turn on access logging for every site, and answer 404 for hosts and paths no
 # service claims (otherwise Caddy sends an empty 200 and logs status 0).
+# The :10443 blocks are the public ones: caddy-edge forwards the internet there
+# with PROXY protocol, so the client IP is the real one. They also run the
+# CrowdSec bouncer ahead of every service in them.
 # caddy-docker-proxy merges these with the label-generated blocks of the same
 # address, so the list has to match the addresses used in container labels
 # (see Caddyfile.autosave in the container).
@@ -66,6 +79,7 @@ http://:9180 {
 
 *.acbc.house:10443 {
 	log
+	crowdsec
 	respond 404
 }
 
@@ -76,6 +90,7 @@ http://:9180 {
 
 *.alpenglow.acbc.house:10443 {
 	log
+	crowdsec
 	respond 404
 }
 

@@ -184,7 +184,8 @@ RULES = [
     Rule(
         "CrowdSec saw a brute-force attempt",
         Query("A", "logs", "count()", CROWDSEC_BRUTE_FORCE),
-        "CrowdSec detected repeated failed logins (watch-only: nothing was blocked). "
+        "CrowdSec detected repeated failed logins. Web logins on the public :10443 sites "
+        "are now banned by Caddy's bouncer; SSH attempts are only reported. "
         "See the Security dashboard for the IP and scenario.",
     ),
     Rule(
