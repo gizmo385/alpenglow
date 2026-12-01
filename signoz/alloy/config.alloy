@@ -437,6 +437,8 @@ otelcol.receiver.otlp "public" {
   output {
     metrics = [otelcol.processor.batch.default.input]
     logs    = [otelcol.processor.batch.default.input]
+    // Claude Code's spans (beta) already carry their own service.name.
+    traces  = [otelcol.processor.batch.default.input]
   }
 }
 

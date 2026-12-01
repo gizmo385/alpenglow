@@ -108,9 +108,10 @@ the config trims that (2026-09-28):
   tagged `job.profile=<profile>`, through their egress proxy (see
   `../claude-dispatcher/README.md`).
 - **OTLP from Claude's cloud sessions**: the same `otlp.acbc.house` also
-  answers on the public edge (:10443), but only for `POST /v1/metrics` and
-  `/v1/logs` with an `Authorization: Bearer <hex>` header. Caddy forwards
-  those to a second Alloy receiver on :4319, which checks the token against
+  answers on the public edge (:10443), but only for `POST /v1/metrics`,
+  `/v1/logs` and `/v1/traces` with an `Authorization: Bearer <hex>` header.
+  Caddy forwards those to a second Alloy receiver on :4319, which checks the
+  token against
   `OTLP_PUBLIC_TOKEN` in `.alloy_env` (lowercase hex). Everything else gets a
   404 or 401. With no token set nothing gets through (Alloy errors on each
   request, which Caddy returns as a 502), and the rest of Alloy keeps
@@ -128,6 +129,10 @@ the config trims that (2026-09-28):
     OTEL_RESOURCE_ATTRIBUTES=source=claude-cloud
     OTEL_METRIC_EXPORT_INTERVAL=10000
     ```
+  - Traces (beta) additionally need `CLAUDE_CODE_ENHANCED_TELEMETRY_BETA=1`
+    and `OTEL_TRACES_EXPORTER=otlp`. Spans redact prompts, tool inputs and
+    tool output unless `OTEL_LOG_USER_PROMPTS`, `OTEL_LOG_TOOL_DETAILS` and
+    `OTEL_LOG_TOOL_CONTENT` are set to 1.
   - The token, as another environment variable:
     `OTEL_EXPORTER_OTLP_HEADERS=Authorization=Bearer <token>`. A Network
     secret doesn't work, because Claude Code's telemetry export doesn't go
