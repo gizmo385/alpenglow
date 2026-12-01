@@ -13,7 +13,9 @@ import {
   KeyIcon,
   LockIcon,
   PlayIcon,
+  PaperPlaneRightIcon,
   PlusIcon,
+  SparkleIcon,
   XIcon,
 } from "@phosphor-icons/react";
 
@@ -234,6 +236,46 @@ export function Agents() {
           </Button>
         </div>
       </div>
+
+      <Card className={styles.askCard}>
+        <div className={styles.askRow}>
+          <AgentIcon name="robot" />
+          <textarea
+            className={`input ${styles.askBox}`}
+            rows={2}
+            placeholder="Ask for anything: “Could the Overview show container restarts? Mock it up first.”"
+          />
+          <Button variant="primary">
+            <PaperPlaneRightIcon size={13} /> Start
+          </Button>
+        </div>
+        <div className={styles.askFoot}>
+          <span>
+            <SparkleIcon size={12} /> Starts a <b>Workbench</b> session: a copy of the repo, its own sandbox, draft PRs only. It asks
+            here before reaching anything new.
+          </span>
+        </div>
+        <div className={styles.sessions}>
+          <Link to="/agents/sessions/57" className={styles.sessionRow}>
+            <RunStatusPill status="running" />
+            <span className={styles.sessionTitle}>Show container restarts on the Overview</span>
+            <span className={styles.needsYou}>Needs you: allow discord.com?</span>
+            <span className={styles.sessionMeta}>3 turns · 26m ago</span>
+          </Link>
+          <Link to="/agents/sessions/57" className={styles.sessionRow}>
+            <RunStatusPill status="done" />
+            <span className={styles.sessionTitle}>Explore a sandboxed agent factory on the server</span>
+            <span className={styles.sessionMeta}>Draft PR #213</span>
+            <span className={styles.sessionMeta}>6 turns · 2h ago</span>
+          </Link>
+          <Link to="/agents/sessions/57" className={styles.sessionRow}>
+            <RunStatusPill status="done" />
+            <span className={styles.sessionTitle}>Why does Immich use 6 GB of memory overnight?</span>
+            <span className={styles.sessionMeta}>Answer</span>
+            <span className={styles.sessionMeta}>2 turns · 1d ago</span>
+          </Link>
+        </div>
+      </Card>
 
       <div className={styles.agentGrid}>
         {AGENTS.map((a) => (

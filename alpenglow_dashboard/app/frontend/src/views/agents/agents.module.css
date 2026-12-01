@@ -190,3 +190,40 @@ th.num { text-align: right; }
   .prCard > div { flex-basis: calc(100% - 40px); }
   .prCard > a { width: 100%; }
 }
+
+/* ── open-ended sessions ── */
+.askCard { padding: 15px 17px; gap: 10px; margin-bottom: 18px; box-shadow: 0 0 0 1px var(--color-accent-800); }
+.askRow { display: flex; gap: 10px; align-items: flex-start; }
+.askBox { flex: 1; resize: none; font-family: inherit; font-size: 14px; }
+.askFoot { display: flex; align-items: center; gap: 14px; flex-wrap: wrap; font-size: 12px; color: var(--color-neutral-500); }
+.askFoot b { font-weight: 500; color: var(--color-neutral-300); }
+.sessions { display: flex; flex-direction: column; gap: 0; margin-top: 2px; border-top: 1px solid var(--color-divider); }
+.sessionRow { display: grid; grid-template-columns: 92px minmax(0, 1fr) auto auto; gap: 10px; align-items: center; padding: 8px 0; font-size: 13px; color: var(--color-neutral-200); border-bottom: 1px solid color-mix(in srgb, var(--color-divider) 50%, transparent); text-decoration: none; }
+.sessionRow:last-child { border-bottom: none; }
+.sessionRow:hover .sessionTitle { color: var(--color-accent-200); }
+.sessionTitle { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.sessionMeta { font-size: 12px; color: var(--color-neutral-500); white-space: nowrap; }
+.needsYou { font-size: 11.5px; color: #f5cf86; background: color-mix(in srgb, #f2b84b 12%, transparent); padding: 3px 8px; border-radius: 999px; white-space: nowrap; }
+
+.msgUser { align-self: flex-end; max-width: 78%; background: var(--color-accent-900); box-shadow: inset 0 0 0 1px var(--color-accent-800); color: var(--color-text); padding: 10px 14px; border-radius: 12px 12px 4px 12px; font-size: 14px; line-height: 1.5; }
+.msgWho { display: flex; align-items: center; gap: 6px; font-size: 11.5px; color: var(--color-neutral-500); margin-bottom: 5px; }
+.msgAgent { gap: 10px; padding: 13px 16px; }
+.msgText { margin: 0; font-size: 14px; color: var(--color-neutral-200); line-height: 1.55; max-width: 80ch; }
+.miniSteps { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 5px; font-size: 12.5px; color: var(--color-neutral-400); }
+.miniSteps li { display: flex; gap: 8px; align-items: flex-start; }
+.miniSteps li svg { flex: none; margin-top: 2px; }
+.artifacts { display: flex; gap: 10px; flex-wrap: wrap; }
+.artifact { display: flex; align-items: center; gap: 10px; padding: 8px 12px 8px 8px; border-radius: var(--radius-md); background: var(--color-bg); box-shadow: inset 0 0 0 1px var(--color-neutral-800); }
+.thumb { width: 52px; height: 36px; border-radius: 5px; background: linear-gradient(135deg, var(--color-accent-900), var(--color-neutral-900)); display: flex; align-items: center; justify-content: center; color: var(--color-accent-400); }
+.artName { font-size: 12.5px; color: var(--color-neutral-200); font-family: var(--font-mono); }
+.artMeta { font-size: 11.5px; color: var(--color-neutral-500); }
+.approval { border-radius: var(--radius-md); padding: 12px 14px; background: color-mix(in srgb, #f2b84b 9%, transparent); box-shadow: inset 0 0 0 1px color-mix(in srgb, #f2b84b 35%, transparent); font-size: 13.5px; color: var(--color-neutral-200); }
+.approval p { margin: 6px 0 10px; line-height: 1.5; }
+.approval b { font-weight: 500; color: #f5cf86; }
+.approvalHead { display: flex; align-items: center; gap: 7px; color: #f5cf86; font-weight: 500; }
+.approvalActions { display: flex; gap: 8px; flex-wrap: wrap; }
+@media (max-width: 720px) {
+  .msgUser { max-width: 92%; }
+  .sessionRow { grid-template-columns: 86px minmax(0, 1fr) auto; }
+  .sessionRow .sessionMeta { display: none; }
+}
