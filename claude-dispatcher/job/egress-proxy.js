@@ -6,8 +6,8 @@
 // private, loopback, link-local or Tailnet address, so a job can't reach the
 // LAN by pointing an allowed name at it. Plain HTTP is refused.
 //
-// With OTLP_UPSTREAM set it also relays Claude Code's telemetry: POST /v1/metrics
-// and POST /v1/logs go to that one URL and nothing else does. Alloy's OTLP endpoint sits behind
+// With OTLP_UPSTREAM set it also relays Claude Code's telemetry: POST /v1/metrics,
+// /v1/logs and /v1/traces go to that one URL and nothing else does. Alloy's OTLP endpoint sits behind
 // Caddy, so a plain allowlist entry would let a job pick any internal site by
 // Host header; here the job only ever chooses the body.
 //
@@ -26,8 +26,8 @@ const ALLOW = (process.env.EGRESS_ALLOW || "")
   .map((h) => h.trim().toLowerCase())
   .filter(Boolean);
 const OTLP_UPSTREAM = (process.env.OTLP_UPSTREAM || "").replace(/\/$/, "");
-const OTLP_PATHS = ["/v1/metrics", "/v1/logs"];
-// Log batches carry whole prompts and tool inputs, so they get more room than metrics did.
+const OTLP_PATHS = ["/v1/metrics", "/v1/logs", "/v1/traces"];
+// Log and span batches carry whole prompts and tool inputs, so they get more room than metrics did.
 const OTLP_MAX_BYTES = 4 * 1024 * 1024;
 
 function allowed(host) {

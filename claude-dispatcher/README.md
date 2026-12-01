@@ -19,7 +19,7 @@ Vikunja ──webhook──▶ dispatcher ──job daemon (rootless)──▶ c
 | No secrets | Nothing from the host is mounted. The only secret a job gets is the Claude token. |
 | Container | uid 1000, `cap_drop: ALL`, `no-new-privileges`, read-only root, tmpfs for `$HOME` and `/work`, memory/CPU/PID limits, time limit. Optional gVisor (`runtime: runsc` in a profile). |
 | Network | Each profile has an internal network with no route out. Its egress proxy allows HTTPS only to `api.anthropic.com` plus the profile's `egress` hosts, and refuses any name that resolves to a LAN, loopback or Tailnet address. |
-| Telemetry | With `OTLP_UPSTREAM` set, the egress proxy relays `POST /v1/metrics` and `POST /v1/logs` (up to 4 MiB each) to that one URL and nothing else, so this opens no path to the internet. Logs include full prompts (card text), tool inputs and tool results, so anyone who can read SigNoz can read what jobs saw and did, and the OTLP endpoint has no auth on the tailnet. Traces aren't relayed. A job could still forge its own telemetry, which at worst skews a dashboard or pollutes the logs. |
+| Telemetry | With `OTLP_UPSTREAM` set, the egress proxy relays `POST /v1/metrics`, `/v1/logs` and `/v1/traces` (up to 4 MiB each) to that one URL and nothing else, so this opens no path to the internet. Logs and spans include full prompts (card text), tool inputs and tool results, so anyone who can read SigNoz can read what jobs saw and did, and the OTLP endpoint has no auth on the tailnet. A job could still forge its own telemetry, which at worst skews a dashboard or pollutes the logs. |
 | Who can start jobs | Webhooks must carry Vikunja's HMAC signature. A card's **project** picks its profile in `profiles.yaml`; a card can't choose. `allowed_users` limits who can start jobs per profile. |
 | Runaway use | `JOBS_PER_DAY` and `MAX_CONCURRENT_JOBS` in `.env`; one job per card at a time. |
 | Untrusted output | Claude's reply is posted as escaped text, never HTML, and a reply can't start with `@claude`, so it can't trigger another job. |
@@ -141,6 +141,8 @@ Jobs also send Claude Code's events as OTLP logs: each prompt (with its full
 text), API request, tool decision and tool result (with its inputs), and API
 error. In SigNoz's Logs explorer, filter on `job.profile EXISTS` to see them,
 and on `session.id` to follow one job.
+Each prompt also exports a trace (beta) linking it to its API calls and tool
+runs: SigNoz's Traces tab, `service.name = claude-code`, `job.profile EXISTS`.
 A job killed at its time limit may not get to flush its last metrics or logs.
 
 ## Not built yet

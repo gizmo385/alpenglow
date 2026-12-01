@@ -80,6 +80,9 @@ def telemetry_env(profile: Profile, proxy: str) -> dict[str, str]:
         "OTEL_LOGS_EXPORTER": "otlp",
         "OTEL_LOG_USER_PROMPTS": "1",
         "OTEL_LOG_TOOL_DETAILS": "1",
+        # Spans (beta) linking each prompt to its API calls and tool runs.
+        "CLAUDE_CODE_ENHANCED_TELEMETRY_BETA": "1",
+        "OTEL_TRACES_EXPORTER": "otlp",
         "OTEL_EXPORTER_OTLP_PROTOCOL": "http/protobuf",
         "OTEL_EXPORTER_OTLP_ENDPOINT": proxy,
         "OTEL_RESOURCE_ATTRIBUTES": f"job.profile={profile.name}",
