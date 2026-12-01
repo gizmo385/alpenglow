@@ -104,32 +104,17 @@
 }
 
 /* ── overview tab: facts grid ── */
-/* Stacked by default; on wide screens the facts sit beside the description,
-   category and tags instead of stretching into a 7-across row. */
-.overviewLayout {
-  display: grid;
-  min-width: 0;
-}
-.overviewSide {
-  min-width: 0;
-}
-@media (min-width: 1500px) {
-  .overviewLayout {
-    grid-template-columns: minmax(0, 3fr) minmax(320px, 2fr);
-    gap: 24px;
-    align-items: start;
-  }
-  .overviewLayout .facts {
-    grid-template-columns: repeat(3, minmax(0, 1fr));
-  }
-  .overviewSide > :first-child {
-    margin-top: 0;
-  }
-}
 .facts {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));
   gap: 12px;
+}
+/* Wide screens: a steady 3x3 instead of auto-fit spreading nine facts into a
+   ragged 7 + 2. */
+@media (min-width: 1500px) {
+  .facts {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
 }
 .fact {
   gap: 3px;

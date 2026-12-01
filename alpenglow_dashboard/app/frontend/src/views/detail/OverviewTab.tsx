@@ -81,7 +81,7 @@ export function OverviewTab({ svc, onTagsChanged }: OverviewTabProps) {
   const version = hasUpdate ? `${svc.currentVersion}  →  ${svc.latestVersion}` : svc.currentVersion;
 
   return (
-    <div className={css.overviewLayout}>
+    <>
       <div className={css.facts}>
         <Fact
           label="Status"
@@ -129,13 +129,11 @@ export function OverviewTab({ svc, onTagsChanged }: OverviewTabProps) {
         />
       </div>
 
-      <div className={css.overviewSide}>
-        {svc.description && <div className={css.desc}>{svc.description}</div>}
+      {svc.description && <div className={css.desc}>{svc.description}</div>}
 
-        <CategoryEditor serviceId={svc.id} category={svc.category} onChanged={onTagsChanged} />
-        <TagEditor serviceId={svc.id} tags={svc.tags} onChanged={onTagsChanged} />
-      </div>
-    </div>
+      <CategoryEditor serviceId={svc.id} category={svc.category} onChanged={onTagsChanged} />
+      <TagEditor serviceId={svc.id} tags={svc.tags} onChanged={onTagsChanged} />
+    </>
   );
 }
 
