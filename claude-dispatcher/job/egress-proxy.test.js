@@ -21,12 +21,13 @@ test("private, loopback, link-local and Tailnet addresses are refused", () => {
   }
 });
 
-test("only POST /v1/metrics and /v1/logs are relayed", () => {
+test("only POST /v1/metrics, /v1/logs and /v1/traces are relayed", () => {
   assert.equal(otlpPath({ method: "POST", url: "/v1/metrics" }), "/v1/metrics");
   assert.equal(otlpPath({ method: "POST", url: "/v1/logs" }), "/v1/logs");
   assert.equal(otlpPath({ method: "POST", url: "http://claude-egress-test:3128/v1/metrics" }), "/v1/metrics");
   assert.equal(otlpPath({ method: "GET", url: "/v1/metrics" }), null);
-  assert.equal(otlpPath({ method: "POST", url: "/v1/traces" }), null);
+  assert.equal(otlpPath({ method: "POST", url: "/v1/traces" }), "/v1/traces");
+  assert.equal(otlpPath({ method: "POST", url: "/v1/profiles" }), null);
   assert.equal(otlpPath({ method: "POST", url: "/v1/logs/../../admin" }), null);
   assert.equal(otlpPath({ method: "POST", url: "/" }), null);
 });
