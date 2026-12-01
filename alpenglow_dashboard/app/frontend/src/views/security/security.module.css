@@ -20,6 +20,30 @@
   display: grid;
   gap: 14px;
 }
+/* Assessment, then findings. On wide screens they sit side by side so the
+   reply keeps a readable line length and the findings use the rest. */
+.tabCols {
+  display: grid;
+  gap: 14px;
+  align-items: start;
+}
+.sideCol {
+  display: grid;
+  gap: 14px;
+  min-width: 0;
+}
+.mainCol {
+  min-width: 0;
+  max-width: 1100px;
+}
+@media (min-width: 1500px) {
+  .tabCols.split {
+    grid-template-columns: minmax(0, 1.15fr) minmax(0, 1fr);
+  }
+  .tabCols.split .mainCol {
+    max-width: none;
+  }
+}
 .section {
   display: grid;
   gap: 10px;

@@ -109,6 +109,13 @@
   grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));
   gap: 12px;
 }
+/* Wide screens: a steady 3x3 instead of auto-fit spreading nine facts into a
+   ragged 7 + 2. */
+@media (min-width: 1500px) {
+  .facts {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+}
 .fact {
   gap: 3px;
   padding: 12px 14px;
@@ -236,10 +243,37 @@
   color: var(--color-neutral-500);
 }
 .resRow {
-  margin-top: 12px;
+  grid-column: 1 / -1;
   flex-direction: row;
   gap: 24px;
   flex-wrap: wrap;
+}
+/* Wide screens: CPU, Memory and the stats share one row so the sparklines
+   don't stretch, and Beszel containers sit two to a row. */
+@media (min-width: 1500px) {
+  .resGrid {
+    grid-template-columns: 1fr 1fr minmax(280px, 0.7fr);
+  }
+  .resRow {
+    grid-column: auto;
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    align-content: center;
+    gap: 16px 24px;
+  }
+  .beszelCard .beszelBlocks {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 14px 32px;
+  }
+  /* A lone container keeps the full width. */
+  .beszelCard .beszelBlock:only-child {
+    grid-column: 1 / -1;
+  }
+  .beszelCard .beszelBlock:nth-child(2) {
+    border-top: none;
+    padding-top: 0;
+  }
 }
 .resStat {
   font-family: var(--font-mono);
@@ -347,7 +381,8 @@
   font-size: 12px;
   line-height: 1.65;
   padding: 12px 14px;
-  max-height: 320px;
+  /* Fill the viewport below the header/tabs instead of a fixed 320px box. */
+  height: max(320px, calc(100vh - 330px));
   overflow: auto;
   background: var(--color-log-bg);
 }
@@ -355,6 +390,25 @@
   display: flex;
   gap: 10px;
   white-space: pre-wrap;
+  /* Break long URLs/JSON anywhere so wrapped lines fill the panel width
+     instead of jumping to a new line at every "?" or "/". */
+  word-break: break-all;
+}
+/* Wrap off: one line per log entry, scroll sideways for the long ones. */
+.logBody.nowrap .logRow {
+  white-space: pre;
+  word-break: normal;
+  width: max-content;
+  min-width: 100%;
+}
+.wrapToggle {
+  padding: 1px 8px;
+  font-size: 12px;
+  gap: 5px;
+}
+.wrapToggle[aria-pressed="true"] {
+  color: var(--color-accent-200);
+  border-color: color-mix(in srgb, var(--color-accent) 50%, var(--color-neutral-700));
 }
 .logTime {
   color: var(--color-neutral-600);
@@ -379,7 +433,8 @@
   font-size: 12px;
   line-height: 1.6;
   padding: 14px 16px;
-  max-height: 400px;
+  /* Grow with the file up to the viewport height instead of a fixed 400px. */
+  max-height: max(400px, calc(100vh - 330px));
   overflow: auto;
   background: var(--color-log-bg);
   color: var(--color-neutral-200);

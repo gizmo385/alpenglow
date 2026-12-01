@@ -190,9 +190,10 @@ function Body({ data, refresh }: { data: ServiceSecurity; refresh: () => void })
   const failed = data.images.filter((i) => i.error);
   const canReassess = data.canAsk && !data.rescanning
     && (data.verdict !== "Waiting for assessment" || !!data.verdictFailed);
+  const hasSide = data.open.length > 0 || failed.length > 0 || data.ignored.length > 0 || data.closed.length > 0;
   return (
-    <>
-      <div className={`card elev-sm ${sec.section}`}>
+    <div className={`${sec.tabCols}${hasSide ? ` ${sec.split}` : ""}`}>
+      <div className={`card elev-sm ${sec.section} ${sec.mainCol}`}>
         <div className={sec.verdictRow}>
           {data.verdict ? (
             <ShieldPill verdict={data.verdict} color={data.verdictColor} />
@@ -239,6 +240,8 @@ function Body({ data, refresh }: { data: ServiceSecurity; refresh: () => void })
         {data.canAsk && <Ask serviceId={data.id} onAsked={refresh} />}
       </div>
 
+      {hasSide && (
+      <div className={sec.sideCol}>
       {data.open.length > 0 && (
         <div className={`card elev-sm ${sec.section}`}>
           <div className="card-kicker">Open findings ({data.open.length})</div>
@@ -288,7 +291,9 @@ function Body({ data, refresh }: { data: ServiceSecurity; refresh: () => void })
           ))}
         </div>
       )}
-    </>
+      </div>
+      )}
+    </div>
   );
 }
 

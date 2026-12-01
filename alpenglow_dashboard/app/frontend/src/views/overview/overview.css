@@ -38,6 +38,21 @@
   gap: 10px;
 }
 
+/* Wide screens: all five small tiles share row one, and Host resources and
+   Storage split row two, so no tile stretches past ~450px. */
+@media (min-width: 1700px) {
+  .ov-tiles {
+    grid-template-columns: repeat(20, 1fr);
+  }
+  .ov-tile,
+  .ov-tile-backups {
+    grid-column: span 4;
+  }
+  .ov-tile-span2 {
+    grid-column: span 10;
+  }
+}
+
 /* Tablet: 2-up small tiles; Backups (the fifth) and the wide tiles fill a row. */
 @media (max-width: 720px) {
   .ov-tiles {
