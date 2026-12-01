@@ -57,7 +57,9 @@ otelcol.receiver.loki "docker_logs" {
   }
 }
 
-// Container logs arrive as bare text, so severity is inferred from the line:
+// Container logs arrive as bare text. A line that is a JSON object is also
+// unpacked into a structured record (see the end of the list). Severity is
+// inferred from the line:
 // the first match wins among a JSON "level" field, logfmt level=..., a
 // ClickHouse <Level>, an uppercase level word (INFO, WARNING:, [ERR], ...), and
 // a 5xx status in an access-log line. Anything else is INFO. ANSI colour codes
@@ -97,6 +99,19 @@ otelcol.processor.transform "log_levels" {
       `set(severity_number, SEVERITY_NUMBER_WARN) where severity_text == "WARN"`,
       `set(severity_number, SEVERITY_NUMBER_ERROR) where severity_text == "ERROR"`,
       `set(severity_number, SEVERITY_NUMBER_FATAL) where severity_text == "FATAL"`,
+
+      // JSON lines become structured records: trace context on the record
+      // itself (so SigNoz links the log to its trace), a traceback as
+      // exception.stacktrace, the message as the body, and the remaining
+      // top-level fields as attributes (nested objects flattened to a.b keys).
+      `set(trace_id.string, cache["json"]["trace_id"]) where cache["json"] != nil and IsString(cache["json"]["trace_id"]) and IsMatch(cache["json"]["trace_id"], "^[0-9a-f]{32}$")`,
+      `set(span_id.string, cache["json"]["span_id"]) where cache["json"] != nil and IsString(cache["json"]["span_id"]) and IsMatch(cache["json"]["span_id"], "^[0-9a-f]{16}$")`,
+      `set(attributes["exception.stacktrace"], cache["json"]["exception"]) where cache["json"] != nil and IsString(cache["json"]["exception"])`,
+      `set(body, cache["json"]["message"]) where cache["json"] != nil and IsString(cache["json"]["message"])`,
+      `set(body, cache["json"]["msg"]) where cache["json"] != nil and IsString(cache["json"]["msg"]) and cache["json"]["message"] == nil`,
+      `delete_matching_keys(cache["json"], "^(trace_id|span_id|exception|message|msg|level|severity|timestamp|time|ts)$") where cache["json"] != nil`,
+      `flatten(cache["json"], depth=3) where cache["json"] != nil`,
+      `merge_maps(attributes, cache["json"], "insert") where cache["json"] != nil`,
     ]
   }
 
