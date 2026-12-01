@@ -13,6 +13,8 @@ import { BrowserRouter, Navigate, Route, Routes } from "react-router-dom";
 
 import { ToastProvider } from "./store/toast";
 import { UiStateProvider } from "./store/ui";
+import { AgentRun } from "./views/AgentRun";
+import { Agents } from "./views/Agents";
 import { Detail } from "./views/Detail";
 import { Overview } from "./views/Overview";
 import { Security } from "./views/Security";
@@ -29,6 +31,8 @@ export default function App() {
               <Route index element={<Overview />} />
               <Route path="updates" element={<Updates />} />
               <Route path="security" element={<Security />} />
+              <Route path="agents" element={<Agents />} />
+              <Route path="agents/runs/:id" element={<AgentRun />} />
               <Route path="services/:id" element={<Detail />} />
               <Route path="*" element={<Navigate to="/" replace />} />
             </Route>

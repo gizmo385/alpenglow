@@ -17,6 +17,7 @@ import {
   CheckIcon,
   MountainsIcon,
   PencilSimpleIcon,
+  RobotIcon,
   ShieldIcon,
   SquaresFourIcon,
 } from "@phosphor-icons/react";
@@ -169,6 +170,15 @@ export function Sidebar({ services, meta, open = false, onNavigate }: SidebarPro
               {actNow}
             </span>
           )}
+        </NavLink>
+        <NavLink
+          to="/agents"
+          className={({ isActive }) => `${styles.navItem} ${isActive ? styles.navActive : ""}`}
+          onClick={() => onNavigate?.()}
+        >
+          <RobotIcon size={17} />
+          <span className={styles.navLabel}>Agents</span>
+          <span className={styles.badge} title="1 running">1</span>
         </NavLink>
       </nav>
 
