@@ -74,6 +74,12 @@ def telemetry_env(profile: Profile, proxy: str) -> dict[str, str]:
     return {
         "CLAUDE_CODE_ENABLE_TELEMETRY": "1",
         "OTEL_METRICS_EXPORTER": "otlp",
+        # Events (prompts, API calls, tool decisions and results) go to SigNoz
+        # too, with full prompt text and tool inputs, so a failed job can be
+        # read back afterwards.
+        "OTEL_LOGS_EXPORTER": "otlp",
+        "OTEL_LOG_USER_PROMPTS": "1",
+        "OTEL_LOG_TOOL_DETAILS": "1",
         "OTEL_EXPORTER_OTLP_PROTOCOL": "http/protobuf",
         "OTEL_EXPORTER_OTLP_ENDPOINT": proxy,
         "OTEL_RESOURCE_ATTRIBUTES": f"job.profile={profile.name}",

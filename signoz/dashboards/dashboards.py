@@ -1051,7 +1051,7 @@ youtube_rss = Dashboard(
 
 # --- Security ----------------------------------------------------------------
 # Host journal entries (the "Host journal" section of alloy/config.alloy) and
-# CrowdSec (/services/crowdsec, watch-only). alerts.py alerts on the same
+# CrowdSec (/services/crowdsec; Caddy's bouncer blocks its bans on the public sites). alerts.py alerts on the same
 # filters, so they're defined once here.
 
 HOST = "service.namespace = 'host'"
@@ -1103,7 +1103,7 @@ KC_HTTP = "http_server_requests_seconds.count"
 security = Dashboard(
     name="Security",
     description=(
-        "CrowdSec detections (watch-only: nothing is blocked), sensitive-file requests, "
+        "CrowdSec detections (banned on the public :10443 sites), sensitive-file requests, "
         "Keycloak logins, and sudo, SSH and firewall activity from the host journal. "
         "Alerts on the same data are in alerts.py."
     ),

@@ -120,8 +120,11 @@ def test_telemetry_is_opt_in_and_tagged_with_the_profile():
     assert env["OTEL_RESOURCE_ATTRIBUTES"] == "job.profile=test"
     assert env["OTEL_EXPORTER_OTLP_ENDPOINT"] == "http://claude-egress-test:3128"
     assert env["NO_PROXY"] == "claude-egress-test"
-    # Metrics only: logs and traces would carry prompts, tool details and timings.
-    assert "OTEL_LOGS_EXPORTER" not in env and "OTEL_TRACES_EXPORTER" not in env
+    assert env["OTEL_METRICS_EXPORTER"] == "otlp"
+    assert env["OTEL_LOGS_EXPORTER"] == "otlp"
+    assert env["OTEL_LOG_USER_PROMPTS"] == "1" and env["OTEL_LOG_TOOL_DETAILS"] == "1"
+    # The egress proxy doesn't relay traces.
+    assert "OTEL_TRACES_EXPORTER" not in env
 
 
 def test_parse_output():

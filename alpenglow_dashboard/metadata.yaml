@@ -61,7 +61,7 @@ services:
     name: CrowdSec
     category: Monitoring
     icon: ph-shield-warning
-    description: Watch-only intrusion detection over Caddy's access log and the host auth.log; reports to SigNoz.
+    description: Intrusion detection over Caddy's access log and the host auth.log; Caddy's bouncer blocks banned IPs on the public sites. Reports to SigNoz.
 
   dawarich:
     category: Productivity

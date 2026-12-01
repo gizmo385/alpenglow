@@ -6,8 +6,8 @@
 // private, loopback, link-local or Tailnet address, so a job can't reach the
 // LAN by pointing an allowed name at it. Plain HTTP is refused.
 //
-// With OTLP_UPSTREAM set it also relays Claude Code's metrics: POST /v1/metrics
-// goes to that one URL and nothing else does. Alloy's OTLP endpoint sits behind
+// With OTLP_UPSTREAM set it also relays Claude Code's telemetry: POST /v1/metrics
+// and POST /v1/logs go to that one URL and nothing else does. Alloy's OTLP endpoint sits behind
 // Caddy, so a plain allowlist entry would let a job pick any internal site by
 // Host header; here the job only ever chooses the body.
 //
@@ -26,7 +26,9 @@ const ALLOW = (process.env.EGRESS_ALLOW || "")
   .map((h) => h.trim().toLowerCase())
   .filter(Boolean);
 const OTLP_UPSTREAM = (process.env.OTLP_UPSTREAM || "").replace(/\/$/, "");
-const OTLP_MAX_BYTES = 1024 * 1024;
+const OTLP_PATHS = ["/v1/metrics", "/v1/logs"];
+// Log batches carry whole prompts and tool inputs, so they get more room than metrics did.
+const OTLP_MAX_BYTES = 4 * 1024 * 1024;
 
 function allowed(host) {
   host = host.toLowerCase().replace(/\.$/, "");
@@ -54,22 +56,25 @@ function log(verdict, host, why) {
 }
 
 // Jobs post here directly (NO_PROXY); a client going through HTTP_PROXY would
-// send an absolute URL instead.
-function isMetricsPost(req) {
+// send an absolute URL instead. Returns the OTLP path to relay, or null.
+function otlpPath(req) {
+  if (req.method !== "POST") return null;
+  let path;
   try {
-    return req.method === "POST" && new URL(req.url, "http://relay").pathname === "/v1/metrics";
+    path = new URL(req.url, "http://relay").pathname;
   } catch {
-    return false;
+    return null;
   }
+  return OTLP_PATHS.includes(path) ? path : null;
 }
 
-async function relayMetrics(req, res) {
+async function relayOtlp(path, req, res) {
   const chunks = [];
   let size = 0;
   for await (const chunk of req) {
     size += chunk.length;
     if (size > OTLP_MAX_BYTES) {
-      log("deny", "/v1/metrics", "too large");
+      log("deny", path, "too large");
       return res.writeHead(413).end();
     }
     chunks.push(chunk);
@@ -78,16 +83,17 @@ async function relayMetrics(req, res) {
   for (const name of ["content-type", "content-encoding"]) {
     if (req.headers[name]) headers[name] = req.headers[name];
   }
-  const upstream = await fetch(`${OTLP_UPSTREAM}/v1/metrics`, { method: "POST", headers, body: Buffer.concat(chunks) });
-  log("allow", "/v1/metrics", `${size} bytes, upstream ${upstream.status}`);
+  const upstream = await fetch(`${OTLP_UPSTREAM}${path}`, { method: "POST", headers, body: Buffer.concat(chunks) });
+  log("allow", path, `${size} bytes, upstream ${upstream.status}`);
   res.writeHead(upstream.status, { "content-type": upstream.headers.get("content-type") || "application/x-protobuf" });
   res.end(Buffer.from(await upstream.arrayBuffer()));
 }
 
 const server = http.createServer((req, res) => {
-  if (OTLP_UPSTREAM && isMetricsPost(req)) {
-    return relayMetrics(req, res).catch((err) => {
-      log("deny", "/v1/metrics", "relay failed: " + err.message);
+  const path = OTLP_UPSTREAM && otlpPath(req);
+  if (path) {
+    return relayOtlp(path, req, res).catch((err) => {
+      log("deny", path, "relay failed: " + err.message);
       if (!res.headersSent) res.writeHead(502);
       res.end();
     });
@@ -127,4 +133,4 @@ if (require.main === module) {
   server.listen(PORT, () => console.log(`egress proxy on :${PORT}, allowing ${ALLOW.join(", ")}`));
 }
 
-module.exports = { allowed, privateAddress, isMetricsPost };
+module.exports = { allowed, privateAddress, otlpPath };
