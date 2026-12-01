@@ -404,6 +404,27 @@ otelcol.receiver.otlp "default" {
   }
 }
 
+// OTLP from Claude's cloud sessions, which aren't on the tailnet. Caddy's
+// public edge forwards only POST /v1/metrics and /v1/logs for otlp.acbc.house
+// here (labels on this service in compose.yaml); this receiver checks the
+// bearer token. The token is OTLP_PUBLIC_TOKEN from .alloy_env.
+otelcol.auth.bearer "public" {
+  token = sys.env("OTLP_PUBLIC_TOKEN")
+}
+
+otelcol.receiver.otlp "public" {
+  http {
+    endpoint              = "0.0.0.0:4319"
+    auth                  = otelcol.auth.bearer.public.handler
+    max_request_body_size = "4MiB"
+  }
+
+  output {
+    metrics = [otelcol.processor.batch.default.input]
+    logs    = [otelcol.processor.batch.default.input]
+  }
+}
+
 // ---------------------------------------------------------------------------
 // Export to SigNoz
 // ---------------------------------------------------------------------------

@@ -107,11 +107,13 @@ the config trims that (2026-09-28):
   dispatcher jobs send metrics only, tagged `job.profile=<profile>`, through
   their egress proxy (see `../claude-dispatcher/README.md`).
 - **OTLP from Claude's cloud sessions**: the same `otlp.acbc.house` also
-  answers on the public edge (:10443), but only `POST /v1/metrics` and
-  `/v1/logs` with `Authorization: Bearer <OTLP_PUBLIC_TOKEN>` (from
-  `caddy/.env`, lowercase hex). Everything else gets a 404, and with no token
-  set nothing gets through. Anyone with the token can write telemetry, not
-  read it. In the project's cloud environment (claude.ai project settings,
+  answers on the public edge (:10443), but only for `POST /v1/metrics` and
+  `/v1/logs` with an `Authorization: Bearer <hex>` header. Caddy forwards
+  those to a second Alloy receiver on :4319, which checks the token against
+  `OTLP_PUBLIC_TOKEN` in `.alloy_env` (lowercase hex). Everything else gets a
+  404 or 401. With no token set nothing gets through (Alloy errors on each
+  request, which Caddy returns as a 502), and the rest of Alloy keeps running. Anyone with the
+  token can write telemetry, not read it. In the project's cloud environment (claude.ai project settings,
   Cloud environment, gear icon):
   - Network access: add `otlp.acbc.house` to Allowed domains.
   - Environment variables:
