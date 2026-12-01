@@ -127,10 +127,14 @@ the config trims that (2026-09-28):
     OTEL_EXPORTER_OTLP_ENDPOINT=https://otlp.acbc.house
     OTEL_RESOURCE_ATTRIBUTES=source=claude-cloud
     ```
-  - The token: add it as a Network secret for `otlp.acbc.house` so the
-    session can't read it. Otherwise set
-    `OTEL_EXPORTER_OTLP_HEADERS=Authorization=Bearer <token>`, which code in
-    the session can read.
+  - The token, as another environment variable:
+    `OTEL_EXPORTER_OTLP_HEADERS=Authorization=Bearer <token>`. A Network
+    secret doesn't work, because Claude Code's telemetry export doesn't go
+    through the agent proxy that adds secrets. Claude Code doesn't pass
+    `OTEL_*` variables to the commands it runs, but anyone who can use the
+    environment can read the value. That's fine for a personal environment.
+    The cleaner route, server-managed settings, needs a Team or Enterprise
+    plan.
 
   Then filter on `source = claude-cloud` in SigNoz.
 
