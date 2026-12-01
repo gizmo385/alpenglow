@@ -82,26 +82,26 @@ export function ResourcesTab({ serviceId }: { serviceId: string }) {
           </div>
           <Sparkline values={memValues} stroke="#6bd39a" width={240} height={60} />
         </Card>
-      </div>
 
-      <Card className={css.resRow}>
-        <div>
-          <div className="card-kicker">Net I/O</div>
-          <div className={css.resStat}>{current.netIO ?? "—"}</div>
-        </div>
-        <div>
-          <div className="card-kicker">Block I/O</div>
-          <div className={css.resStat}>{current.blockIO ?? "—"}</div>
-        </div>
-        <div>
-          <div className="card-kicker">PIDs</div>
-          <div className={css.resStat}>{current.pids ?? "—"}</div>
-        </div>
-        <div>
-          <div className="card-kicker">Restarts</div>
-          <div className={css.resStat}>{current.restarts ?? "—"}</div>
-        </div>
-      </Card>
+        <Card className={css.resRow}>
+          <div>
+            <div className="card-kicker">Net I/O</div>
+            <div className={css.resStat}>{current.netIO ?? "—"}</div>
+          </div>
+          <div>
+            <div className="card-kicker">Block I/O</div>
+            <div className={css.resStat}>{current.blockIO ?? "—"}</div>
+          </div>
+          <div>
+            <div className="card-kicker">PIDs</div>
+            <div className={css.resStat}>{current.pids ?? "—"}</div>
+          </div>
+          <div>
+            <div className="card-kicker">Restarts</div>
+            <div className={css.resStat}>{current.restarts ?? "—"}</div>
+          </div>
+        </Card>
+      </div>
 
       <BeszelContainersCard serviceId={serviceId} />
     </>

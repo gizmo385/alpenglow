@@ -243,10 +243,37 @@
   color: var(--color-neutral-500);
 }
 .resRow {
-  margin-top: 12px;
+  grid-column: 1 / -1;
   flex-direction: row;
   gap: 24px;
   flex-wrap: wrap;
+}
+/* Wide screens: CPU, Memory and the stats share one row so the sparklines
+   don't stretch, and Beszel containers sit two to a row. */
+@media (min-width: 1500px) {
+  .resGrid {
+    grid-template-columns: 1fr 1fr minmax(280px, 0.7fr);
+  }
+  .resRow {
+    grid-column: auto;
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    align-content: center;
+    gap: 16px 24px;
+  }
+  .beszelCard .beszelBlocks {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 14px 32px;
+  }
+  /* A lone container keeps the full width. */
+  .beszelCard .beszelBlock:only-child {
+    grid-column: 1 / -1;
+  }
+  .beszelCard .beszelBlock:nth-child(2) {
+    border-top: none;
+    padding-top: 0;
+  }
 }
 .resStat {
   font-family: var(--font-mono);
@@ -406,7 +433,8 @@
   font-size: 12px;
   line-height: 1.6;
   padding: 14px 16px;
-  max-height: 400px;
+  /* Grow with the file up to the viewport height instead of a fixed 400px. */
+  max-height: max(400px, calc(100vh - 330px));
   overflow: auto;
   background: var(--color-log-bg);
   color: var(--color-neutral-200);
