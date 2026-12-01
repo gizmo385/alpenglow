@@ -112,9 +112,10 @@ the config trims that (2026-09-28):
   those to a second Alloy receiver on :4319, which checks the token against
   `OTLP_PUBLIC_TOKEN` in `.alloy_env` (lowercase hex). Everything else gets a
   404 or 401. With no token set nothing gets through (Alloy errors on each
-  request, which Caddy returns as a 502), and the rest of Alloy keeps running. Anyone with the
-  token can write telemetry, not read it. In the project's cloud environment (claude.ai project settings,
-  Cloud environment, gear icon):
+  request, which Caddy returns as a 502), and the rest of Alloy keeps
+  running. Anyone with the token can write telemetry, not read it. In the
+  project's cloud environment (claude.ai project settings, Cloud environment,
+  gear icon):
   - Network access: add `otlp.acbc.house` to Allowed domains.
   - Environment variables:
     ```
