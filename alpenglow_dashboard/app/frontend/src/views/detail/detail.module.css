@@ -104,6 +104,28 @@
 }
 
 /* ── overview tab: facts grid ── */
+/* Stacked by default; on wide screens the facts sit beside the description,
+   category and tags instead of stretching into a 7-across row. */
+.overviewLayout {
+  display: grid;
+  min-width: 0;
+}
+.overviewSide {
+  min-width: 0;
+}
+@media (min-width: 1500px) {
+  .overviewLayout {
+    grid-template-columns: minmax(0, 3fr) minmax(320px, 2fr);
+    gap: 24px;
+    align-items: start;
+  }
+  .overviewLayout .facts {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+  .overviewSide > :first-child {
+    margin-top: 0;
+  }
+}
 .facts {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));
@@ -347,7 +369,8 @@
   font-size: 12px;
   line-height: 1.65;
   padding: 12px 14px;
-  max-height: 320px;
+  /* Fill the viewport below the header/tabs instead of a fixed 320px box. */
+  height: max(320px, calc(100vh - 330px));
   overflow: auto;
   background: var(--color-log-bg);
 }
@@ -355,6 +378,25 @@
   display: flex;
   gap: 10px;
   white-space: pre-wrap;
+  /* Break long URLs/JSON anywhere so wrapped lines fill the panel width
+     instead of jumping to a new line at every "?" or "/". */
+  word-break: break-all;
+}
+/* Wrap off: one line per log entry, scroll sideways for the long ones. */
+.logBody.nowrap .logRow {
+  white-space: pre;
+  word-break: normal;
+  width: max-content;
+  min-width: 100%;
+}
+.wrapToggle {
+  padding: 1px 8px;
+  font-size: 12px;
+  gap: 5px;
+}
+.wrapToggle[aria-pressed="true"] {
+  color: var(--color-accent-200);
+  border-color: color-mix(in srgb, var(--color-accent) 50%, var(--color-neutral-700));
 }
 .logTime {
   color: var(--color-neutral-600);

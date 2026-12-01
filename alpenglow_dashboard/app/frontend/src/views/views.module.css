@@ -2,11 +2,13 @@
 
 .page {
   padding: 26px 30px 60px;
-  max-width: 1180px;
+  max-width: 2200px;
 }
+/* Per-service pages: wide enough for logs and the two-column Security and
+   Overview tabs; prose inside those tabs carries its own line-length cap. */
 .page.detail {
   padding: 22px 30px 60px;
-  max-width: 1000px;
+  max-width: 2200px;
 }
 .page.narrow {
   max-width: 1080px;

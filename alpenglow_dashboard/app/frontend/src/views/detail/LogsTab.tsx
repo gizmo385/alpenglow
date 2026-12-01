@@ -11,7 +11,7 @@
  * The EventSource lifecycle is owned here and torn down on unmount / id change. */
 
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
-import { TerminalWindowIcon } from "@phosphor-icons/react";
+import { TerminalWindowIcon, TextAlignLeftIcon } from "@phosphor-icons/react";
 
 import { api } from "../../api/client";
 import css from "./detail.module.css";
@@ -54,6 +54,23 @@ function parseLine(raw: string, key: number): LogLine {
 export function LogsTab({ serviceId }: { serviceId: string }) {
   const [lines, setLines] = useState<LogLine[]>([]);
   const [reconnecting, setReconnecting] = useState(false);
+  const [wrap, setWrap] = useState(() => {
+    try {
+      return localStorage.getItem("ag.logs.wrap") !== "0";
+    } catch {
+      return true;
+    }
+  });
+  function toggleWrap() {
+    setWrap((w) => {
+      try {
+        localStorage.setItem("ag.logs.wrap", w ? "0" : "1");
+      } catch {
+        /* storage unavailable: the choice lasts for this page only */
+      }
+      return !w;
+    });
+  }
   const bodyRef = useRef<HTMLDivElement>(null);
   // Track whether the user is pinned to the bottom (autoscroll) or scrolled up.
   const pinnedRef = useRef(true);
@@ -107,11 +124,20 @@ export function LogsTab({ serviceId }: { serviceId: string }) {
         <TerminalWindowIcon size={14} />
         docker logs -f --tail 100 {serviceId}
         <span className={css.panelHeadRight}>
+          <button
+            type="button"
+            className={`btn btn-ghost ${css.wrapToggle}`}
+            aria-pressed={wrap}
+            onClick={toggleWrap}
+            title={wrap ? "Show each entry on one line" : "Wrap long lines"}
+          >
+            <TextAlignLeftIcon size={13} /> Wrap
+          </button>
           <span className={`${css.streamDot}${reconnecting ? ` ${css.reconnecting}` : ""}`} />
           {reconnecting ? "reconnecting…" : "streaming"}
         </span>
       </div>
-      <div ref={bodyRef} className={`ag-scroll ${css.logBody}`} onScroll={onScroll}>
+      <div ref={bodyRef} className={`ag-scroll ${css.logBody}${wrap ? "" : ` ${css.nowrap}`}`} onScroll={onScroll}>
         {lines.length === 0 ? (
           <div className={css.logEmpty}>Waiting for log output…</div>
         ) : (
