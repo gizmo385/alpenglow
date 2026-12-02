@@ -3,6 +3,8 @@
 
 import type {
   ActionRequest,
+  AgentRunDetail,
+  Agents,
   AutoUpdates,
   CustomBuilds,
   RebuildRequest,
@@ -137,6 +139,16 @@ export const api = {
     mutate<{ ok: boolean; cardUrl?: string | null }>(`/api/services/${id}/security/ask`, "POST", {
       question,
     }),
+
+  // Agents (claude-dispatcher), read-only
+  agents: (filter: { agent?: string | null; status?: string | null } = {}) => {
+    const q = new URLSearchParams();
+    if (filter.agent) q.set("agent", filter.agent);
+    if (filter.status) q.set("status", filter.status);
+    const qs = q.toString();
+    return request<Agents>(`/api/agents${qs ? `?${qs}` : ""}`);
+  },
+  agentRun: (id: string) => request<AgentRunDetail>(`/api/agents/runs/${encodeURIComponent(id)}`),
 
   /** SSE log stream; caller owns the EventSource lifecycle. */
   logStream: (id: string) => new EventSource(`/api/services/${id}/logs`),

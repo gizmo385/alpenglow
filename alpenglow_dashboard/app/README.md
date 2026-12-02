@@ -171,6 +171,28 @@ after changing the reviewer's instructions in
 `POST /api/security/sync` (admin) syncs straight away. Code is in
 `backend/alpenglow_dashboard/security/`.
 
+## Agents
+
+The **Agents** page shows the claude-dispatcher's agents
+(`claude-dispatcher/agents/`) and every run it has accepted. Each agent card
+says what it can reach and do, what starts it, where its answer goes, its last
+run and its week (runs, share that succeeded, API-equivalent cost). Below that
+is the runs table, filterable by agent and status. A row opens the run's page,
+with Claude's answer and verdict, what the agent was allowed to do, and links
+to the Vikunja card and to the run's logs in SigNoz (`job.id = <run id>`).
+Both pages poll, so a running run fills in when it finishes.
+
+It's read-only: agents are changed in git, and starting a run from here comes
+later. Setup: set `CLAUDE_DISPATCHER_TOKEN` in `.env` to the dispatcher's
+`RUNS_API_TOKEN`, then `sudo docker compose up -d`. The dashboard reaches the
+dispatcher on the `board` network it already joins. Runs hold card text and
+Claude's replies, so the pages are for signed-in users only, like the rest of
+the dashboard.
+
+Code: `backend/alpenglow_dashboard/agents.py` (passes the dispatcher's
+`GET /agents`, `/runs` and `/runs/{id}` through) and
+`frontend/src/views/Agents.tsx`, `AgentRun.tsx`.
+
 ## Daily digest
 
 Once a day (`DIGEST_AT`, local time, default `09:00`) the dashboard posts what's

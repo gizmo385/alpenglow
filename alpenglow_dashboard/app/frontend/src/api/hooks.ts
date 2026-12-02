@@ -14,6 +14,8 @@ import { useCallback, useEffect, useRef, useState } from "react";
 
 import { api } from "./client";
 import type {
+  AgentRunDetail,
+  Agents,
   AutoUpdates,
   CustomBuilds,
   CategoryInfo,
@@ -129,4 +131,27 @@ export function useServiceSecurity(id: string): Poll<ServiceSecurity> {
 /** /api/security, polled every 60s: services with open findings and verdicts. */
 export function useSecurity(): Poll<SecuritySummary> {
   return usePolling(api.security, 60_000);
+}
+
+/** /api/agents, polled every 10s: agents, limits and recent runs. A new
+ *  filter fetches straight away. */
+export function useAgents(agent: string | null, status: string | null): Poll<Agents> {
+  const fetcher = useCallback(() => api.agents({ agent, status }), [agent, status]);
+  const poll = usePolling(fetcher, 10_000);
+  const { refresh } = poll;
+  const first = useRef(true);
+  useEffect(() => {
+    if (first.current) {
+      first.current = false;
+      return;
+    }
+    void refresh();
+  }, [agent, status, refresh]);
+  return poll;
+}
+
+/** /api/agents/runs/{id}, polled every 5s so a running run fills in. */
+export function useAgentRun(id: string): Poll<AgentRunDetail> {
+  const fetcher = useCallback(() => api.agentRun(id), [id]);
+  return usePolling(fetcher, 5_000);
 }
