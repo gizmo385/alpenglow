@@ -542,6 +542,17 @@ LATENCY = "caddy_http_request_duration_seconds.bucket"
 DB_CLIENT = "spanKind = 'Client' AND dbOperation EXISTS"
 PG_SERVER = ["serviceName = 'postgres'", "spanKind = 'Server'"]
 ERROR_LOGS = "severity_text IN ('ERROR', 'FATAL')"
+# docker-stats (docker_stats receiver), one series per container.
+CONTAINER_CPU = "container.cpu.usage.total"  # CPU nanoseconds; its rate / 1e9 = cores busy
+CONTAINER_MEMORY = "container.memory.usage.total"
+CONTAINER_RX = "container.network.io.usage.rx_bytes"
+CONTAINER_TX = "container.network.io.usage.tx_bytes"
+CONTAINER_BLOCKIO = "container.blockio.io_service_bytes_recursive"
+BY_CONTAINER = {"by": ["service.name"], "legend": "{{service.name}}", "order_by": "__result", "limit": 10}
+# The "tables" Postgres exporter (alloy/postgres-tables.yaml): busy or large tables only.
+TABLE_SEQ_ROWS = "pg_table_seq_tup_read"
+TABLE_IDX_ROWS = "pg_table_idx_tup_fetch"
+BY_TABLE = ["datname", "relname"]
 
 
 def gauge_max(name: str) -> dict:
@@ -614,6 +625,42 @@ host_section = Section("Host", [
             Query("B", "metrics", metric("system.cpu.load_average.5m", "avg", "sum"), legend="5m"),
             Query("C", "metrics", metric("system.cpu.load_average.15m", "avg", "sum"), legend="15m"),
         ], height=7),
+    ],
+])
+
+containers_section = Section("Containers", [
+    [
+        Panel("CPU cores busy by container", "timeseries", [
+            Query("A", "metrics", metric(CONTAINER_CPU), **{**BY_CONTAINER, "legend": ""}, hidden=True),
+            Formula("F1", "A / 1000000000", "{{service.name}}"),
+        ], description="Top 10. CPU seconds per second, so 1 = one core fully busy (8 logical CPUs)."),
+        Panel("Memory by container", "timeseries",
+              [Query("A", "metrics", metric(CONTAINER_MEMORY, "avg", "sum"), **BY_CONTAINER)],
+              unit="bytes", description="Top 10. Includes page cache the kernel can reclaim."),
+    ],
+    [
+        Panel("Network received by container", "timeseries",
+              [Query("A", "metrics", metric(CONTAINER_RX), **BY_CONTAINER)], unit="Bps",
+              description="Top 10. Traffic between containers counts too: a service reading a big "
+                          "table from Postgres shows up here, and as sent on Postgres."),
+        Panel("Network sent by container", "timeseries",
+              [Query("A", "metrics", metric(CONTAINER_TX), **BY_CONTAINER)], unit="Bps",
+              description="Top 10."),
+    ],
+    [
+        Panel("Disk I/O by container", "timeseries",
+              [Query("A", "metrics", metric(CONTAINER_BLOCKIO), **BY_CONTAINER)], unit="Bps",
+              description="Top 10, reads and writes together."),
+        Panel("Containers", "table", [
+            Query("A", "metrics", metric(CONTAINER_CPU), by=["service.name"], order_by="__result",
+                  hidden=True),
+            Formula("F1", "A / 1000000000", "CPU cores"),
+            Query("B", "metrics", metric(CONTAINER_MEMORY, "latest", "sum", "last"), by=["service.name"],
+                  legend="memory"),
+            Query("C", "metrics", metric(CONTAINER_RX), by=["service.name"], legend="received"),
+            Query("D", "metrics", metric(CONTAINER_TX), by=["service.name"], legend="sent"),
+        ], column_units={"B": "bytes", "C": "Bps", "D": "Bps"},
+            description="Averages over the selected range; memory is the latest value."),
     ],
 ])
 
@@ -724,6 +771,29 @@ databases_section = Section("Databases", [
                      by=["datname"], legend="{{datname}}")], unit="reqps"),
     ],
     [
+        Panel("Postgres rows read / s by database", "timeseries",
+              [Query("A", "metrics", metric("pg_stat_database_tup_returned"), ["datname != ''"],
+                     by=["datname"], legend="{{datname}}")],
+              description="Rows Postgres read to answer queries, scans included. A jump here with "
+                          "flat transactions usually means a query that reads a whole table."),
+        Panel("Sequential scan rows / s by table", "timeseries",
+              [Query("A", "metrics", metric(TABLE_SEQ_ROWS), by=BY_TABLE, legend="{{datname}}.{{relname}}",
+                     order_by="__result", limit=10)],
+              description="Top 10. Rows read by full-table scans. A big table here is being read whole, "
+                          "repeatedly; a small one with a high rate is usually a query run once per item."),
+    ],
+    [
+        Panel("Most-read tables", "table", [
+            Query("A", "metrics", metric(TABLE_SEQ_ROWS), by=BY_TABLE, order_by="__result", limit=20,
+                  legend="seq scan rows / s"),
+            Query("B", "metrics", metric("pg_table_seq_scan"), by=BY_TABLE, legend="seq scans / s"),
+            Query("C", "metrics", metric(TABLE_IDX_ROWS), by=BY_TABLE, legend="index rows / s"),
+            Query("D", "metrics", gauge_now("pg_table_n_live_tup"), by=BY_TABLE, legend="rows"),
+        ], width=12, height=8,
+            description="Averages over the selected range. Only tables that have read 100k+ rows or "
+                        "hold 10k+ rows are tracked (alloy/postgres-tables.yaml)."),
+    ],
+    [
         Panel("Database sizes", "table",
               [Query("A", "metrics", gauge_now("pg_database_size_bytes"),
                      ["datname NOT IN ('template0', 'template1')"], by=["datname"], order_by="__result",
@@ -795,11 +865,12 @@ logs_section = Section("Logs", [
 infrastructure = Dashboard(
     name="Infrastructure",
     description=(
-        "The host (CPU, memory, disks, network, ZFS, temperatures), DNS (Pi-hole), ingress (Caddy), "
-        "the shared Postgres and Redis, and logs from every container and the host journal. Error "
+        "The host (CPU, memory, disks, network, ZFS, temperatures), each container, DNS (Pi-hole), "
+        "ingress (Caddy), the shared Postgres (down to its busiest tables) and Redis, and logs from "
+        "every container and the host journal. Error "
         "logs use the severity Alloy infers from each line."
     ),
-    sections=[host_section, dns_section, ingress_section, databases_section, logs_section],
+    sections=[host_section, containers_section, dns_section, ingress_section, databases_section, logs_section],
 )
 
 # Root spans the apps' own instrumentation creates around background work (see
