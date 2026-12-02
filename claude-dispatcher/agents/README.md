@@ -45,6 +45,12 @@ output:
     buckets: {working: Assessing, replied: Done}  # Kanban columns while running / once replied
     verdicts: [Easy, Needs care, Hold]            # "Verdict: X" in the reply becomes a label
 
+inputs:
+  repo:                              # a copy of a public GitHub repo in /work/repo
+    name: gizmo385/alpenglow
+    ref: main                        # optional: branch, tag or commit; default branch if unset
+    paths: [postgres/, vikunja/]     # optional: only these folders
+
 brokers: []                          # credential brokers; not built yet, must stay empty
 ```
 
@@ -57,3 +63,21 @@ The Vikunja trigger turns a card (title, description, recent comments and the
 `@claude` request) into the prompt. The Vikunja output posts the reply as a
 comment, moves the card between `buckets`, and labels its verdict: green, amber,
 red in list order for three verdicts, or green, blue, amber, red for four.
+
+## Repo inputs
+
+With `inputs.repo`, each run gets a fresh copy of that repo in `/work/repo`.
+The dispatcher downloads it from GitHub (`codeload.github.com`) when the run
+starts, at the ref's current commit, and saves that commit on the run; the
+dashboard links it. The job never sees the server's checkout: only committed
+files are in the copy, so `.env` files and anything else gitignored aren't.
+
+The copy goes in on the job's stdin, ahead of the prompt, and is unpacked into
+`/work`, a tmpfs inside the container, so it disappears with the container and
+nothing is written to the server's disk. Only plain files and folders are kept
+(no links), owned by the job's user. The copy is capped at 200 MB; `paths`
+narrows a big repo. Public repos only for now: a private one needs a token,
+which will come with the GitHub broker.
+
+If the download fails, the run fails with the reason rather than running
+without the repo.

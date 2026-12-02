@@ -20,6 +20,7 @@ from docker.errors import NotFound
 from requests.exceptions import ReadTimeout
 
 from dispatcher.jobs import (
+    UNPACK,
     docker_ns,
     JobResult,
     Runner,
@@ -29,6 +30,7 @@ from dispatcher.jobs import (
     parse_output,
     resource_attributes,
 )
+from dispatcher import repos
 from dispatcher.cards import build_prompt, find_verdict, reply_text, verdict_color
 from dispatcher.images import Images, context_tar, tree_hash
 from dispatcher.main import Dispatcher, StepRecorder, create_app
@@ -181,6 +183,7 @@ def test_repo_agents_load_unchanged():
         assert (p.working_bucket, p.replied_bucket) == ("Assessing", "Done")
         assert p.instructions.startswith("The card ") and "Verdict:" in p.instructions
         assert p.manual
+        assert p.repo == config.RepoInput(repo="gizmo385/alpenglow")
     assert cfg.profiles["upgrade"].verdicts == ("Easy", "Needs care", "Hold")
     assert cfg.profiles["security"].verdicts == ("Not affected", "Waiting on upstream", "Next upgrade", "Act now")
     assert "docs.tandoor.dev" in cfg.profiles["upgrade"].egress and "nvd.nist.gov" in cfg.profiles["security"].egress
@@ -708,7 +711,7 @@ class FakeRunner:
         self.prompts: list[str] = []
         self.runs: list[tuple[str, str]] = []
 
-    def run(self, profile, prompt, run_id="", trigger="", on_step=None):
+    def run(self, profile, prompt, run_id="", trigger="", on_step=None, files=None):
         self.prompts.append(prompt)
         self.runs.append((run_id, trigger))
         if on_step:
@@ -939,7 +942,7 @@ def test_a_busy_profile_doesnt_hold_up_others():
     order = []
 
     class SlowRunner(FakeRunner):
-        def run(self, profile, prompt, run_id="", trigger="", on_step=None):
+        def run(self, profile, prompt, run_id="", trigger="", on_step=None, files=None):
             order.append(profile.name)
             return self.result
 
@@ -959,3 +962,192 @@ def test_a_busy_profile_doesnt_hold_up_others():
         assert order == ["other", "busy"]
 
     asyncio.run(go())
+
+
+# ── repo inputs ─────────────────────────────────────────────────────────────
+
+SHA = "e03d6ba189ca7c837f1a6a667623d45e65acd4ee"
+
+
+def github_archive(files: dict[str, bytes], commit: str | None = SHA, extra=()) -> bytes:
+    """A .tar.gz shaped like GitHub's: a top folder, and the commit in the
+    pax global header."""
+    import io
+    import tarfile
+
+    buf = io.BytesIO()
+    headers = {"comment": commit} if commit else {}
+    with tarfile.open(fileobj=buf, mode="w:gz", format=tarfile.PAX_FORMAT, pax_headers=headers) as tf:
+        top = tarfile.TarInfo("alpenglow-main")
+        top.type = tarfile.DIRTYPE
+        tf.addfile(top)
+        for name, data in files.items():
+            info = tarfile.TarInfo(f"alpenglow-main/{name}")
+            info.size = len(data)
+            info.mode = 0o4755 if name.endswith(".sh") else 0o600
+            tf.addfile(info, __import__("io").BytesIO(data))
+        for info in extra:
+            tf.addfile(info)
+    return buf.getvalue()
+
+
+def members(snapshot):
+    import io
+    import tarfile
+
+    with tarfile.open(fileobj=io.BytesIO(snapshot.tar)) as tf:
+        return {m.name: m for m in tf.getmembers()}
+
+
+def test_repo_snapshot_keeps_files_and_drops_the_rest():
+    import tarfile
+
+    link = tarfile.TarInfo("alpenglow-main/escape")
+    link.type, link.linkname = tarfile.SYMTYPE, "/home/node/.claude"
+    sneaky = tarfile.TarInfo("alpenglow-main/../../etc/passwd")
+    archive = github_archive(
+        {"README.md": b"hi", "postgres/compose.yaml": b"image: postgres:16", "postgres/backup.sh": b"#!/bin/sh"},
+        extra=[link, sneaky],
+    )
+    snap = repos.build("gizmo385/alpenglow", archive)
+    assert snap.commit == SHA and snap.label == "gizmo385/alpenglow@e03d6ba189ca" and snap.files == 3
+    m = members(snap)
+    assert set(m) == {"repo/README.md", "repo/postgres/compose.yaml", "repo/postgres/backup.sh"}
+    assert all(x.uid == 1000 and x.gid == 1000 for x in m.values())
+    # No setuid bits, and nothing private to a user that isn't there.
+    assert (m["repo/postgres/backup.sh"].mode, m["repo/README.md"].mode) == (0o755, 0o644)
+
+
+def test_repo_snapshot_paths_and_limits():
+    archive = github_archive({"a/x.txt": b"1", "a/b/y.txt": b"2", "c/z.txt": b"3", "top.txt": b"4"})
+    snap = repos.build("o/r", archive, paths=("a/b",))
+    assert {n for n, m in members(snap).items() if m.isfile()} == {"repo/a/b/y.txt"}
+    with pytest.raises(repos.RepoError, match="none of nope"):
+        repos.build("o/r", archive, paths=("nope",))
+    with pytest.raises(repos.RepoError, match="narrow it"):
+        repos.build("o/r", archive, max_bytes=2)
+    with pytest.raises(repos.RepoError, match="which commit"):
+        repos.build("o/r", github_archive({"a": b"1"}, commit=None))
+    with pytest.raises(repos.RepoError, match="isn't a tarball"):
+        repos.build("o/r", b"<html>rate limited</html>")
+
+
+def test_repo_fetch_asks_codeload():
+    import httpx
+
+    seen = []
+
+    def handler(request):
+        seen.append(str(request.url))
+        if "missing" in str(request.url):
+            return httpx.Response(404)
+        return httpx.Response(200, content=github_archive({"a.txt": b"1"}))
+
+    client = httpx.Client(transport=httpx.MockTransport(handler))
+    snap = repos.fetch(config.RepoInput("gizmo385/alpenglow", ref="v1.2"), client)
+    assert seen == ["https://codeload.github.com/gizmo385/alpenglow/tar.gz/v1.2"] and snap.files == 1
+    repos.fetch(config.RepoInput("gizmo385/alpenglow"), client)
+    assert seen[-1].endswith("/tar.gz/HEAD")
+    with pytest.raises(repos.RepoError, match="no public repo"):
+        repos.fetch(config.RepoInput("gizmo385/missing"), client)
+
+
+def test_agent_inputs_config(tmp_path):
+    def load(inputs: str):
+        folder = tmp_path / "a"
+        folder.mkdir(exist_ok=True)
+        (folder / "agent.yaml").write_text("inputs:\n" + textwrap.indent(inputs, "  "))
+        return config.load_agent(folder, {})[0].repo
+
+    assert load("repo:\n  name: o/r\n  ref: main\n  paths: [services/, /x/y/]\n") == config.RepoInput(
+        "o/r", "main", ("services", "x/y")
+    )
+    assert load("{}") is None
+    for bad, why in [
+        ("repo:\n  name: just-a-name\n", "owner/name"),
+        ("repo:\n  name: o/r\n  ref: ../x\n", "isn't a branch"),
+        ("repo:\n  name: o/r\n  paths: [../etc]\n", "isn't a folder"),
+        ("repo:\n  name: o/r\n  token: x\n", "unknown key"),
+        ("files: [a]\n", "unknown key"),
+    ]:
+        with pytest.raises(ValueError, match=why):
+            load(bad)
+
+
+def test_runner_sends_files_ahead_of_the_prompt():
+    out = json.dumps({"result": "ok", "is_error": False}).encode()
+    c = FakeContainer(stdout=out)
+    client = type("Client", (), {"containers": FakeContainers(c)})()
+    runner = Runner("tok", FakeImages(), client=client)
+    runner.ensure_egress = lambda p: None
+    files = b"T" * 10240
+    runner.run(Profile(name="test"), "the prompt", files=files)
+    created = client.containers.created[0]
+    assert created["entrypoint"] == ["sh", "-c", UNPACK, "claude"]
+    assert created["environment"]["INPUT_BYTES"] == "10240"
+    assert created["command"][0] == "-p"
+    assert c.sock.sent == files + b"the prompt"
+    # Without files the image's own entrypoint runs claude, as before.
+    c2 = FakeContainer(stdout=out)
+    _, plain = run_with(c2, "hi")
+    assert "entrypoint" not in plain and "INPUT_BYTES" not in plain["environment"]
+
+
+def test_unpack_script_splits_stdin(tmp_path):
+    """The job's shell unpacks exactly the tar, then claude reads the prompt."""
+    import shutil
+    import subprocess
+
+    if not shutil.which("tar") or not shutil.which("head"):
+        pytest.skip("needs tar and head")
+    snap = repos.build("o/r", github_archive({"postgres/compose.yaml": b"image: postgres:16\n"}))
+    work, bin_dir = tmp_path / "work", tmp_path / "bin"
+    work.mkdir()
+    bin_dir.mkdir()
+    fake = bin_dir / "claude"
+    fake.write_text('#!/bin/sh\necho "args: $*"; cat\n')
+    fake.chmod(0o755)
+    script = UNPACK.replace("/work", str(work))
+    proc = subprocess.run(
+        ["sh", "-c", script, "claude", "-p", "--verbose"],
+        input=snap.tar + b"Is Postgres 18 OK?",
+        capture_output=True,
+        env={"PATH": f"{bin_dir}:{os.environ['PATH']}", "INPUT_BYTES": str(len(snap.tar))},
+        check=True,
+    )
+    assert proc.stdout == b"args: -p --verbose\nIs Postgres 18 OK?"
+    assert (work / "repo/postgres/compose.yaml").read_text() == "image: postgres:16\n"
+
+
+def test_run_job_copies_the_repo_in(monkeypatch):
+    spec = config.RepoInput("gizmo385/alpenglow", paths=("postgres",))
+    snap = repos.Snapshot("gizmo385/alpenglow", SHA, b"TAR", 1)
+    got = {}
+
+    def fetch(s):
+        got["spec"] = s
+        return snap
+
+    monkeypatch.setattr(repos, "fetch", fetch)
+    d, _, r = make(repo=spec)
+    files = []
+    orig = r.run
+
+    def run(*a, **kw):
+        files.append(kw.get("files"))
+        return orig(*a, **kw)
+
+    r.run = run
+    run_id = accept_and_handle(d, parse(event("task.created")))
+    assert got["spec"] == spec and files == [b"TAR"]
+    assert r.prompts[0].startswith("A copy of the GitHub repo gizmo385/alpenglow at commit e03d6ba189ca is in /work/repo (only postgres)")
+    assert d.store.get(run_id).repo == "gizmo385/alpenglow@e03d6ba189ca"
+
+    def broken(s):
+        raise repos.RepoError("GitHub answered 503 for gizmo385/alpenglow")
+
+    monkeypatch.setattr(repos, "fetch", broken)
+    run_id = accept_and_handle(d, parse(event("task.created", task_id=43)))
+    run = d.store.get(run_id)
+    assert run.status == "failed" and "Couldn't copy the repo into the job: GitHub answered 503" in run.result
+    assert len(r.prompts) == 1  # no job ran

@@ -518,6 +518,8 @@ export interface AgentRun {
   turns: number | null;
   costUsd: number | null;
   verdict: string | null;
+  /** The repo snapshot it read, "owner/name@commit". */
+  repo?: string | null;
   result?: string | null;
 }
 
@@ -530,6 +532,8 @@ export interface AgentInfo {
   model: string | null;
   runtime: string | null;
   customImage: boolean;
+  /** A repo copied into /work/repo for each run. */
+  inputs?: { repo: { name: string; ref: string | null; paths: string[] } | null };
   limits: {
     maxTurns: number;
     timeoutMinutes: number;

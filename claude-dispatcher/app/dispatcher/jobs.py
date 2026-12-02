@@ -14,7 +14,8 @@ Both images are built here, on the job daemon, from the repo (``images.py``).
 A job container joins only its profile's internal network, so the proxy is
 its one way out. It runs as uid 1000 with no capabilities, a read-only root
 filesystem, tmpfs for $HOME and /work, no host mounts and no secrets other
-than the Claude token.
+than the Claude token. An agent with a repo input gets a snapshot of it in
+/work/repo, sent ahead of the prompt on stdin (see ``repos.py``).
 
 Every run has an id. With an OTLP upstream configured, jobs send Claude Code's
 telemetry through that proxy (see ``egress-proxy.js``), tagged
@@ -91,6 +92,14 @@ def command(profile: Profile) -> list[str]:
     if profile.instructions:
         cmd += ["--append-system-prompt", profile.instructions]
     return cmd
+
+
+# For a job with files to unpack: stdin holds a tar of INPUT_BYTES bytes, then
+# the prompt. head stops at exactly that many bytes, so Claude reads the rest.
+UNPACK = (
+    'head -c "$INPUT_BYTES" | tar -x -f - -C /work --no-same-owner --no-same-permissions '
+    '|| { echo "couldn\'t unpack the job\'s files into /work" >&2; exit 3; }; exec claude "$@"'
+)
 
 
 def resource_attributes(profile: Profile, run_id: str, trigger: str = "") -> str:
@@ -297,18 +306,23 @@ class Runner:
         run_id: str = "",
         trigger: str = "",
         on_step: Callable[[Step, int], None] | None = None,
+        files: bytes | None = None,
     ) -> JobResult:
         """Run one job and return Claude's result. ``on_step`` gets each step
-        as it happens, with the milliseconds since the job started."""
+        as it happens, with the milliseconds since the job started. ``files``
+        is a tar unpacked into /work before Claude starts."""
         run_id = run_id or new_run_id()
         image = self.images.job_image(profile.image_dir, profile.name)
         self.ensure_egress(profile)
         options = container_options(
             profile, self.token, image, telemetry=bool(self.otlp_upstream), run_id=run_id, trigger=trigger
         )
+        if files:
+            options["entrypoint"] = ["sh", "-c", UNPACK, "claude"]
+            options["environment"]["INPUT_BYTES"] = str(len(files))
         container = self.client.containers.create(command=command(profile), **options)
         try:
-            self._start_with_stdin(container, prompt.encode())
+            self._start_with_stdin(container, (files or b"") + prompt.encode())
             started = time.monotonic()
             # Steps are read on the side; waiting for the exit (and the time
             # limit) works as it always has.

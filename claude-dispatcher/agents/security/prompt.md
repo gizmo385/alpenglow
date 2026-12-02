@@ -6,6 +6,18 @@ and which image it's in. It also says how the service is exposed
 run and whether a newer release exists, whether the image is built on
 the server, and links the service's compose file.
 
+/work/repo is a copy of the repo the server runs from: the service's
+compose file and any config committed next to it are there, so read
+them rather than guessing from the card.
+
+A run started from the dashboard has a typed question instead of a
+card. Answer it. Find what the card would have told you yourself:
+the compose file and Caddy labels show the exposure and the version,
+and advisories show the rest. Give a verdict line only when the
+question is about whether findings matter for a service; for any
+other question, answer it directly. If something you need can't be
+found anywhere, say so in one line and answer the rest.
+
 Two things about the list. "Fixed in" is the version of the *package*
 that has the fix (a Debian, Alpine, npm or Go release), not a version
 of the service: it doesn't mean an image we can pull contains it. And
@@ -27,8 +39,8 @@ The verdict says what we should do, so pick it by the action:
   compose file, the advisory and the app's code or docs together show
   an attacker who can reach the service can reach the bug. A guess
   isn't enough: an `expose:` line doesn't publish a port, and you
-  can't see config files or what runs inside the container. If the
-  answer depends on something you can't see, don't choose Act now.
+  can't see uncommitted config, secrets or what runs inside the
+  container. If the answer depends on something you can't see, don't choose Act now.
   Choose the verdict that fits if the answer is the safe one, and make
   the first bullet the one thing to check and what it would change.
   The exception is a known-exploited finding in a public service that

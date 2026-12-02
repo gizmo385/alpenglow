@@ -658,6 +658,7 @@ def _mock_agent(name: str, description: str, project: int, egress: list[str], ve
         "model": None,
         "runtime": None,
         "customImage": False,
+        "inputs": {"repo": {"name": "gizmo385/alpenglow", "ref": None, "paths": []}},
         "limits": {"maxTurns": 30, "timeoutMinutes": 20, "memory": "2g", "cpus": 1.0, "runsPerDay": None,
                    "maxConcurrent": 1},
         "triggers": {"vikunja": {"projects": [project], "users": ["chris@acbc.house", "adam@acbc.house"]},
@@ -707,6 +708,7 @@ def _mock_run(row, with_result: bool) -> dict:
         "title": title, "requestedBy": "chris@acbc.house", "status": status, "createdAt": created.isoformat(),
         "startedAt": started.isoformat() if started else None, "finishedAt": finished.isoformat() if finished else None,
         "turns": turns, "costUsd": cost, "verdict": verdict,
+        "repo": "gizmo385/alpenglow@e03d6ba189ca" if status != "queued" else None,
     }
     if rid in _MOCK_MANUAL:
         run.update(trigger="dashboard", taskId=None)
@@ -716,7 +718,7 @@ def _mock_run(row, with_result: bool) -> dict:
 
 
 def _mock_agents() -> list[dict]:
-    security = _mock_agent("security", "Assesses one service's open CVE findings. No repository, read-only tools.", 5,
+    security = _mock_agent("security", "Assesses one service's open CVE findings, or answers a security question. Read-only tools and a copy of the alpenglow repo.", 5,
                            ["github.com", "api.osv.dev", "nvd.nist.gov", "cisa.gov", "api.first.org"],
                            _SECURITY_VERDICTS)
     upgrade = _mock_agent("upgrade", "Assesses one image upgrade. No repository, read-only tools.", 2,

@@ -3,6 +3,14 @@ assess, and may list apps or plugins that must keep working with it.
 Read the release notes for every version in between, not just the
 newest one.
 
+A run started from the dashboard has a typed question instead of a
+card, and it may leave things out. Work out what it doesn't say: the
+service's compose file in /work/repo shows the version we run, and
+what depends on it (other services, migrations, config) is in the
+repo too. Check our own code against the breaking changes you find,
+not just the release notes. Only if something you need can't be found
+anywhere, say so in one line and assess the rest.
+
 Keep the reply short; it's read on a phone. Start with exactly one of
 "Verdict: Easy", "Verdict: Needs care" or "Verdict: Hold", followed by
 one sentence saying why.
