@@ -174,6 +174,16 @@ The dashboard's Agents pages use it (`CLAUDE_DISPATCHER_TOKEN` there):
   queued and running.
 - `GET /runs?profile=&status=&limit=50`: newest first, without replies.
 - `GET /runs/<id>`: one run, with Claude's reply.
+- `GET /runs/<id>/steps?after=<seq>`: what it did, step by step (below).
+- `POST /runs` with `{"agent", "request", "requested_by"}`: start a run by
+  hand, for agents with `triggers.manual`. The same token starts runs, so
+  treat it like the webhook secret. Daily limits apply (429 when reached).
+
+Jobs run Claude Code with `--output-format stream-json`, and the dispatcher
+reads its events while the job works, so each run keeps a timeline in
+`run_steps`: thoughts, tool calls (cut to the URL, query or file), failed
+tool calls, and the answer, up to 400 steps. Successful tool results aren't
+kept; SigNoz has everything.
 
 ```sh
 sudo docker exec -it postgres-postgres-1 psql -U claude_dispatcher claude_dispatcher -c "SELECT id, profile, status, title, verdict FROM runs ORDER BY created_at DESC LIMIT 10"

@@ -45,6 +45,10 @@ export function triggerOf(run: AgentRun): { kind: TriggerKind; label: string } {
     const what = run.trigger === "vikunja.task.comment.created" ? "Follow-up" : "New card";
     return { kind: "card", label: who ? `${what} · ${who}` : what };
   }
+  if (run.trigger === "dashboard") {
+    const who = run.requestedBy ? run.requestedBy.split("@")[0] : null;
+    return { kind: "button", label: who ? `Run button · ${who}` : "Run button" };
+  }
   if (run.trigger.startsWith("cron")) return { kind: "cron", label: "Schedule" };
   return { kind: "button", label: run.trigger };
 }

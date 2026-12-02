@@ -538,7 +538,8 @@ export interface AgentInfo {
     runsPerDay: number | null;
     maxConcurrent: number;
   };
-  triggers: { vikunja: { projects: number[]; users: string[] } };
+  /** `manual`: it can be started from the Run button. */
+  triggers: { vikunja: { projects: number[]; users: string[] }; manual: boolean };
   output: {
     vikunja: {
       buckets: { working: string; replied: string };
@@ -561,6 +562,23 @@ export type Agents =
       signozUrl: string;
     };
 
+/** One step of a run, from Claude Code's stream-json output. */
+export interface AgentStep {
+  seq: number;
+  /** Milliseconds since the job started. */
+  atMs: number;
+  kind: "start" | "think" | "text" | "tool" | "tool_error" | "end";
+  tool: string | null;
+  text: string;
+}
+
 export type AgentRunDetail =
   | { enabled: false }
-  | { enabled: true; run: AgentRun; agent: AgentInfo | null; cardUrl: string | null; logsUrl: string };
+  | {
+      enabled: true;
+      run: AgentRun;
+      steps: AgentStep[];
+      agent: AgentInfo | null;
+      cardUrl: string | null;
+      logsUrl: string;
+    };

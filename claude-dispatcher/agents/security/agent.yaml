@@ -25,6 +25,8 @@ triggers:
   vikunja:
     projects: [5]           # Security
     users: [chris@acbc.house, adam@acbc.house]
+  # The dashboard's Run button, for a one-off question outside a card.
+  manual: true
 
 output:
   vikunja:

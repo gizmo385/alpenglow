@@ -6,15 +6,18 @@
  * the dispatcher's run table through /api/agents, polled every 10s.
  *
  * Agents are defined in git (claude-dispatcher/agents/<name>/), so nothing
- * here changes them. Starting a run from this page comes in a later phase. */
+ * here changes them. An agent whose agent.yaml sets triggers.manual has a Run
+ * button: it opens a dialog for a one-off request (admins only, within the
+ * daily limits), then the new run's page. */
 
-import { useState } from "react";
-import { useNavigate } from "react-router-dom";
-import { ArrowSquareOutIcon, GlobeIcon, LockIcon, WrenchIcon } from "@phosphor-icons/react";
+import { useEffect, useRef, useState } from "react";
+import { useNavigate, useSearchParams } from "react-router-dom";
+import { ArrowSquareOutIcon, CubeIcon, GlobeIcon, LockIcon, PlayIcon, WrenchIcon, XIcon } from "@phosphor-icons/react";
 
+import { ApiError, api } from "../api/client";
 import { useAgents } from "../api/hooks";
 import type { AgentInfo, AgentRun, RunStatus } from "../api/types";
-import { Card } from "../components";
+import { Button, Card } from "../components";
 import { relativeAgo } from "../lib/format";
 import {
   AgentIcon,
@@ -31,7 +34,7 @@ import views from "./views.module.css";
 
 const WRITE_TOOLS = new Set(["Bash", "Edit", "Write", "NotebookEdit"]);
 
-function AgentCard({ agent }: { agent: AgentInfo }) {
+function AgentCard({ agent, onRun }: { agent: AgentInfo; onRun: () => void }) {
   const navigate = useNavigate();
   const sites = agent.egress.filter((h) => h !== "api.anthropic.com");
   const readOnly = agent.tools.every((t) => !WRITE_TOOLS.has(t));
@@ -53,6 +56,11 @@ function AgentCard({ agent }: { agent: AgentInfo }) {
             {l.runsPerDay != null && ` · ${agent.runsToday} of ${l.runsPerDay} today`}
           </div>
         </div>
+        {agent.triggers.manual && (
+          <Button variant="primary" onClick={onRun} title={`Start a ${agentTitle(agent.name)} run with your own request`}>
+            <PlayIcon size={13} weight="fill" /> Run
+          </Button>
+        )}
       </div>
 
       <p className={styles.agentDesc}>{agent.description}</p>
@@ -108,6 +116,7 @@ function AgentCard({ agent }: { agent: AgentInfo }) {
               </span>
             )}
             {out.buckets.replied && <span className={styles.output}>Moves to {out.buckets.replied}</span>}
+            {agent.triggers.manual && <span className={styles.output}>Run page, for Run button runs</span>}
           </span>
         </div>
       </div>
@@ -168,12 +177,118 @@ function RunRow({ run, agent }: { run: AgentRun; agent: AgentInfo | undefined })
   );
 }
 
+function RunDialog({
+  agent,
+  quota,
+  onClose,
+}: {
+  agent: AgentInfo;
+  quota: { used: number; limit: number };
+  onClose: () => void;
+}) {
+  const navigate = useNavigate();
+  const [text, setText] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const box = useRef<HTMLTextAreaElement>(null);
+  const sites = agent.egress.filter((h) => h !== "api.anthropic.com");
+
+  useEffect(() => {
+    box.current?.focus();
+    const onKey = (e: KeyboardEvent) => e.key === "Escape" && onClose();
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [onClose]);
+
+  const start = async () => {
+    if (!text.trim() || busy) return;
+    setBusy(true);
+    setError(null);
+    try {
+      const { id } = await api.startAgentRun(agent.name, text);
+      navigate(`/agents/runs/${id}`);
+    } catch (e) {
+      setError(e instanceof ApiError ? e.detail : "Couldn't start the run.");
+      setBusy(false);
+    }
+  };
+
+  const full = agent.limits.runsPerDay != null ? agent.runsToday >= agent.limits.runsPerDay : quota.used >= quota.limit;
+  return (
+    <div className={styles.backdrop} onClick={onClose}>
+      <div className={styles.dialog} onClick={(e) => e.stopPropagation()} role="dialog" aria-label={`Run ${agent.name}`}>
+        <div className={styles.dialogHead}>
+          <AgentIcon name={agent.name} />
+          <div>
+            <div className={styles.agentName}>Run {agentTitle(agent.name)}</div>
+            <div className={styles.agentMeta}>{agent.description}</div>
+          </div>
+          <Button variant="icon" onClick={onClose} aria-label="Close">
+            <XIcon size={16} />
+          </Button>
+        </div>
+        <div className={styles.dialogBody}>
+          <label className={styles.field}>
+            <span className={styles.fieldLabel}>What should it look at?</span>
+            <textarea
+              ref={box}
+              className={`input ${styles.replyBox}`}
+              rows={5}
+              value={text}
+              onChange={(e) => setText(e.target.value)}
+              onKeyDown={(e) => (e.metaKey || e.ctrlKey) && e.key === "Enter" && void start()}
+              placeholder={
+                agent.name === "upgrade"
+                  ? "e.g. Is tandoor 2.1.3 → 2.2.0 safe for us? We use the recipe import and the Home Assistant integration."
+                  : agent.name === "security"
+                    ? "e.g. Does CVE-2026-1102 in OpenSSL matter for Immich as we run it?"
+                    : "What should it do?"
+              }
+            />
+          </label>
+          <div className={styles.dialogScope}>
+            <div className={styles.scopeHead}>This run can</div>
+            <ul>
+              <li>
+                <CubeIcon size={13} /> Run in its sandbox with {agent.limits.memory}, {agent.limits.timeoutMinutes} min and{" "}
+                {agent.limits.maxTurns} turns, using {agent.tools.join(", ")}
+              </li>
+              <li>
+                <GlobeIcon size={13} /> Reach {sites.length ? sites.join(", ") : "only the Claude API"}
+              </li>
+            </ul>
+            <div className={styles.scopeFoot}>
+              It has no card, so the answer stays on the run's page. Changing any of this is a reviewed change to
+              agents/{agent.name}/agent.yaml.
+            </div>
+          </div>
+          {error && <p className={styles.dialogError}>{error}</p>}
+        </div>
+        <div className={styles.dialogFoot}>
+          <span className={styles.quota}>
+            {agent.limits.runsPerDay != null
+              ? `${agent.runsToday} of ${agent.limits.runsPerDay} ${agent.name} runs used today`
+              : `${quota.used} of ${quota.limit} runs used today`}
+          </span>
+          <Button variant="ghost" onClick={onClose}>
+            Cancel
+          </Button>
+          <Button variant="primary" onClick={() => void start()} disabled={!text.trim() || busy || full}>
+            <PlayIcon size={13} weight="fill" /> {busy ? "Starting…" : "Start run"}
+          </Button>
+        </div>
+      </div>
+    </div>
+  );
+}
+
 const STATUSES: RunStatus[] = ["running", "queued", "done", "failed"];
 
 export function Agents() {
   const [agentFilter, setAgentFilter] = useState<string | null>(null);
   const [statusFilter, setStatusFilter] = useState<RunStatus | null>(null);
   const { data, error } = useAgents(agentFilter, statusFilter);
+  const [params, setParams] = useSearchParams();
 
   if (data && !data.enabled) {
     return (
@@ -196,6 +311,7 @@ export function Agents() {
   const byName = new Map(agents.map((a) => [a.name, a]));
   const week = agents.reduce((n, a) => n + a.week.runs, 0);
   const weekCost = agents.reduce((n, a) => n + a.week.costUsd, 0);
+  const runFor = agents.find((a) => a.name === params.get("run") && a.triggers.manual);
 
   return (
     <div className={`${views.page} ${views.wide}`}>
@@ -224,7 +340,7 @@ export function Agents() {
 
       <div className={styles.agentGrid}>
         {agents.map((a) => (
-          <AgentCard key={a.name} agent={a} />
+          <AgentCard key={a.name} agent={a} onRun={() => setParams({ run: a.name })} />
         ))}
       </div>
 
@@ -294,6 +410,13 @@ export function Agents() {
       <p className={styles.footNote}>
         Cost is the API-equivalent figure Claude Code reports. Runs use the subscription token, so it isn't billed.
       </p>
+      {runFor && data?.enabled && (
+        <RunDialog
+          agent={runFor}
+          quota={{ used: data.limits.runsToday, limit: data.limits.jobsPerDay }}
+          onClose={() => setParams({})}
+        />
+      )}
     </div>
   );
 }

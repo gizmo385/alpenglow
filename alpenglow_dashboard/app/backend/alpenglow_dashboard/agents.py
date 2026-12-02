@@ -10,8 +10,13 @@ camelCase, to signed-in users:
 
 - ``GET /api/agents``: agents, global limits and recent runs (filter with
   ``?agent=`` and ``?status=``).
-- ``GET /api/agents/runs/{id}``: one run with Claude's reply, its agent, a
-  link to its Vikunja card and one to its logs in SigNoz.
+- ``GET /api/agents/runs/{id}``: one run with Claude's reply, its steps so
+  far (the timeline), its agent, a link to its Vikunja card and one to its
+  logs in SigNoz.
+- ``POST /api/agents/{name}/runs`` (admins, like every mutating route): start
+  a run by hand with ``{"request": "..."}``, for agents whose ``agent.yaml``
+  sets ``triggers.manual``. The signed-in user is sent as who asked. The
+  dispatcher's daily limits apply; its refusals come back with their reason.
 
 Without a token the routes answer ``{"enabled": false}``. Mock mode serves
 fixtures.
@@ -27,7 +32,8 @@ import uuid
 from urllib.parse import quote
 
 import httpx
-from fastapi import APIRouter, HTTPException
+from fastapi import APIRouter, HTTPException, Request
+from pydantic import BaseModel
 
 from . import mock
 from .integrations._common import env, env_url
@@ -112,23 +118,57 @@ def card_link(run: dict) -> str | None:
     return f"{base}/tasks/{run['task_id']}" if base and run.get("task_id") else None
 
 
-async def _get(path: str, params: dict | None = None) -> dict:
+async def _call(method: str, path: str, params: dict | None = None, body: dict | None = None) -> dict:
     token = dispatcher_token()
     try:
         async with httpx.AsyncClient(timeout=10) as client:
-            resp = await client.get(
-                f"{dispatcher_url()}{path}", params=params, headers={"Authorization": f"Bearer {token}"}
+            resp = await client.request(
+                method, f"{dispatcher_url()}{path}", params=params, json=body,
+                headers={"Authorization": f"Bearer {token}"},
             )
     except httpx.HTTPError as err:
         log.warning("claude-dispatcher unreachable: %s", err)
         raise HTTPException(status_code=502, detail="The claude-dispatcher isn't reachable.") from err
     if resp.status_code == 404:
-        raise HTTPException(status_code=404, detail="Not found.")
+        raise HTTPException(status_code=404, detail=_detail(resp) or "Not found.")
+    if resp.status_code in (403, 422, 429):  # a refused run: say why
+        raise HTTPException(status_code=resp.status_code, detail=_detail(resp) or "Refused.")
     if resp.status_code == 401:
         raise HTTPException(status_code=502, detail="The claude-dispatcher refused CLAUDE_DISPATCHER_TOKEN.")
     if resp.status_code >= 400:
         raise HTTPException(status_code=502, detail=f"The claude-dispatcher answered {resp.status_code}.")
     return resp.json()
+
+
+def _detail(resp: httpx.Response) -> str | None:
+    try:
+        detail = resp.json().get("detail")
+    except (ValueError, AttributeError):
+        return None
+    return detail if isinstance(detail, str) else None
+
+
+async def _get(path: str, params: dict | None = None) -> dict:
+    return await _call("GET", path, params=params)
+
+
+class StartRun(BaseModel):
+    request: str
+
+
+@router.post("/{name}/runs", status_code=202)
+async def start_run(name: str, body: StartRun, request: Request) -> dict:
+    if not re.fullmatch(r"[a-z0-9][a-z0-9_-]{0,63}", name):
+        raise HTTPException(status_code=404, detail="Not found.")
+    if mock.mock_enabled():
+        return {"id": "4f1c2a9b7e01"}
+    if not dispatcher_token():
+        raise HTTPException(status_code=409, detail="Not connected to the claude-dispatcher.")
+    identity = getattr(request.state, "identity", None)
+    return await _call(
+        "POST", "/runs",
+        body={"agent": name, "request": body.request, "requested_by": identity.user if identity else None},
+    )
 
 
 @router.get("")
@@ -159,12 +199,14 @@ async def run(run_id: str) -> dict:
     if not re.fullmatch(r"[0-9a-f]{1,32}", run_id):
         raise HTTPException(status_code=404, detail="Not found.")
     one = await _get(f"/runs/{run_id}")
+    steps = (await _get(f"/runs/{run_id}/steps"))["steps"]
     listing = await _get("/agents")
     agent = next((a for a in listing["agents"] if a["name"] == one["profile"]), None)
     return camel(
         {
             "enabled": True,
             "run": one,
+            "steps": steps,
             "agent": agent,
             "card_url": card_link(one),
             "logs_url": signoz_logs_link(one),
