@@ -8,6 +8,9 @@
 # allows its subdomains). `allowed_tools` is passed to `claude --allowedTools`;
 # anything not listed is refused in headless mode.
 #
+# `runs_per_day` (counted from midnight UTC) and `max_concurrent` (default 1)
+# limit a profile on top of the global JOBS_PER_DAY and MAX_CONCURRENT_JOBS.
+#
 # `allowed_users` are Vikunja usernames. With Keycloak login, Vikunja uses the
 # Keycloak username, which for us is the email address.
 
