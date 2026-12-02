@@ -1,6 +1,6 @@
 services:
   youtube_rss_manager:
-    image: ghcr.io/gizmo385/youtube-rss-manager:sha-af0d540@sha256:7457503a0396800df38595a100578ed39e9f1aa5d9a976882e28f9f0760345c9
+    image: ghcr.io/gizmo385/youtube-rss-manager:sha-bf84a1a@sha256:b01a885e96d2618e8f91b045679ca1d662067bf0da85e899d5df7d89623c50d5
     restart: unless-stopped
     env_file: .env
     user: "994:985"

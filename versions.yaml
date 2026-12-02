@@ -94,8 +94,8 @@ images:
     tag: '12.4'
     digest: sha256:fea863d0cd9ec445985d9c75fc6ed64e38a1d2766cf0c250a33d553f4fc1b771
   lscr.io/linuxserver/ddclient:
-    tag: v4.0.0-ls238
-    digest: sha256:8daff71cbdc8ef9b9e2db35617dcff250f3f219fe3f8110940107ceed0f9eb7b
+    tag: v4.0.0-ls239
+    digest: sha256:a26d3c973c684a00850b44b278e1dadf48539b7a6cd13831a53e183a2fb682e9
   mauriceboe/trek:
     tag: 5.2.2
     digest: sha256:593377c1aa873fca6d5b513b00abde369fbcfae22ec57754bf1a287e2682d1ee
@@ -115,8 +115,8 @@ images:
     tag: v7.15.6
     digest: sha256:c3415e8660af553f5e18f5d90db050614c02493c0ac6260ac59442f6d9b12048
   vabene1111/recipes:
-    tag: 2.7.8
-    digest: sha256:93dbc69a4a6843ea8637cb0e827835687a5b4b79b652074e8eb207efedc9c5a0
+    tag: 2.7.9
+    digest: sha256:a131a8a43fa3811c1e5127f73059c95324c0fd6208564f29f2109fd5b2b84424
   vikunja/vikunja:
     tag: 2.8.0
     digest: sha256:35d937baf3b5d5803bed6b9e11d007448b7b536df9e4346dc35551e1072636c3
@@ -142,11 +142,11 @@ images:
     tag: 0.23.1
     digest: sha256:89fd95ee2942880ca00eae964266958a394421ddbdf69bca62e38afc55f5900e
   louislam/uptime-kuma:
-    tag: 2.5.12
-    digest: sha256:8e4b6bef96417ec98a35dc103c99cc64fc229a01e584e56d95d9004d2003c02a
+    tag: 2.5.13
+    digest: sha256:d4cc60d8f4f2b103425ae4206ddbb2f2cc8f01b3280c7b9f9b4f1a5dc9eb279e
   nextcloud:
     tag: 35.0.3
-    digest: sha256:f44180601f18e7664557232b4c5edb0eb4a82d649c05b93313f4e15909553d42
+    digest: sha256:8b59ac6b521409e84ae084429f1cc9e4b381aa39d836ac38f7a03e9fb913fd9f
   ollama/ollama:
     tag: 0.40.19
     digest: sha256:7e8c7ba387b11b09dcce1eff1118b1ab433564ed263434a7730c209f2ee346f4
@@ -176,8 +176,8 @@ images:
     policy: float
     reason: Not pinned yet
   ghcr.io/gizmo385/youtube-rss-manager:
-    tag: sha-af0d540
-    digest: sha256:7457503a0396800df38595a100578ed39e9f1aa5d9a976882e28f9f0760345c9
+    tag: sha-bf84a1a
+    digest: sha256:b01a885e96d2618e8f91b045679ca1d662067bf0da85e899d5df7d89623c50d5
     policy: auto-eligible
     reason: Publishes only latest and sha-* tags; updates by following latest
     auto:
