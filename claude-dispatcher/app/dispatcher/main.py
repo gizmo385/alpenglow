@@ -13,7 +13,7 @@ from fastapi import FastAPI, Request, Response
 
 from . import config as config_mod
 from .config import Config, Profile
-from .jobs import JobResult, Runner
+from .jobs import EGRESS_IMAGE, JobResult, Runner, new_run_id
 from .vikunja import Vikunja
 from .webhook import Trigger, html_to_text, parse, verify
 
@@ -67,8 +67,10 @@ def build_prompt(trigger: Trigger, profile: Profile, history: list[str]) -> str:
     return "\n".join(parts)
 
 
-def footer(profile: Profile, result: JobResult) -> str:
+def footer(profile: Profile, result: JobResult, run_id: str = "") -> str:
     bits = [f"Claude, {profile.name} profile"]
+    if run_id:
+        bits.append(f"run {run_id}")
     if result.turns is not None:
         bits.append(f"{result.turns} turns")
     if result.cost_usd is not None:
@@ -76,12 +78,12 @@ def footer(profile: Profile, result: JobResult) -> str:
     return " · ".join(bits)
 
 
-def reply_text(profile: Profile, result: JobResult) -> str:
+def reply_text(profile: Profile, result: JobResult, run_id: str = "") -> str:
     text = f"The job failed:\n\n{result.text}" if result.is_error else result.text
     # Never start a reply with the trigger word, or the reply would start a new job.
     if text.lstrip().lower().startswith("@"):
         text = "Claude: " + text.lstrip()
-    return f"{text}\n\n— {footer(profile, result)}"
+    return f"{text}\n\n— {footer(profile, result, run_id)}"
 
 
 class Dispatcher:
@@ -141,21 +143,28 @@ class Dispatcher:
         return profile, "accepted"
 
     async def handle(self, trigger: Trigger, profile: Profile) -> None:
+        run_id = new_run_id()
         try:
             history: list[str] = []
             if trigger.instruction is not None:
                 comments = await self.vikunja.comments(trigger.task_id)
                 history = [html_to_text(c.get("comment")) for c in comments[-MAX_CONTEXT_COMMENTS:]]
-            await self.vikunja.comment(trigger.task_id, f"Working on this ({profile.name} profile).")
+            await self.vikunja.comment(trigger.task_id, f"Working on this ({profile.name} profile, run {run_id}).")
             await self._move(trigger, profile.working_bucket)
             async with self.slots:
-                result = await asyncio.to_thread(self.runner.run, profile, build_prompt(trigger, profile, history))
-            await self.vikunja.comment(trigger.task_id, reply_text(profile, result))
+                result = await asyncio.to_thread(
+                    self.runner.run,
+                    profile,
+                    build_prompt(trigger, profile, history),
+                    run_id=run_id,
+                    trigger=f"vikunja.{trigger.event}",
+                )
+            await self.vikunja.comment(trigger.task_id, reply_text(profile, result, run_id))
             await self._label_verdict(trigger, profile, result)
             await self._move(trigger, profile.replied_bucket)
-            log.info("task %s done (error=%s, turns=%s)", trigger.task_id, result.is_error, result.turns)
+            log.info("task %s run %s done (error=%s, turns=%s)", trigger.task_id, run_id, result.is_error, result.turns)
         except Exception:
-            log.exception("task %s failed", trigger.task_id)
+            log.exception("task %s run %s failed", trigger.task_id, run_id)
             try:
                 await self.vikunja.comment(trigger.task_id, "The dispatcher hit an error running this job; see its logs.")
             except Exception:
@@ -174,7 +183,11 @@ def create_app(dispatcher: Dispatcher | None = None, secret: str | None = None) 
             state["dispatcher"] = Dispatcher(
                 cfg,
                 Vikunja(os.environ["VIKUNJA_API_URL"], os.environ["VIKUNJA_API_TOKEN"]),
-                Runner(os.environ["CLAUDE_CODE_OAUTH_TOKEN"], otlp_upstream=os.environ.get("OTLP_UPSTREAM")),
+                Runner(
+                    os.environ["CLAUDE_CODE_OAUTH_TOKEN"],
+                    otlp_upstream=os.environ.get("OTLP_UPSTREAM"),
+                    egress_image=os.environ.get("EGRESS_IMAGE", EGRESS_IMAGE),
+                ),
                 jobs_per_day=int(os.environ.get("JOBS_PER_DAY", "20")),
                 max_concurrent=int(os.environ.get("MAX_CONCURRENT_JOBS", "1")),
             )
