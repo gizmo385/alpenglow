@@ -20,11 +20,12 @@ import {
   KanbanIcon,
   PlayIcon,
   ProhibitIcon,
+  GitBranchIcon,
   WrenchIcon,
 } from "@phosphor-icons/react";
 
 import { useAgentRun } from "../api/hooks";
-import type { AgentStep } from "../api/types";
+import type { AgentInfo, AgentRun as AgentRunT, AgentStep } from "../api/types";
 import { Card } from "../components";
 import { relativeAgo } from "../lib/format";
 import { Markdown } from "../lib/markdown";
@@ -125,6 +126,33 @@ function Timeline({ steps, busy, logsUrl }: { steps: AgentStep[]; busy: boolean;
         </p>
       )}
     </Card>
+  );
+}
+
+/** The repo the run read: its commit when it has started, else what the agent
+ *  is set to copy. */
+function RepoRow({ run, agent }: { run: AgentRunT; agent: AgentInfo | null | undefined }) {
+  const spec = agent?.inputs?.repo;
+  const [name, commit] = run.repo ? run.repo.split("@") : [spec?.name, null];
+  if (!name) return null;
+  const paths = spec?.paths.length ? ` (${spec.paths.join(", ")})` : "";
+  return (
+    <>
+      <dt>Repo</dt>
+      <dd title="A copy in /work/repo">
+        <GitBranchIcon size={12} />{" "}
+        <span>
+          {commit ? (
+            <a href={`https://github.com/${name}/tree/${commit}`} target="_blank" rel="noopener noreferrer">
+              {name}@{commit.slice(0, 7)}
+            </a>
+          ) : (
+            `${name}${spec?.ref ? ` on ${spec.ref}` : ""}`
+          )}
+          {paths}
+        </span>
+      </dd>
+    </>
   );
 }
 
@@ -265,6 +293,7 @@ export function AgentRun() {
                 <dd>{agent.tools.join(", ")}</dd>
                 <dt>Image</dt>
                 <dd>{agent.customImage ? `claude-agent-${agent.name}` : "claude-job"}</dd>
+                <RepoRow run={run} agent={agent} />
               </dl>
             </Card>
           )}

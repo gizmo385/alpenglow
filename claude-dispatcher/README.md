@@ -16,7 +16,7 @@ Vikunja ──webhook──▶ dispatcher ──job daemon (rootless)──▶ c
 | Boundary | How |
 |---|---|
 | No host root | Jobs run on a separate **rootless** Docker daemon owned by the `claude-jobs` user. The dispatcher only has that daemon's socket, never the main one. |
-| No secrets | Nothing from the host is mounted. The only secret a job gets is the Claude token. |
+| No secrets | Nothing from the host is mounted. The only secret a job gets is the Claude token. An agent with `inputs.repo` gets a copy of that repo downloaded from GitHub, so only committed files, never the server's checkout or its `.env` files. |
 | Container | uid 1000, `cap_drop: ALL`, `no-new-privileges`, read-only root, tmpfs for `$HOME` and `/work`, memory/CPU/PID limits, time limit. Optional gVisor (`runtime: runsc` in `agents/defaults.yaml` or an agent). |
 | Images | The dispatcher builds the job and proxy images on the job daemon from `job/`, `egress/` and an agent's `image/`, all reviewed in git. Builds can reach the internet (npm, Docker Hub); jobs can't. |
 | Network | Each agent has an internal network with no route out. Its egress proxy allows HTTPS only to `api.anthropic.com` plus the agent's `egress` hosts, and refuses any name that resolves to a LAN, loopback or Tailnet address. |
@@ -133,6 +133,13 @@ digest reads these labels.
 Adding an agent, widening `egress` or `tools`, or adding a project are all
 changes to what Claude can do, so they go through review in git. Restart the
 dispatcher after changing an agent.
+
+An agent can also get a copy of a GitHub repo in `/work/repo` for each run
+(`inputs.repo`). The dispatcher downloads it from `codeload.github.com` when
+the run starts, so it needs HTTPS out to GitHub (its networks are ordinary
+bridges, so it has it), and saves the commit on the run. The copy lives in
+the job's tmpfs and goes with the container. See
+[agents/README.md](agents/README.md#repo-inputs).
 
 ## Images
 

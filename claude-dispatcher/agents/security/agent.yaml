@@ -3,7 +3,7 @@
 # (alpenglow_dashboard/app/backend/alpenglow_dashboard/security/). Decides
 # whether the findings matter for how we run the service. Read-only, like
 # upgrade: fixing stays with a person.
-description: Assesses one service's open CVE findings. No repository, read-only tools.
+description: Assesses one service's open CVE findings, or answers a security question. Read-only tools and a copy of the alpenglow repo.
 tools: [WebSearch, WebFetch, Read, Grep, Glob]
 egress:
   - github.com              # advisories, fix commits, our compose files
@@ -35,5 +35,11 @@ output:
     # Act now, and its digest lists only Act now and Next upgrade: the other
     # two mean there's nothing for us to do, so they're only counted.
     verdicts: [Not affected, Waiting on upstream, Next upgrade, Act now]
+
+# A snapshot of this repo in /work/repo, for the compose files and config
+# that decide whether a finding is reachable as we run the service.
+inputs:
+  repo:
+    name: gizmo385/alpenglow
 
 brokers: []

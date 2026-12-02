@@ -2,7 +2,7 @@
 # dashboard's update tracker. Reads release notes and advisories, then rates
 # the upgrade. It can't change anything: the bump itself stays with a person
 # (or the dashboard's auto-update for auto-eligible services).
-description: Assesses one image upgrade. No repository, read-only tools.
+description: Assesses one image upgrade, or answers an upgrade question. Read-only tools and a copy of the alpenglow repo.
 tools: [WebSearch, WebFetch, Read, Grep, Glob]
 egress:
   - github.com              # release notes, changelogs, issues
@@ -31,5 +31,11 @@ output:
     buckets: {working: Assessing, replied: Done}
     # Green, amber, red in this order.
     verdicts: [Easy, Needs care, Hold]
+
+# A snapshot of this repo in /work/repo: the compose files say which version we
+# run and how, and the services' own config and migrations are in there too.
+inputs:
+  repo:
+    name: gizmo385/alpenglow
 
 brokers: []

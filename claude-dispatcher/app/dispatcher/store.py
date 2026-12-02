@@ -58,6 +58,8 @@ CREATE TABLE IF NOT EXISTS run_steps (
     text    TEXT NOT NULL DEFAULT '',
     PRIMARY KEY (run_id, seq)
 );
+-- The repo snapshot a run read, as owner/name@commit (repos.py).
+ALTER TABLE runs ADD COLUMN IF NOT EXISTS repo TEXT;
 """
 
 # More than this and the timeline says the rest is in SigNoz.
@@ -65,7 +67,7 @@ MAX_STEPS = 400
 
 COLUMNS = (
     "id", "profile", "trigger", "task_id", "title", "requested_by", "status", "created_at",
-    "started_at", "finished_at", "turns", "cost_usd", "verdict", "result",
+    "started_at", "finished_at", "turns", "cost_usd", "verdict", "result", "repo",
 )
 
 
@@ -93,6 +95,7 @@ class Run:
     cost_usd: float | None = None
     verdict: str | None = None
     result: str | None = None
+    repo: str | None = None
 
     def to_json(self, with_result: bool = True) -> dict:
         d = {k: _iso(v) for k, v in asdict(self).items()}
@@ -153,6 +156,9 @@ class Store:
 
     def start(self, run_id: str) -> None:
         self._execute("UPDATE runs SET status = 'running', started_at = %s WHERE id = %s", (now(), run_id))
+
+    def set_repo(self, run_id: str, repo: str) -> None:
+        self._execute("UPDATE runs SET repo = %s WHERE id = %s", (repo, run_id))
 
     def finish(
         self,

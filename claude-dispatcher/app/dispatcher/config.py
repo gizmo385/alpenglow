@@ -12,6 +12,8 @@ queries from before agents/ keep working.
 
 from __future__ import annotations
 
+import posixpath
+import re
 from dataclasses import dataclass, field
 from pathlib import Path
 
@@ -25,7 +27,7 @@ PROMPT_FILE = "prompt.md"
 DEFAULTS_FILE = "defaults.yaml"
 IMAGE_DIR = "image"
 
-AGENT_KEYS = {"description", "tools", "egress", "model", "limits", "runtime", "triggers", "output", "brokers"}
+AGENT_KEYS = {"description", "tools", "egress", "model", "limits", "runtime", "triggers", "output", "brokers", "inputs"}
 DEFAULTS_KEYS = {"limits", "runtime"}
 LIMIT_KEYS = {"max_turns", "timeout_minutes", "memory", "cpus", "runs_per_day", "max_concurrent"}
 TRIGGER_KEYS = {"vikunja", "manual"}
@@ -33,6 +35,20 @@ VIKUNJA_TRIGGER_KEYS = {"projects", "users"}
 OUTPUT_KEYS = {"vikunja"}
 VIKUNJA_OUTPUT_KEYS = {"buckets", "verdicts"}
 BUCKET_KEYS = {"working", "replied"}
+INPUTS_KEYS = {"repo"}
+REPO_KEYS = {"name", "ref", "paths"}
+
+_REPO_NAME = re.compile(r"[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+")
+_REF = re.compile(r"[A-Za-z0-9_.][A-Za-z0-9_./-]{0,199}")
+
+
+@dataclass(frozen=True)
+class RepoInput:
+    """A GitHub repo copied into the job's /work/repo (see repos.py)."""
+
+    repo: str  # owner/name
+    ref: str = ""  # branch, tag or commit; empty = the default branch
+    paths: tuple[str, ...] = ()  # folders to copy; empty = all of it
 
 
 @dataclass(frozen=True)
@@ -65,6 +81,8 @@ class Profile:
     max_concurrent: int = 1
     # Whether it can be started by hand from the dashboard's Run button.
     manual: bool = False
+    # A repo snapshot to copy into /work/repo before the job starts.
+    repo: RepoInput | None = None
 
     @property
     def all_egress(self) -> tuple[str, ...]:
@@ -112,6 +130,25 @@ def _mapping(v, where: str, allowed: set[str]) -> dict:
     return v
 
 
+def _repo_input(inputs: dict) -> RepoInput | None:
+    raw = _mapping(inputs.get("repo"), "inputs.repo", REPO_KEYS)
+    if not raw:
+        return None
+    name = str(raw.get("name", ""))
+    if not _REPO_NAME.fullmatch(name) or ".." in name:
+        raise ValueError(f"inputs.repo.name: expected owner/name, got {name!r}")
+    ref = str(raw.get("ref") or "")
+    if ref and (not _REF.fullmatch(ref) or ".." in ref):
+        raise ValueError(f"inputs.repo.ref: {ref!r} isn't a branch, tag or commit")
+    paths = []
+    for p in _tuple(raw.get("paths")):
+        clean = posixpath.normpath(p.strip("/"))
+        if not p.strip("/") or clean == "." or clean.startswith("..") or clean.startswith("/"):
+            raise ValueError(f"inputs.repo.paths: {p!r} isn't a folder inside the repo")
+        paths.append(clean)
+    return RepoInput(repo=name, ref=ref, paths=tuple(paths))
+
+
 def _read_yaml(path: Path) -> dict:
     raw = yaml.safe_load(path.read_text()) if path.exists() else None
     return raw or {}
@@ -132,6 +169,7 @@ def load_agent(folder: Path, defaults: dict) -> tuple[Profile, tuple[int, ...]]:
     output = _mapping(raw.get("output"), "output", OUTPUT_KEYS)
     vikunja_out = _mapping(output.get("vikunja"), "output.vikunja", VIKUNJA_OUTPUT_KEYS)
     buckets = _mapping(vikunja_out.get("buckets"), "output.vikunja.buckets", BUCKET_KEYS)
+    inputs = _mapping(raw.get("inputs"), "inputs", INPUTS_KEYS)
     prompt = folder / PROMPT_FILE
     image_dir = folder / IMAGE_DIR
     if image_dir.exists() and not (image_dir / "Dockerfile").is_file():
@@ -156,6 +194,7 @@ def load_agent(folder: Path, defaults: dict) -> tuple[Profile, tuple[int, ...]]:
         runs_per_day=int(limits["runs_per_day"]) if limits.get("runs_per_day") is not None else None,
         max_concurrent=int(limits.get("max_concurrent", Profile.max_concurrent)),
         manual=_bool(triggers.get("manual", False), "triggers.manual"),
+        repo=_repo_input(inputs),
     )
     projects = tuple(int(p) for p in _tuple(vikunja_in.get("projects")))
     return profile, projects
