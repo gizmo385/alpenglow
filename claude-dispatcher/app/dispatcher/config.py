@@ -36,6 +36,9 @@ OUTPUT_KEYS = {"vikunja"}
 VIKUNJA_OUTPUT_KEYS = {"buckets", "verdicts"}
 BUCKET_KEYS = {"working", "replied"}
 INPUTS_KEYS = {"repo"}
+BROKER_KEYS = {"signoz", "docker"}
+SIGNOZ_KEYS = {"services", "max_hours"}
+DOCKER_KEYS = {"containers", "log_lines"}
 REPO_KEYS = {"name", "ref", "paths"}
 
 _REPO_NAME = re.compile(r"[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+")
@@ -49,6 +52,33 @@ class RepoInput:
     repo: str  # owner/name
     ref: str = ""  # branch, tag or commit; empty = the default branch
     paths: tuple[str, ...] = ()  # folders to copy; empty = all of it
+
+
+@dataclass(frozen=True)
+class SignozGrant:
+    """Read logs and traces through the SigNoz broker."""
+
+    services: tuple[str, ...] = ()  # service.name values; empty = any
+    max_hours: int = 24  # the widest time window one query may cover
+
+
+@dataclass(frozen=True)
+class DockerGrant:
+    """Look at containers through the Docker broker: list, inspect without
+    the environment, and logs."""
+
+    containers: tuple[str, ...] = ()  # name globs (fnmatch); at least one
+    log_lines: int = 300  # the most log lines one call returns
+
+
+@dataclass(frozen=True)
+class Brokers:
+    signoz: SignozGrant | None = None
+    docker: DockerGrant | None = None
+
+    @property
+    def names(self) -> tuple[str, ...]:
+        return tuple(n for n in ("signoz", "docker") if getattr(self, n) is not None)
 
 
 @dataclass(frozen=True)
@@ -83,6 +113,8 @@ class Profile:
     manual: bool = False
     # A repo snapshot to copy into /work/repo before the job starts.
     repo: RepoInput | None = None
+    # Credential brokers it may call, and what each lets it do (brokers/).
+    brokers: Brokers = field(default_factory=Brokers)
 
     @property
     def all_egress(self) -> tuple[str, ...]:
@@ -149,6 +181,34 @@ def _repo_input(inputs: dict) -> RepoInput | None:
     return RepoInput(repo=name, ref=ref, paths=tuple(paths))
 
 
+def _int(v, where: str, low: int, high: int) -> int:
+    if isinstance(v, bool) or not isinstance(v, int) or not low <= v <= high:
+        raise ValueError(f"{where}: expected a whole number from {low} to {high}, got {v!r}")
+    return v
+
+
+def _brokers(raw) -> Brokers:
+    if raw is None or raw == []:  # `brokers: []`, as every agent had before brokers existed
+        return Brokers()
+    raw = _mapping(raw, "brokers", BROKER_KEYS)
+    signoz = docker = None
+    if "signoz" in raw:
+        s = _mapping(raw["signoz"], "brokers.signoz", SIGNOZ_KEYS)
+        signoz = SignozGrant(
+            services=_tuple(s.get("services")),
+            max_hours=_int(s.get("max_hours", 24), "brokers.signoz.max_hours", 1, 24 * 14),
+        )
+    if "docker" in raw:
+        d = _mapping(raw["docker"], "brokers.docker", DOCKER_KEYS)
+        containers = _tuple(d.get("containers"))
+        if not containers:
+            raise ValueError('brokers.docker.containers: list the containers it may see (globs; "*" for all)')
+        docker = DockerGrant(
+            containers=containers, log_lines=_int(d.get("log_lines", 300), "brokers.docker.log_lines", 1, 2000)
+        )
+    return Brokers(signoz=signoz, docker=docker)
+
+
 def _read_yaml(path: Path) -> dict:
     raw = yaml.safe_load(path.read_text()) if path.exists() else None
     return raw or {}
@@ -158,8 +218,6 @@ def load_agent(folder: Path, defaults: dict) -> tuple[Profile, tuple[int, ...]]:
     """One agent and the Vikunja projects that start it."""
     name = folder.name
     raw = _mapping(_read_yaml(folder / AGENT_FILE), AGENT_FILE, AGENT_KEYS)
-    if raw.get("brokers"):
-        raise ValueError("brokers aren't supported yet; leave `brokers: []`")
     limits = {
         **_mapping(defaults.get("limits"), "defaults limits", LIMIT_KEYS),
         **_mapping(raw.get("limits"), "limits", LIMIT_KEYS),
@@ -195,6 +253,7 @@ def load_agent(folder: Path, defaults: dict) -> tuple[Profile, tuple[int, ...]]:
         max_concurrent=int(limits.get("max_concurrent", Profile.max_concurrent)),
         manual=_bool(triggers.get("manual", False), "triggers.manual"),
         repo=_repo_input(inputs),
+        brokers=_brokers(raw.get("brokers")),
     )
     projects = tuple(int(p) for p in _tuple(vikunja_in.get("projects")))
     return profile, projects
