@@ -168,7 +168,7 @@ function BrokerRows({ agent }: { agent: AgentInfo }) {
         <>
           <dt>SigNoz</dt>
           <dd>
-            <KeyIcon size={12} /> read logs and traces: {list(b.signoz.services)}, last {b.signoz.maxHours}h
+            <KeyIcon size={12} /> {b.signoz.allow.join(", ")} for {list(b.signoz.services)}, last {b.signoz.maxHours}h
           </dd>
         </>
       )}
@@ -176,7 +176,7 @@ function BrokerRows({ agent }: { agent: AgentInfo }) {
         <>
           <dt>Docker</dt>
           <dd>
-            <KeyIcon size={12} /> look at containers: {list(b.docker.containers)}, up to {b.docker.logLines} log lines
+            <KeyIcon size={12} /> {b.docker.allow.join(", ")} for {list(b.docker.containers)}, up to {b.docker.logLines} log lines
           </dd>
         </>
       )}

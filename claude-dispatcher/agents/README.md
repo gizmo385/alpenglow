@@ -52,8 +52,14 @@ inputs:
     paths: [postgres/, vikunja/]     # optional: only these folders
 
 brokers:                             # read-only credential brokers (../README.md#brokers); omit or [] for none
-  signoz: {services: [immich, "caddy*"], max_hours: 24}   # services required; "*" = all but the sensitive ones
-  docker: {containers: ["immich*"], log_lines: 300}        # containers required; same "*" rule
+  signoz:
+    allow: [services, logs, traces]  # which tools it may call; required
+    services: [immich, "caddy*"]     # required; "*" = all but the sensitive ones
+    max_hours: 24                    # how far back one query may reach
+  docker:
+    allow: [containers, logs]        # of containers, inspect, logs; required
+    containers: ["immich*"]          # required; same "*" rule
+    log_lines: 300                   # the most lines one call returns
 ```
 
 Unknown keys are an error, so a typo can't silently drop a limit.
@@ -69,8 +75,20 @@ red in list order for three verdicts, or green, blue, amber, red for four.
 ## Brokers
 
 `brokers:` gives an agent read-only tools for things it can't reach itself:
-`signoz` (logs and traces) and `docker` (list containers, inspect one without
-its environment, read its logs). Each lists what it covers. `"*"` covers
+`signoz` and `docker`. Each grant says three things:
+
+- **which tools** (`allow`): SigNoz has `services` (which services logged in a
+  window, with counts), `logs` and `traces`; Docker has `containers` (list),
+  `inspect` (state, health, restarts, image, mounts; never the environment)
+  and `logs`. Tools left out aren't listed to the agent, are refused by the
+  broker, and aren't in the job's allowed tools.
+- **on what** (`services` or `containers`).
+- **how much**: `max_hours` caps how far back a SigNoz query reaches, and
+  `log_lines` caps how many lines one Docker call returns.
+
+None of the tools can change anything: there's no exec, restart, create or
+write in either broker, and the docker-proxy profile the Docker broker uses
+only allows listing, inspecting and reading logs, whatever a grant says. `"*"` covers
 everything except the sensitive services and containers in
 `app/dispatcher/brokers/policy.py` (Claude Code sessions, the dispatcher,
 Keycloak, the oauth2-proxies, sudo, sshd, Postgres, docker-proxy and so on),

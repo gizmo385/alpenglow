@@ -102,7 +102,9 @@ def command(profile: Profile, broker_token: str | None = None) -> list[str]:
     a card listing hundreds of findings is bigger than that."""
     allowed = list(profile.allowed_tools)
     if broker_token:
-        allowed += [f"mcp__{name}" for name in profile.brokers.names]
+        # Each granted tool by name, so Claude Code refuses the rest too.
+        allowed += [f"mcp__{name}__{tool}" for name in profile.brokers.names
+                    for tool in getattr(profile.brokers, name).allow]
     cmd = [
         "-p",
         # One JSON event per line as it works, ending with the result event:

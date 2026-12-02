@@ -51,21 +51,25 @@ def load_brokers(tmp_path, text: str) -> Brokers:
 def test_broker_grants_in_agent_yaml(tmp_path):
     b = load_brokers(tmp_path, textwrap.dedent("""
         brokers:
-          signoz: {services: [immich, "caddy*"], max_hours: 6}
-          docker: {containers: ["immich*"], log_lines: 50}
+          signoz: {allow: [traces, logs], services: [immich, "caddy*"], max_hours: 6}
+          docker: {allow: [containers], containers: ["immich*"], log_lines: 50}
     """))
-    assert b.signoz == SignozGrant(("immich", "caddy*"), 6)
-    assert b.docker == DockerGrant(("immich*",), 50)
+    assert b.signoz == SignozGrant(("logs", "traces"), ("immich", "caddy*"), 6)  # in the broker's order
+    assert b.docker == DockerGrant(("containers",), ("immich*",), 50)
+    assert b.allows("docker", "containers") and not b.allows("docker", "logs") and not b.allows("github", "x")
     assert b.names == ("signoz", "docker")
     assert load_brokers(tmp_path, "brokers: []\n") == Brokers()
     assert Brokers().names == ()
     assert b.digest() != Brokers(signoz=b.signoz).digest()
     for bad, why in [
-        ("brokers:\n  signoz: {}\n", "list the services"),
-        ("brokers:\n  docker: {}\n", "list the containers"),
+        ("brokers:\n  signoz: {services: ['*']}\n", "list the tools"),
+        ("brokers:\n  signoz: {allow: [logs]}\n", "list the services"),
+        ("brokers:\n  docker: {allow: [logs]}\n", "list the containers"),
+        ("brokers:\n  docker: {allow: [exec], containers: ['*']}\n", "no tool exec"),
+        ("brokers:\n  signoz: {allow: [inspect], services: ['*']}\n", "no tool inspect"),
         ("brokers:\n  github: {}\n", "unknown key"),
-        ("brokers:\n  signoz: {services: ['*'], max_hours: 0}\n", "whole number"),
-        ("brokers:\n  docker: {containers: ['*'], exec: true}\n", "unknown key"),
+        ("brokers:\n  signoz: {allow: [logs], services: ['*'], max_hours: 0}\n", "whole number"),
+        ("brokers:\n  docker: {allow: [logs], containers: ['*'], exec: true}\n", "unknown key"),
     ]:
         with pytest.raises(ValueError, match=why):
             load_brokers(tmp_path, bad)
@@ -76,7 +80,7 @@ def test_broker_agents_cant_send_what_they_read(tmp_path):
     that write or fetch, and no Vikunja trigger. Checked at load."""
     folder = tmp_path / "a"
     folder.mkdir()
-    grant = "brokers:\n  docker: {containers: ['*']}\n"
+    grant = "brokers:\n  docker: {allow: [logs], containers: ['*']}\n"
     for extra, why in [
         ("tools: [Read]\negress: [example.com]\n", "egress"),
         ("tools: [Read, WebFetch]\n", "WebFetch"),
@@ -165,7 +169,8 @@ def test_budgets():
 
 OPS = Profile(
     name="ops",
-    brokers=Brokers(signoz=SignozGrant(("immich", "caddy*")), docker=DockerGrant(("immich*", "vikunja"), 5)),
+    brokers=Brokers(signoz=SignozGrant(("services", "logs", "traces"), ("immich", "caddy*")),
+                    docker=DockerGrant(("containers", "inspect", "logs"), ("immich*", "vikunja"), 5)),
 )
 PLAIN = Profile(name="upgrade")
 
@@ -409,7 +414,7 @@ def test_balanced():
 def test_job_gets_the_brokers_as_mcp_servers():
     cmd = command(OPS, broker_token="tok123")
     allowed = cmd[cmd.index("--allowedTools") + 1].split(",")
-    assert "mcp__signoz" in allowed and "mcp__docker" in allowed
+    assert {"mcp__signoz__logs", "mcp__docker__inspect"} <= set(allowed) and "mcp__docker" not in allowed
     cfg = json.loads(cmd[cmd.index("--mcp-config") + 1])
     assert cfg["mcpServers"]["docker"] == {
         "type": "http", "url": "http://claude-egress-ops:3128/broker/docker/mcp",
@@ -450,3 +455,22 @@ def test_risky_tools_were_checked_against_this_claude_code_version():
     dockerfile = Path(__file__).resolve().parents[2] / "job" / "Dockerfile"
     assert "ARG CLAUDE_CODE_VERSION=2.1.309\n" in dockerfile.read_text()
     assert {"Bash", "WebFetch", "WebSearch", "Write", "Edit", "Agent"} <= set(RISKY_TOOLS)
+
+
+def test_allow_narrows_a_grant_to_some_tools(docker_calls):
+    narrow = Profile(name="ops", brokers=Brokers(docker=DockerGrant(("containers",), ("immich*",), 5)))
+    st = server.State(cfg=Config(profiles={"ops": narrow}), secret=SECRET, run_lookup=Runs(),
+                      brokers=server.build_brokers(), budgets=policy.Budgets())
+    h = headers(grants=narrow.brokers.digest())
+    with TestClient(server.create_app(st)) as c:
+        listed = rpc(c, "docker", "tools/list", h=h).json()["result"]["tools"]
+        assert [t["name"] for t in listed] == ["containers"]
+        assert not call(c, "docker", "containers", h=h)[1]
+        before = len(docker_calls)
+        for tool in ["inspect", "logs"]:
+            r = rpc(c, "docker", "tools/call", {"name": tool, "arguments": {"container": "immich-server"}}, h)
+            assert "error" in r.json(), tool
+        assert len(docker_calls) == before  # refused before reaching Docker
+    cmd = command(narrow, broker_token="t")
+    allowed = cmd[cmd.index("--allowedTools") + 1].split(",")
+    assert "mcp__docker__containers" in allowed and "mcp__docker__logs" not in allowed

@@ -95,12 +95,13 @@ def handle_rpc(state: State, broker: str, profile: Profile, run_id: str, msg: di
         return _rpc_result(rid, {})
     if method == "tools/list":
         return _rpc_result(rid, {"tools": [
-            {"name": t.name, "description": t.description, "inputSchema": t.schema} for t in tools.values()
+            {"name": t.name, "description": t.description, "inputSchema": t.schema}
+            for t in tools.values() if profile.brokers.allows(broker, t.name)
         ]})
     if method == "tools/call":
         params = msg.get("params") or {}
         name, args = params.get("name"), params.get("arguments") or {}
-        tool = tools.get(name)
+        tool = tools.get(name) if isinstance(name, str) and profile.brokers.allows(broker, name) else None
         if tool is None or not isinstance(args, dict):
             return _rpc_error(rid, -32602, f"no tool {name!r}")
         usage, why = state.budgets.begin(run_id)

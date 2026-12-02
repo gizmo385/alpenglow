@@ -38,8 +38,11 @@ VIKUNJA_OUTPUT_KEYS = {"buckets", "verdicts"}
 BUCKET_KEYS = {"working", "replied"}
 INPUTS_KEYS = {"repo"}
 BROKER_KEYS = {"signoz", "docker"}
-SIGNOZ_KEYS = {"services", "max_hours"}
-DOCKER_KEYS = {"containers", "log_lines"}
+SIGNOZ_KEYS = {"allow", "services", "max_hours"}
+DOCKER_KEYS = {"allow", "containers", "log_lines"}
+# The tools each broker has; a grant's `allow` picks from these.
+SIGNOZ_TOOLS = ("services", "logs", "traces")
+DOCKER_TOOLS = ("containers", "inspect", "logs")
 REPO_KEYS = {"name", "ref", "paths"}
 
 _REPO_NAME = re.compile(r"[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+")
@@ -59,6 +62,8 @@ class RepoInput:
 class SignozGrant:
     """Read logs and traces through the SigNoz broker."""
 
+    # Which of the broker's tools it may call: services, logs, traces.
+    allow: tuple[str, ...] = ()
     # service.name values or globs; "*" for all but the sensitive ones
     # (brokers/policy.py), which must be named one by one.
     services: tuple[str, ...] = ()
@@ -70,6 +75,8 @@ class DockerGrant:
     """Look at containers through the Docker broker: list, inspect without
     the environment, and logs."""
 
+    # Which of the broker's tools it may call: containers, inspect, logs.
+    allow: tuple[str, ...] = ()
     # Names or globs; "*" for all but the sensitive ones (brokers/policy.py),
     # which must be named one by one.
     containers: tuple[str, ...] = ()
@@ -84,6 +91,10 @@ class Brokers:
     @property
     def names(self) -> tuple[str, ...]:
         return tuple(n for n in ("signoz", "docker") if getattr(self, n) is not None)
+
+    def allows(self, broker: str, tool: str) -> bool:
+        grant = getattr(self, broker, None)
+        return grant is not None and tool in grant.allow
 
     def digest(self) -> str:
         """A short hash of the grants. It goes in each run's broker token, so
@@ -198,6 +209,15 @@ def _int(v, where: str, low: int, high: int) -> int:
     return v
 
 
+def _allow(raw, where: str, known: tuple[str, ...]) -> tuple[str, ...]:
+    allow = _tuple(raw)
+    if not allow:
+        raise ValueError(f"{where}.allow: list the tools it may call ({', '.join(known)})")
+    if bad := [t for t in allow if t not in known]:
+        raise ValueError(f"{where}.allow: no tool {', '.join(bad)} (it has {', '.join(known)})")
+    return tuple(t for t in known if t in allow)
+
+
 def _brokers(raw) -> Brokers:
     if raw is None or raw == []:  # `brokers: []`, as every agent had before brokers existed
         return Brokers()
@@ -209,6 +229,7 @@ def _brokers(raw) -> Brokers:
         if not services:
             raise ValueError('brokers.signoz.services: list the services it may read (globs; "*" for all)')
         signoz = SignozGrant(
+            allow=_allow(s.get("allow"), "brokers.signoz", SIGNOZ_TOOLS),
             services=services,
             max_hours=_int(s.get("max_hours", 24), "brokers.signoz.max_hours", 1, 24 * 14),
         )
@@ -218,6 +239,7 @@ def _brokers(raw) -> Brokers:
         if not containers:
             raise ValueError('brokers.docker.containers: list the containers it may see (globs; "*" for all)')
         docker = DockerGrant(
+            allow=_allow(d.get("allow"), "brokers.docker", DOCKER_TOOLS),
             containers=containers, log_lines=_int(d.get("log_lines", 300), "brokers.docker.log_lines", 1, 2000)
         )
     return Brokers(signoz=signoz, docker=docker)
