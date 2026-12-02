@@ -1,0 +1,44 @@
+# OpenTelemetry Collector with the docker_stats receiver: CPU, memory, network
+# and block I/O per container, read from the Docker API through
+# /services/docker-proxy (docker-read-stats profile). Ships OTLP to Alloy.
+#
+# Resources get the same service.name/namespace as the container's logs and
+# scraped metrics (see "Container identity" in alloy/config.alloy).
+
+receivers:
+  docker_stats:
+    endpoint: tcp://docker-proxy:2375
+    collection_interval: 30s
+    # Docker 29 refuses API versions below 1.40 (the receiver's default is older).
+    api_version: "1.44"
+    # Become resource attributes container.label.<label>.
+    container_labels_to_resource_attributes:
+      - strict: com.docker.compose.project
+      - strict: com.docker.compose.service
+
+processors:
+  transform/identity:
+    error_mode: ignore
+    metric_statements:
+      - context: resource
+        statements:
+          - set(cache["base"], attributes["container.name"])
+          - replace_pattern(cache["base"], "-[0-9]+$", "")
+          - set(attributes["service.name"], cache["base"])
+          - set(attributes["service.namespace"], attributes["container.label.com.docker.compose.project"]) where attributes["container.label.com.docker.compose.project"] != nil
+          - set(attributes["service.name"], attributes["container.label.com.docker.compose.service"]) where attributes["container.label.com.docker.compose.service"] != nil and cache["base"] == Concat([attributes["container.label.com.docker.compose.service"], attributes["container.label.com.docker.compose.service"]], "-")
+          - delete_matching_keys(attributes, "^container\\.label\\.")
+  batch: {}
+
+exporters:
+  otlp_grpc:
+    endpoint: signoz-alloy:4317
+    tls:
+      insecure: true
+
+service:
+  pipelines:
+    metrics:
+      receivers: [docker_stats]
+      processors: [transform/identity, batch]
+      exporters: [otlp_grpc]

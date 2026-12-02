@@ -1,0 +1,24 @@
+# Custom query for prometheus.exporter.postgres "tables" (config.alloy): per-table
+# scan counters from pg_stat_user_tables, run in every database autodiscovery
+# finds. The exporter's own stat_user_tables collector only sees the database
+# in the DSN (postgres, which has no tables).
+#
+# Only tables that have read 100k+ rows or hold 10k+ rows (~130 of ~820),
+# so idle lookup tables don't each cost five series. A table that starts
+# getting hammered crosses the line and appears.
+pg_table:
+  query: |
+    SELECT current_database() AS datname, schemaname, relname,
+           seq_scan, seq_tup_read, coalesce(idx_scan, 0) AS idx_scan,
+           coalesce(idx_tup_fetch, 0) AS idx_tup_fetch, n_live_tup
+    FROM pg_stat_user_tables
+    WHERE seq_tup_read + coalesce(idx_tup_fetch, 0) >= 100000 OR n_live_tup >= 10000
+  metrics:
+    - datname: {usage: LABEL, description: Database}
+    - schemaname: {usage: LABEL, description: Schema}
+    - relname: {usage: LABEL, description: Table}
+    - seq_scan: {usage: COUNTER, description: Sequential scans of the table}
+    - seq_tup_read: {usage: COUNTER, description: Rows read by sequential scans}
+    - idx_scan: {usage: COUNTER, description: Index scans of the table}
+    - idx_tup_fetch: {usage: COUNTER, description: Rows fetched by index scans}
+    - n_live_tup: {usage: GAUGE, description: Estimated live rows}

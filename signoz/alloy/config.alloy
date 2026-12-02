@@ -280,6 +280,9 @@ otelcol.receiver.prometheus "default" {
 //              pushes OTLP to the receiver below.
 //   postgres   Alloy's built-in postgres_exporter, as the read-only
 //              alloy_monitor role (pg_monitor; DSN in .alloy_env).
+//              "shared" is server-wide; "tables" adds per-table scan
+//              counters (pg_table_*, labelled datname/relname) from every
+//              database (see postgres-tables.yaml).
 //   redis      Alloy's built-in redis_exporter (no auth).
 //
 // Each gets the same service.name/namespace as the container's logs and OBI
@@ -290,6 +293,23 @@ prometheus.exporter.postgres "shared" {
   data_source_names = [sys.env("POSTGRES_EXPORTER_DSN")]
 }
 
+// Autodiscovery opens one connection per database, so it runs separately
+// with everything but the custom query off: in that mode the default metrics
+// lose pg_settings and pg_stat_activity, and "shared" already has the rest.
+// alloy_monitor's connection limit (20) has to cover it. nextcloud revokes
+// PUBLIC's CONNECT, so alloy_monitor has its own grant there.
+prometheus.exporter.postgres "tables" {
+  data_source_names          = [sys.env("POSTGRES_EXPORTER_DSN")]
+  disable_default_metrics    = true
+  disable_settings_metrics   = true
+  enabled_collectors         = []
+  custom_queries_config_path = "/etc/alloy/postgres-tables.yaml"
+
+  autodiscovery {
+    enabled = true
+  }
+}
+
 prometheus.exporter.redis "shared" {
   redis_addr = "redis:6379"
 }
@@ -298,6 +318,7 @@ discovery.relabel "exporters" {
   targets = array.concat(
     [{"__address__" = "host.docker.internal:9100", "job" = "host", "instance" = "alpenglow"}],
     prometheus.exporter.postgres.shared.targets,
+    prometheus.exporter.postgres.tables.targets,
     prometheus.exporter.redis.shared.targets,
   )
 
@@ -328,6 +349,14 @@ discovery.relabel "exporters" {
     regex         = "(.+)"
     replacement   = "$1-$1-1"
     target_label  = "instance"
+  }
+  // Both postgres exporters emit pg_up and pg_exporter_*; without a label of
+  // its own, the tables exporter's would land in the same series.
+  rule {
+    source_labels = ["__metrics_path__"]
+    regex         = ".*prometheus\\.exporter\\.postgres\\.tables/.*"
+    replacement   = "tables"
+    target_label  = "exporter"
   }
 }
 

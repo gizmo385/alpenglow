@@ -209,6 +209,7 @@ services:
       - 10.0.0.1:4317:4317
     volumes:
       - ./alloy/config.alloy:/etc/alloy/config.alloy:ro
+      - ./alloy/postgres-tables.yaml:/etc/alloy/postgres-tables.yaml:ro
       # Host journal for loki.source.journal (machine-id names its directory).
       - /var/log/journal:/var/log/journal:ro
       - /etc/machine-id:/etc/machine-id:ro
@@ -281,6 +282,25 @@ services:
       - --collector.hwmon
     volumes:
       - /:/host:ro,rslave
+
+  # CPU, memory, network and block I/O per container (docker_stats receiver;
+  # see docker-stats/config.yaml), pushed to Alloy over the otel network.
+  # Beszel shows the same numbers; this puts them where alerts and the other
+  # signals are.
+  docker-stats:
+    image: otel/opentelemetry-collector-contrib:0.166.0@sha256:3e18fe04181de50bdd72e23ad4a4d6214b54351e63d496f1c58127cc4541ad7f
+    container_name: signoz-docker-stats
+    # Container list and stats via /services/docker-proxy (read-only).
+    extends:
+      file: ../docker-proxy/profiles.yaml
+      service: docker-read-stats
+    restart: unless-stopped
+    command:
+      - --config=/etc/otelcol/config.yaml
+    volumes:
+      - ./docker-stats/config.yaml:/etc/otelcol/config.yaml:ro
+    networks:
+      - otel
 
   # OpenTelemetry eBPF Instrumentation: traces for every listening container
   # without app changes (see obi/config.yaml).

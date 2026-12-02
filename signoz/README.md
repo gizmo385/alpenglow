@@ -13,10 +13,12 @@ compose.yaml; OIDC proper is an Enterprise feature). So SigNoz is kept off the
 
 | Path | What |
 |---|---|
-| `compose.yaml` | The SigNoz stack (UI/API, ingester, ClickHouse and keeper, two one-shot setup containers) plus oauth2-proxy, the Alloy agent, OBI, host-metrics and node-exporter. |
+| `compose.yaml` | The SigNoz stack (UI/API, ingester, ClickHouse and keeper, two one-shot setup containers) plus oauth2-proxy, the Alloy agent, OBI, host-metrics, node-exporter and docker-stats. |
 | `ingester/` | SigNoz OTel Collector config (`ingester.yaml`; SigNoz replaces its pipelines over OpAMP, `opamp.yaml`). |
 | `clickhouse/`, `clickhouse-keeper/` | ClickHouse server config (the whole of it, with our CPU trims), its UDF definitions, and the keeper's config. |
 | `host-metrics/config.yaml` | OpenTelemetry Collector (host network): hostmetrics for Infrastructure > Hosts. |
+| `docker-stats/config.yaml` | OpenTelemetry Collector: per-container stats from the Docker API (via docker-proxy). |
+| `alloy/postgres-tables.yaml` | Custom query for Alloy's per-table Postgres exporter. |
 | `alloy/config.alloy` | Alloy pipelines: container logs, label-based metric scraping, host/Postgres/Redis exporters, OTLP receiver, service naming. |
 | `.alloy_env` | Alloy's secrets (Postgres exporter DSN); see `.alloy_env.example`. |
 | `obi/config.yaml` | OpenTelemetry eBPF Instrumentation: traces for every container, no app changes. |
@@ -85,6 +87,19 @@ the config trims that (2026-09-28):
 - **Postgres and Redis metrics** come from Alloy's built-in exporters
   (service.name `postgres`, `redis`). Postgres uses the read-only
   `alloy_monitor` role (granted `pg_monitor`; DSN in `.alloy_env`).
+  A second Postgres exporter (`exporter=tables`) adds per-table scan
+  counters, `pg_table_*` labelled `datname`/`relname`, from every database
+  it discovers (query in `alloy/postgres-tables.yaml`; busy or large
+  tables only). It keeps one connection per database open, so
+  `alloy_monitor` has `CONNECTION LIMIT 20`. A database that revokes
+  PUBLIC's CONNECT (nextcloud does) needs
+  `GRANT CONNECT ON DATABASE <db> TO alloy_monitor`, or it logs
+  "permission denied" and is skipped.
+- **Container metrics** (CPU, memory, network and block I/O per container,
+  `container.*`) come from `docker-stats`, an OpenTelemetry Collector
+  running the docker_stats receiver through docker-proxy (`docker-read-stats`
+  profile). It pushes to Alloy over the `otel` network, with the same
+  service.name/namespace as the container's logs.
 - **Traces** for every listening container come from OBI automatically
   (request-level HTTP/gRPC/SQL/Redis spans). OBI runs `privileged` with
   `pid: host`; remove the `obi` service from compose.yaml to turn it off.
