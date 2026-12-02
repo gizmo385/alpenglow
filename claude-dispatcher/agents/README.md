@@ -51,7 +51,9 @@ inputs:
     ref: main                        # optional: branch, tag or commit; default branch if unset
     paths: [postgres/, vikunja/]     # optional: only these folders
 
-brokers: []                          # credential brokers; not built yet, must stay empty
+brokers:                             # read-only credential brokers (../README.md#brokers); omit or [] for none
+  signoz: {services: [immich, "caddy*"], max_hours: 24}   # services required; "*" = all but the sensitive ones
+  docker: {containers: ["immich*"], log_lines: 300}        # containers required; same "*" rule
 ```
 
 Unknown keys are an error, so a typo can't silently drop a limit.
@@ -63,6 +65,21 @@ The Vikunja trigger turns a card (title, description, recent comments and the
 `@claude` request) into the prompt. The Vikunja output posts the reply as a
 comment, moves the card between `buckets`, and labels its verdict: green, amber,
 red in list order for three verdicts, or green, blue, amber, red for four.
+
+## Brokers
+
+`brokers:` gives an agent read-only tools for things it can't reach itself:
+`signoz` (logs and traces) and `docker` (list containers, inspect one without
+its environment, read its logs). Each lists what it covers. `"*"` covers
+everything except the sensitive services and containers in
+`app/dispatcher/brokers/policy.py` (Claude Code sessions, the dispatcher,
+Keycloak, the oauth2-proxies, sudo, sshd, Postgres, docker-proxy and so on),
+which have to be named one by one.
+
+An agent with brokers reads text anyone can write (access logs, SSH usernames,
+another service's output), so build it as if it's always prompt-injected:
+give it no web tools, no `egress` and no write broker, so its answer is its
+only way to say anything. `ops` is the example.
 
 ## Repo inputs
 

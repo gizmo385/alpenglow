@@ -51,6 +51,20 @@ services:
     labels:
       socket-proxy.allow.get.container-logs: '(/v[0-9.]+)?/containers/[^/]+/logs'
 
+  # Only what the Claude agents' Docker broker uses: list containers, inspect
+  # one, read its logs. Not built on docker-read, so no events, info, images or
+  # networks. Inspect still includes the environment; the broker never returns
+  # it (claude-dispatcher/app/dispatcher/brokers/docker_read.py).
+  docker-broker:
+    environment:
+      DOCKER_HOST: tcp://docker-proxy:2375
+    networks:
+      - docker-proxy
+    labels:
+      socket-proxy.allow.get.list-containers: '(/v[0-9.]+)?/containers/json'
+      socket-proxy.allow.get.inspect-container: '(/v[0-9.]+)?/containers/[^/]+/json'
+      socket-proxy.allow.get.container-logs: '(/v[0-9.]+)?/containers/[^/]+/logs'
+
   # docker-read, plus exporting an image's files (`docker save`), for the
   # cve-scanner's package lists. Read-only, but it hands over everything baked
   # into an image, including any secret a build left in a layer.

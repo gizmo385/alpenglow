@@ -6,15 +6,27 @@ Run on a unix socket that egress proxies mount:
 
     uvicorn dispatcher.brokers.server:app --uds /run/brokers/broker.sock
 
-Every call needs ``Authorization: Bearer <run token>``. The token names the
-run and its agent; the agent's ``brokers:`` grant decides what the call may
-touch. Each call is logged as one JSON line (``docker logs``), with the run
-and agent but not the results.
+A call is served only if all of these hold:
+
+- ``Authorization: Bearer <run token>``, signed with ``BROKER_SECRET``, not
+  expired, for a run that the run table says is still running, as that agent;
+- ``X-Broker-Proxy`` is that agent's proxy key, which only its egress proxy
+  adds, so a token copied out of one job is useless through another agent's
+  proxy;
+- the token's grant digest matches the grants loaded here, so a stale copy of
+  agents/ fails closed;
+- the agent's ``brokers:`` grants this broker, and the run is within its
+  budget (policy.py).
+
+What a call returns is redacted and labelled as untrusted. Each call is
+logged as one JSON line (``docker logs``) with the run, agent, tool and
+arguments, but not the results.
 """
 
 from __future__ import annotations
 
 import contextlib
+import hmac
 import json
 import logging
 import os
@@ -23,10 +35,11 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from fastapi import FastAPI, Request, Response
+from fastapi.concurrency import run_in_threadpool
 
 from .. import config as config_mod
 from ..config import Config, Profile
-from . import docker_read, signoz, tokens
+from . import docker_read, policy, signoz, tokens
 
 log = logging.getLogger("brokers")
 
@@ -50,8 +63,10 @@ class Tool:
 class State:
     cfg: Config
     secret: str
-    run_active: Callable[[str], bool]
+    # A run's (status, agent) from the run table, or None.
+    run_lookup: Callable[[str], tuple[str, str] | None]
     brokers: dict[str, dict[str, Tool]]
+    budgets: policy.Budgets
 
 
 def _rpc_result(rid, result: dict) -> dict:
@@ -88,6 +103,9 @@ def handle_rpc(state: State, broker: str, profile: Profile, run_id: str, msg: di
         tool = tools.get(name)
         if tool is None or not isinstance(args, dict):
             return _rpc_error(rid, -32602, f"no tool {name!r}")
+        usage, why = state.budgets.begin(run_id)
+        if usage is None:
+            return _rpc_result(rid, {"content": [{"type": "text", "text": why}], "isError": True})
         try:
             text, is_error = tool.run(profile, args), False
         except ToolError as err:
@@ -95,6 +113,9 @@ def handle_rpc(state: State, broker: str, profile: Profile, run_id: str, msg: di
         except Exception:
             log.exception("broker %s tool %s failed", broker, name)
             text, is_error = "The broker hit an error; it's in the brokers' logs.", True
+        if not is_error:
+            text = policy.UNTRUSTED_NOTE + policy.redact(text)
+        text = state.budgets.end(usage, text)
         log.info(json.dumps({"run": run_id, "agent": profile.name, "broker": broker, "tool": name,
                              "args": args, "error": is_error, "chars": len(text)}, default=str))
         return _rpc_result(rid, {"content": [{"type": "text", "text": text}], "isError": is_error})
@@ -107,6 +128,35 @@ BROKER_INSTRUCTIONS = {
     "docker": "Read-only access to the home server's containers on the main Docker daemon: list them, inspect "
               "one (environment variables are removed), and read its recent logs.",
 }
+
+
+class RunTable:
+    """The one query the brokers make: a run's status and agent. Its own
+    connection, as the claude_brokers role, which may read only those
+    columns (create_brokers_role.sh)."""
+
+    def __init__(self):
+        import threading
+
+        import psycopg
+
+        self.psycopg = psycopg
+        self.lock = threading.Lock()
+        self.conn = None
+
+    def lookup(self, run_id: str) -> tuple[str, str] | None:
+        with self.lock:
+            for attempt in (1, 2):
+                try:
+                    if self.conn is None or self.conn.closed:
+                        self.conn = self.psycopg.connect("", autocommit=True)
+                    row = self.conn.execute("SELECT status, profile FROM runs WHERE id = %s", (run_id,)).fetchone()
+                    return (row[0], row[1]) if row else None
+                except self.psycopg.OperationalError:
+                    self.conn = None
+                    if attempt == 2:
+                        raise
+        return None
 
 
 def build_brokers() -> dict[str, dict[str, Tool]]:
@@ -122,19 +172,12 @@ def create_app(state: State | None = None) -> FastAPI:
     @contextlib.asynccontextmanager
     async def lifespan(_app: FastAPI):
         if holder["state"] is None:
-            from ..store import Store
-
-            store = Store("")  # the run table, from the PG* variables
-
-            def run_active(run_id: str) -> bool:
-                run = store.get(run_id)
-                return run is not None and run.status == "running"
-
             holder["state"] = State(
                 cfg=config_mod.load(Path(os.environ.get("AGENTS_PATH", "/config/agents"))),
                 secret=os.environ.get("BROKER_SECRET", ""),
-                run_active=run_active,
+                run_lookup=RunTable().lookup,
                 brokers=build_brokers(),
+                budgets=policy.Budgets(),
             )
             if not holder["state"].secret:
                 log.error("BROKER_SECRET isn't set: every call will be refused")
@@ -158,12 +201,20 @@ def create_app(state: State | None = None) -> FastAPI:
         claims = tokens.verify(st.secret, header.removeprefix("Bearer ").strip()) if header.startswith("Bearer ") else None
         if claims is None:
             return Response(status_code=401, content="a valid run token is needed\n")
+        proxy = request.headers.get("x-broker-proxy", "")
+        if not hmac.compare_digest(tokens.proxy_key(st.secret, claims.agent).encode(), proxy.encode(errors="replace")):
+            log.warning("run %s (%s): call not from its agent's proxy", claims.run_id, claims.agent)
+            return Response(status_code=403, content="not from this agent's egress proxy\n")
         profile = st.cfg.profiles.get(claims.agent)
         if profile is None or broker not in st.brokers or broker not in profile.brokers.names:
             log.warning("run %s (%s) refused broker %s", claims.run_id, claims.agent, broker)
             return Response(status_code=403, content=f"{claims.agent} may not use the {broker} broker\n")
-        if not st.run_active(claims.run_id):
-            return Response(status_code=401, content="that run has finished\n")
+        if claims.grants != profile.brokers.digest():
+            log.error("run %s (%s): grants differ from agents/ here; restart the brokers", claims.run_id, claims.agent)
+            return Response(status_code=403, content="the brokers' copy of agents/ differs from the dispatcher's\n")
+        found = await run_in_threadpool(st.run_lookup, claims.run_id)
+        if found is None or found[0] != "running" or found[1] != claims.agent:
+            return Response(status_code=401, content="that run isn't running\n")
         body = await request.body()
         if len(body) > MAX_BODY:
             return Response(status_code=413)
@@ -171,13 +222,12 @@ def create_app(state: State | None = None) -> FastAPI:
             msg = json.loads(body)
         except ValueError:
             return Response(status_code=400, content="expected JSON-RPC\n")
-        messages = msg if isinstance(msg, list) else [msg]
-        replies = [r for m in messages if isinstance(m, dict)
-                   if (r := handle_rpc(st, broker, profile, claims.run_id, m)) is not None]
-        if not replies:
+        if not isinstance(msg, dict):
+            return Response(status_code=400, content="one JSON-RPC message per request\n")
+        reply = await run_in_threadpool(handle_rpc, st, broker, profile, claims.run_id, msg)
+        if reply is None:
             return Response(status_code=202)
-        out = replies if isinstance(msg, list) else replies[0]
-        return Response(content=json.dumps(out), media_type="application/json")
+        return Response(content=json.dumps(reply), media_type="application/json")
 
     return app
 

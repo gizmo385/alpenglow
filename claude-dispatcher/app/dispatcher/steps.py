@@ -21,7 +21,8 @@ from dataclasses import dataclass
 TEXT_MAX = 1500
 DETAIL_MAX = 300
 # The input field that best says what a tool call did, in order of preference.
-SUMMARY_KEYS = ("url", "query", "file_path", "pattern", "path", "command", "prompt", "description")
+SUMMARY_KEYS = ("url", "query", "file_path", "pattern", "path", "command", "prompt", "description", "container",
+                "service", "filter")
 
 
 @dataclass(frozen=True)

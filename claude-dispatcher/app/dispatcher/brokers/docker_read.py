@@ -1,10 +1,15 @@
 """The Docker broker: look at the main daemon's containers, never change them.
 
-It reaches Docker through docker-proxy with the ``docker-read-logs`` profile
-(``../docker-proxy/profiles.yaml``), which already refuses anything that
-isn't a read. On top of that, it only shows containers whose names match the
-agent's ``brokers.docker.containers`` globs, never returns environment
-variables (compose files put secrets there), and caps log lines.
+It reaches Docker through docker-proxy with the ``docker-broker`` profile
+(``../docker-proxy/profiles.yaml``): containers list, inspect and logs, and
+nothing else. On top of that, it only shows containers whose names the
+agent's ``brokers.docker.containers`` grant covers (policy.py keeps the
+sensitive ones out of ``"*"``), never returns environment variables (compose
+files put secrets there), and caps what logs return.
+
+Docker accepts an ID prefix wherever it takes a name, so a name is never
+passed through: it's looked up in the container list first, checked against
+the grant by its real name, and Docker is then asked by full ID.
 
 No exec, no restart, no create: creating a container is root on the host, and
 exec is close to it.
@@ -12,7 +17,7 @@ exec is close to it.
 
 from __future__ import annotations
 
-import fnmatch
+import json
 import os
 import re
 import time
@@ -20,9 +25,12 @@ import time
 import httpx
 
 from ..config import DockerGrant, Profile
+from .policy import DENIED_CONTAINERS, permitted
 
 NAME = re.compile(r"[A-Za-z0-9][A-Za-z0-9_.-]{0,127}")
 LINE_MAX = 2000  # characters kept of one log line
+LOG_BYTES_MAX = 2 * 1024 * 1024  # read at most this much of a log response
+TEXT_MAX = 60_000  # characters one call returns
 
 
 def docker_client() -> httpx.Client:
@@ -34,7 +42,7 @@ def docker_client() -> httpx.Client:
 
 
 def allowed(grant: DockerGrant, name: str) -> bool:
-    return any(fnmatch.fnmatchcase(name, g) for g in grant.containers)
+    return permitted(name, grant.containers, DENIED_CONTAINERS)
 
 
 def demux(raw: bytes) -> list[str]:
@@ -87,14 +95,6 @@ def tools(Tool, ToolError) -> list:  # noqa: N803 - the server's classes, passed
             raise ToolError(f"{profile.name} may not use the docker broker")
         return profile.brokers.docker
 
-    def name_arg(g: DockerGrant, args: dict) -> str:
-        name = str(args.get("container", "")).lstrip("/")
-        if not NAME.fullmatch(name):
-            raise ToolError("container: give a container's name, as `containers` lists it")
-        if not allowed(g, name):
-            raise ToolError(f"{name} isn't one of the containers this agent may look at")
-        return name
-
     def get(path: str, params: dict | None = None) -> httpx.Response:
         try:
             with docker_client() as c:
@@ -107,45 +107,73 @@ def tools(Tool, ToolError) -> list:  # noqa: N803 - the server's classes, passed
             raise ToolError(f"Docker answered {resp.status_code}")
         return resp
 
+    def listing() -> list[tuple[str, dict]]:
+        return [(((c.get("Names") or ["?"])[0]).lstrip("/"), c) for c in get("/containers/json", {"all": "1"}).json()]
+
+    def resolve(g: DockerGrant, args: dict) -> tuple[str, str]:
+        """(name, full id) of the container named exactly ``container``."""
+        name = str(args.get("container", "")).lstrip("/")
+        if not NAME.fullmatch(name):
+            raise ToolError("container: give a container's name, as `containers` lists it")
+        for real, c in listing():
+            if real == name:
+                if not allowed(g, real):
+                    break
+                return real, str(c.get("Id"))
+        raise ToolError(f"{name} isn't one of the containers this agent may look at")
+
     def containers(profile: Profile, args: dict) -> str:
         g = grant(profile)
-        rows = []
-        for c in get("/containers/json", {"all": "1"}).json():
-            name = ((c.get("Names") or ["?"])[0]).lstrip("/")
-            if allowed(g, name):
-                rows.append(f"{name}\t{c.get('Image')}\t{c.get('State')}\t{c.get('Status')}")
+        rows = [f"{name}\t{c.get('Image')}\t{c.get('State')}\t{c.get('Status')}"
+                for name, c in listing() if allowed(g, name)]
         if not rows:
             return "No containers this agent may look at."
         return "name\timage\tstate\tstatus\n" + "\n".join(sorted(rows))
 
     def inspect(profile: Profile, args: dict) -> str:
-        import json
-
         g = grant(profile)
-        name = name_arg(g, args)
-        return json.dumps(curated(get(f"/containers/{name}/json").json()), indent=1)
+        name, cid = resolve(g, args)
+        info = get(f"/containers/{cid}/json").json()
+        if (info.get("Name") or "").lstrip("/") != name:
+            raise ToolError("the container changed while looking it up; try again")
+        return json.dumps(curated(info), indent=1)
+
+    def read_logs(cid: str, params: dict) -> bytes:
+        try:
+            with docker_client() as c, c.stream("GET", f"/containers/{cid}/logs", params=params) as resp:
+                if resp.status_code >= 400:
+                    raise ToolError(f"Docker answered {resp.status_code}")
+                buf = bytearray()
+                for chunk in resp.iter_bytes():
+                    buf += chunk
+                    if len(buf) >= LOG_BYTES_MAX:
+                        break
+                return bytes(buf[:LOG_BYTES_MAX])
+        except httpx.HTTPError as err:
+            raise ToolError(f"couldn't reach docker-proxy: {err}") from err
 
     def logs(profile: Profile, args: dict) -> str:
         g = grant(profile)
-        name = name_arg(g, args)
+        _name, cid = resolve(g, args)
         lines = args.get("lines", 100)
-        if not isinstance(lines, int) or lines < 1:
+        if not isinstance(lines, int) or isinstance(lines, bool) or lines < 1:
             raise ToolError("lines: a whole number above 0")
         lines = min(lines, g.log_lines)
         params = {"stdout": "1", "stderr": "1", "timestamps": "1", "tail": str(lines)}
         since = args.get("since_minutes")
         if since is not None:
-            if not isinstance(since, int) or since < 1:
+            if not isinstance(since, int) or isinstance(since, bool) or since < 1:
                 raise ToolError("since_minutes: a whole number above 0")
             params["since"] = str(int(time.time()) - since * 60)
-        text = demux(get(f"/containers/{name}/logs", params).content)
+        text = demux(read_logs(cid, params))
         contains = str(args.get("contains") or "")
         if contains:
             text = [ln for ln in text if contains.lower() in ln.lower()]
         if not text:
             return "No log lines." + (f" (Filtered to lines containing {contains!r}.)" if contains else "")
         note = f"Last {lines} lines" + (f", filtered to those containing {contains!r}" if contains else "") + ":\n"
-        return note + "\n".join(ln[:LINE_MAX] for ln in text)
+        out = note + "\n".join(ln[:LINE_MAX] for ln in text)
+        return out[:TEXT_MAX] + ("\n(cut short)" if len(out) > TEXT_MAX else "")
 
     return [
         Tool("containers", "List the containers this agent may look at: name, image, state and status.",

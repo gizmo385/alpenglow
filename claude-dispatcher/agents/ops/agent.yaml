@@ -1,0 +1,38 @@
+# Ops: investigates what happened on the home server ("why did Immich restart
+# last night?") from its logs, traces and containers, and the repo they run
+# from. It can only look: the brokers are read-only, and it has no shell, no
+# way to write files and no web access.
+#
+# Everything it reads can be written by someone else (access logs, SSH
+# usernames, any service's own output), so assume it's prompt-injected on
+# every run. That's why it has no web tools and no egress beyond the model
+# API: its answer on the run page is its only way to say anything, and the
+# brokers redact credentials before it sees them. Don't add WebFetch,
+# WebSearch, egress or a write broker to this agent; make another one.
+description: Investigates the home server from its logs, traces and containers. Read-only, no web access.
+tools: [Read, Grep, Glob]
+egress: []
+limits:
+  max_turns: 40
+  timeout_minutes: 20
+  runs_per_day: 10
+
+triggers:
+  # The dashboard's Run button only. No Vikunja project, so cards can't start it.
+  manual: true
+
+inputs:
+  repo:
+    name: gizmo385/alpenglow
+
+brokers:
+  # "*" is every service and container except the sensitive ones in
+  # app/dispatcher/brokers/policy.py (Claude Code sessions, the dispatcher,
+  # Keycloak, the oauth2-proxies, sudo, sshd, Postgres, docker-proxy, ...).
+  # Those can only be added by name, one by one.
+  signoz:
+    services: ["*"]
+    max_hours: 48
+  docker:
+    containers: ["*"]
+    log_lines: 300

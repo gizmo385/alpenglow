@@ -12,6 +12,7 @@ queries from before agents/ keep working.
 
 from __future__ import annotations
 
+import hashlib
 import posixpath
 import re
 from dataclasses import dataclass, field
@@ -58,7 +59,9 @@ class RepoInput:
 class SignozGrant:
     """Read logs and traces through the SigNoz broker."""
 
-    services: tuple[str, ...] = ()  # service.name values; empty = any
+    # service.name values or globs; "*" for all but the sensitive ones
+    # (brokers/policy.py), which must be named one by one.
+    services: tuple[str, ...] = ()
     max_hours: int = 24  # the widest time window one query may cover
 
 
@@ -67,7 +70,9 @@ class DockerGrant:
     """Look at containers through the Docker broker: list, inspect without
     the environment, and logs."""
 
-    containers: tuple[str, ...] = ()  # name globs (fnmatch); at least one
+    # Names or globs; "*" for all but the sensitive ones (brokers/policy.py),
+    # which must be named one by one.
+    containers: tuple[str, ...] = ()
     log_lines: int = 300  # the most log lines one call returns
 
 
@@ -79,6 +84,12 @@ class Brokers:
     @property
     def names(self) -> tuple[str, ...]:
         return tuple(n for n in ("signoz", "docker") if getattr(self, n) is not None)
+
+    def digest(self) -> str:
+        """A short hash of the grants. It goes in each run's broker token, so
+        brokers running with an older or newer copy of agents/ refuse it
+        instead of serving a different grant."""
+        return hashlib.sha256(repr(self).encode()).hexdigest()[:16]
 
 
 @dataclass(frozen=True)
@@ -194,8 +205,11 @@ def _brokers(raw) -> Brokers:
     signoz = docker = None
     if "signoz" in raw:
         s = _mapping(raw["signoz"], "brokers.signoz", SIGNOZ_KEYS)
+        services = _tuple(s.get("services"))
+        if not services:
+            raise ValueError('brokers.signoz.services: list the services it may read (globs; "*" for all)')
         signoz = SignozGrant(
-            services=_tuple(s.get("services")),
+            services=services,
             max_hours=_int(s.get("max_hours", 24), "brokers.signoz.max_hours", 1, 24 * 14),
         )
     if "docker" in raw:

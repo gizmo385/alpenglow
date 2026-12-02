@@ -284,6 +284,18 @@ def agent_json(profile: Profile) -> dict:
         "model": profile.model,
         "runtime": profile.runtime,
         "custom_image": profile.image_dir is not None,
+        "brokers": {
+            "signoz": (
+                {"services": list(profile.brokers.signoz.services), "max_hours": profile.brokers.signoz.max_hours}
+                if profile.brokers.signoz
+                else None
+            ),
+            "docker": (
+                {"containers": list(profile.brokers.docker.containers), "log_lines": profile.brokers.docker.log_lines}
+                if profile.brokers.docker
+                else None
+            ),
+        },
         "inputs": {
             "repo": (
                 {"name": profile.repo.repo, "ref": profile.repo.ref or None, "paths": list(profile.repo.paths)}
@@ -333,9 +345,15 @@ def create_app(dispatcher: Dispatcher | None = None, secret: str | None = None, 
                 images,
                 client=client,
                 otlp_upstream=os.environ.get("OTLP_UPSTREAM"),
+                broker_secret=os.environ.get("BROKER_SECRET", ""),
+                broker_dir=os.environ.get("BROKER_SOCKET_DIR", ""),
             )
             if n := store.fail_unfinished():
                 log.warning("marked %d run(s) left unfinished by the last restart as failed", n)
+            # Their containers are still running on the job daemon, with the
+            # Claude token, and nothing will read their results.
+            if n := runner.remove_orphans():
+                log.warning("removed %d job container(s) left running by the last restart", n)
             state["dispatcher"] = Dispatcher(
                 cfg,
                 Vikunja(os.environ["VIKUNJA_API_URL"], os.environ["VIKUNJA_API_TOKEN"]),

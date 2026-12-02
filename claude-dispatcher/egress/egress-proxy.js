@@ -17,6 +17,15 @@
 // Alloy only collects logs from the main Docker daemon, so without this they
 // would stay in `docker logs` on the job daemon.
 //
+// With BROKER_SOCKET set (an agent with brokers: in its agent.yaml), it also
+// relays POST /broker/<name>/mcp, for the names in BROKER_NAMES only, to the
+// credential brokers' unix socket, which the dispatcher mounts into this
+// container and nothing else. The request to the brokers is built from
+// scratch: a fixed path, the body read in full (capped) and sent with our own
+// Content-Length, a short list of headers, and X-Broker-Proxy set to this
+// agent's BROKER_PROXY_KEY, which the job never sees. One connection per
+// request, so nothing a job sends can be read as a second request.
+//
 // Run by the dispatcher, one per job profile, on the job daemon:
 //   EGRESS_ALLOW=api.anthropic.com,github.com node egress-proxy.js
 
@@ -36,6 +45,19 @@ const OTLP_PATHS = ["/v1/metrics", "/v1/logs", "/v1/traces"];
 // Log and span batches carry whole prompts and tool inputs, so they get more room than metrics did.
 const OTLP_MAX_BYTES = 4 * 1024 * 1024;
 const PROFILE = process.env.EGRESS_PROFILE || "";
+const BROKER_SOCKET = process.env.BROKER_SOCKET || "";
+const BROKER_PROXY_KEY = process.env.BROKER_PROXY_KEY || "";
+const BROKER_NAMES = (process.env.BROKER_NAMES || "")
+  .split(",")
+  .map((n) => n.trim())
+  .filter((n) => /^[a-z]+$/.test(n));
+const BROKER_MAX_BYTES = 256 * 1024;
+const BROKER_MAX_REPLY_BYTES = 2 * 1024 * 1024;
+const BROKER_TIMEOUT_MS = 90 * 1000;
+// Request headers passed on to the brokers. Everything else is dropped,
+// including Host, Content-Length, Transfer-Encoding, Connection and any
+// X-Broker-Proxy the job sent.
+const BROKER_HEADERS = ["authorization", "content-type", "accept", "mcp-protocol-version", "mcp-session-id"];
 // Our own decisions, waiting to be sent as OTLP logs. Bounded so a dead
 // upstream can't grow it without limit; the oldest are dropped first.
 const LOG_FLUSH_MS = 5000;
@@ -137,6 +159,93 @@ function otlpPath(req) {
   return OTLP_PATHS.includes(path) ? path : null;
 }
 
+// The broker a request is for, or null. Only the exact paths
+// /broker/<name>/mcp for this agent's brokers; the query string is ignored.
+function brokerName(req) {
+  if (!BROKER_SOCKET || req.method !== "POST") return null;
+  let path;
+  try {
+    path = new URL(req.url, "http://relay").pathname;
+  } catch {
+    return null;
+  }
+  const m = /^\/broker\/([a-z]+)\/mcp$/.exec(path);
+  return m && BROKER_NAMES.includes(m[1]) ? m[1] : null;
+}
+
+function brokerHeaders(incoming, length) {
+  const headers = { host: "brokers", "content-length": String(length), "x-broker-proxy": BROKER_PROXY_KEY };
+  for (const name of BROKER_HEADERS) {
+    const value = incoming[name];
+    if (typeof value === "string" && value.length <= 8192) headers[name] = value;
+  }
+  return headers;
+}
+
+async function relayBroker(name, req, res) {
+  const chunks = [];
+  let size = 0;
+  for await (const chunk of req) {
+    size += chunk.length;
+    if (size > BROKER_MAX_BYTES) {
+      log("deny", `broker ${name}`, "request too large");
+      return res.writeHead(413).end();
+    }
+    chunks.push(chunk);
+  }
+  const body = Buffer.concat(chunks);
+  await new Promise((resolve) => {
+    const upstream = http.request(
+      {
+        socketPath: BROKER_SOCKET,
+        path: `/broker/${name}/mcp`,
+        method: "POST",
+        headers: brokerHeaders(req.headers, body.length),
+        agent: false,
+        timeout: BROKER_TIMEOUT_MS,
+      },
+      (up) => {
+        const parts = [];
+        let got = 0;
+        up.on("data", (chunk) => {
+          got += chunk.length;
+          if (got > BROKER_MAX_REPLY_BYTES) {
+            up.destroy();
+            return;
+          }
+          parts.push(chunk);
+        });
+        up.on("end", () => {
+          log("allow", `broker ${name}`, `${size} bytes, broker ${up.statusCode}`);
+          res.writeHead(up.statusCode || 502, { "content-type": up.headers["content-type"] || "text/plain" });
+          res.end(Buffer.concat(parts));
+          resolve();
+        });
+        up.on("error", () => {
+          if (!res.headersSent) res.writeHead(502);
+          res.end();
+          resolve();
+        });
+        up.on("close", () => {
+          if (got > BROKER_MAX_REPLY_BYTES && !res.headersSent) {
+            log("deny", `broker ${name}`, "reply too large");
+            res.writeHead(502).end();
+          }
+          resolve();
+        });
+      },
+    );
+    upstream.on("timeout", () => upstream.destroy(new Error("timed out")));
+    upstream.on("error", (err) => {
+      log("deny", `broker ${name}`, "relay failed: " + err.message);
+      if (!res.headersSent) res.writeHead(502);
+      res.end();
+      resolve();
+    });
+    upstream.end(body);
+  });
+}
+
 async function relayOtlp(path, req, res) {
   const chunks = [];
   let size = 0;
@@ -159,6 +268,14 @@ async function relayOtlp(path, req, res) {
 }
 
 const server = http.createServer((req, res) => {
+  const broker = brokerName(req);
+  if (broker) {
+    return relayBroker(broker, req, res).catch((err) => {
+      log("deny", `broker ${broker}`, "relay failed: " + err.message);
+      if (!res.headersSent) res.writeHead(502);
+      res.end();
+    });
+  }
   const path = OTLP_UPSTREAM && otlpPath(req);
   if (path) {
     return relayOtlp(path, req, res).catch((err) => {
@@ -203,4 +320,4 @@ if (require.main === module) {
   if (OTLP_UPSTREAM) setInterval(flushLogs, LOG_FLUSH_MS).unref();
 }
 
-module.exports = { allowed, privateAddress, otlpPath, otlpLogBody };
+module.exports = { allowed, privateAddress, otlpPath, otlpLogBody, brokerName, brokerHeaders, server };
