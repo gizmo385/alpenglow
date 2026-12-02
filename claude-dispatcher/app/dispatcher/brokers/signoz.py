@@ -11,7 +11,7 @@ A grant lists the ``service.name`` values an agent may read (policy.py keeps
 the sensitive ones out of ``"*"``) and how far back one query reaches. The
 service limit is enforced twice: as a clause on the resource attribute, with
 Claude's own filter ANDed in as one bracketed group and refused unless its
-brackets and quotes balance; and on the way out, where any row whose service
+brackets and quotes balance (and refused if it could guess at redacted text); and on the way out, where any row whose service
 isn't granted, or can't be told, is dropped.
 """
 
@@ -123,8 +123,8 @@ def tools(Tool, ToolError) -> list:  # noqa: N803 - the server's classes, passed
             if not balanced(user) or len(user) > 1000:
                 raise ToolError("filter: its brackets and quotes must balance (and stay under 1000 characters)")
             if not filter_ok(user):
-                raise ToolError("filter: no REGEXP or LIKE, and no matching on credential words (password, token, "
-                                "secret, key=, authorization, cookie); use CONTAINS on other text")
+                raise ToolError("filter: no REGEXP, LIKE or MATCH, no < or > on strings, and no matching on what "
+                                "redaction hides (password=, token:, Bearer …, a URL's password); use CONTAINS")
             clauses.append(user)
         return " AND ".join(f"({c})" for c in clauses)
 

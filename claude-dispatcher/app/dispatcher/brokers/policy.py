@@ -78,16 +78,30 @@ _SECRET_PATTERNS: list[tuple[re.Pattern, str]] = [
     (re.compile(r"(?<![A-Za-z0-9+/_-])[A-Za-z0-9+/_-]{40,}={0,2}"), _R),
 ]
 
-# Words a filter may not contain: matching on them would let the caller read
-# around the redaction one guess at a time (body REGEXP 'password=[0-7]').
+# What a filter may not do: match on the shapes redaction hides (a value
+# after password=, a URL's password, a bearer token), or use operators that
+# test a value piece by piece. Otherwise a caller could read around the
+# redaction one guess at a time (body CONTAINS 'password=a', then 'password=ab').
+# Plain words are fine, so `body CONTAINS 'invalid token'` still works.
 FILTER_REFUSED = re.compile(
-    r"(?i)password|passwd|secret|token|api[_-]?key|authorization|cookie|bearer|private key|"
-    r"\bkey\s*=|\bREGEXP\b|\bLIKE\b|\bILIKE\b|\bMATCH"
+    r"(?i)\b(?:password|passwd|pwd|secret|token|api[_-]?key|access[_-]?key|authsecret|client[_-]?secret|key|"
+    r"authorization|cookie|set-cookie)[\"']?\s*[:=]|"
+    r"\b(?:bearer|basic)\s+\S|private key|://[^\s/'\"@]*:"
 )
+# Operators, looked for outside quoted strings only: pattern matches, and
+# comparing a string with < or > (a binary search on a value).
+FILTER_OPERATORS = re.compile(r"(?i)\b(?:NOT\s+)?(?:REGEXP|I?LIKE|MATCH)\b|[<>]=?\s*['\"]")
+_QUOTED = re.compile(r"'(?:\\.|[^'\\])*'|\"(?:\\.|[^\"\\])*\"")
+
+
+def text_ok(text: str) -> bool:
+    """For plain text to look for, like the Docker broker's `contains`."""
+    return not FILTER_REFUSED.search(text)
 
 
 def filter_ok(text: str) -> bool:
-    return not FILTER_REFUSED.search(text)
+    """For a SigNoz filter expression."""
+    return text_ok(text) and not FILTER_OPERATORS.search(_QUOTED.sub("''", text))
 
 
 def redact(text: str) -> str:

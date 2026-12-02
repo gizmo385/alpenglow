@@ -25,7 +25,7 @@ import time
 import httpx
 
 from ..config import DockerGrant, Profile
-from .policy import DENIED_CONTAINERS, filter_ok, permitted
+from .policy import DENIED_CONTAINERS, text_ok, permitted
 
 NAME = re.compile(r"[A-Za-z0-9][A-Za-z0-9_.-]{0,127}")
 LINE_MAX = 2000  # characters kept of one log line
@@ -167,8 +167,8 @@ def tools(Tool, ToolError) -> list:  # noqa: N803 - the server's classes, passed
             params["since"] = str(int(time.time()) - since * 60)
         text = demux(read_logs(cid, params))
         contains = str(args.get("contains") or "")
-        if contains and not filter_ok(contains):
-            raise ToolError("contains: no matching on credential words (password, token, secret, key=, ...)")
+        if contains and not text_ok(contains):
+            raise ToolError("contains: no matching on what redaction hides (password=, token:, Bearer …, a URL's password)")
         if contains:
             text = [ln for ln in text if contains.lower() in ln.lower()]
         if not text:

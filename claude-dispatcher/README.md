@@ -173,16 +173,18 @@ How a job reaches them, and what stops it doing more:
   keys in URLs, private keys, long hex and base64 strings, so trace IDs show as
   `[redacted]` too), labelled as untrusted text, and counted against a per-run
   budget (60 calls, 400,000 characters, one call at a time; restarting the
-  brokers resets it). Filters can't use REGEXP or LIKE or match on credential
-  words, so a run can't guess a redacted value one character at a time. Each
-  call is logged by the brokers with its run and arguments.
+  brokers resets it). Filters can't use REGEXP, LIKE or string comparisons,
+  or match on the shapes redaction hides (`password=`, `token:`, `Bearer …`, a
+  URL's password), so a run can't easily guess a hidden value one character at
+  a time. Each call is logged by the brokers with its run and arguments.
 - The dispatcher refuses to load an agent with brokers that has egress hosts,
   a tool that writes or fetches (WebFetch, WebSearch, Bash, Write, Edit), or a
   Vikunja trigger, and its jobs can't start subagents. Their answers show links
   as plain text, so a reply can't carry data out in a link.
 
 What it doesn't stop: a granted service can log a secret the redaction misses,
-and a job can forge telemetry under another service's name, which an agent with
+a run can still guess a bare hidden value with `CONTAINS` if it knows the text
+around it (slowly, within its 60 calls), and a job can forge telemetry under another service's name, which an agent with
 the SigNoz broker could later read as that service's logs. Treat ops answers as
 leads to check, not facts.
 

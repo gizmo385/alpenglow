@@ -136,12 +136,18 @@ def test_redaction():
 
 
 def test_filters_cant_read_around_redaction():
-    for bad in ["body CONTAINS 'password'", "body REGEXP 'x'", "body LIKE '%a%'", "attr ILIKE 'x'",
-                "body CONTAINS 'Bearer'", "body CONTAINS 'key=abc'", "body CONTAINS 'api_key'",
-                "body CONTAINS 'Cookie'", "body CONTAINS 'TOKEN'"]:
+    for bad in ["body CONTAINS 'password='", "body CONTAINS 'password=a'", "body CONTAINS 'token: x'",
+                "body CONTAINS 'api_key=1'", "body CONTAINS 'Authorization: B'", "body CONTAINS 'Cookie:'",
+                "body CONTAINS 'Bearer a'", "body CONTAINS '://vikunja:a'", "body CONTAINS 'private key'",
+                "body REGEXP 'x'", "body like '%a%'", "attr ILIKE 'x'", "body NOT LIKE 'x'",
+                "url.full >= 'postgres://'", "body < \"m\""]:
         assert not policy.filter_ok(bad), bad
-    for ok in ["body CONTAINS 'timeout'", "severity_text = 'WARN'", "body CONTAINS 'monkey'"]:
+    for ok in ["body CONTAINS 'timeout'", "severity_text = 'WARN'", "body CONTAINS 'monkey'",
+               "body CONTAINS 'invalid token'", "body CONTAINS 'looks like'", "body CONTAINS 'secret rotation'",
+               "status >= 500", "duration_nano > 1000", "body CONTAINS 'http://vikunja/api'"]:
         assert policy.filter_ok(ok), ok
+    # Plain text to look for: the same shapes, but "like" is just a word.
+    assert policy.text_ok("looks like a timeout") and not policy.text_ok("password=hun")
 
 
 def test_budgets():
@@ -309,7 +315,7 @@ def test_docker_logs_are_capped(docker_calls):
     with client() as c:
         text, err = call(c, "docker", "logs", {"container": "vikunja", "lines": 500, "contains": "error"})
         refused, refused_err = call(c, "docker", "logs", {"container": "vikunja", "contains": "token="})
-    assert refused_err and "credential" in refused
+    assert refused_err and "redaction" in refused
     assert not err
     assert docker_calls[-1][1]["tail"] == "5"  # the grant's log_lines, not the 500 asked for
     assert "line 1 ERROR" in text and "line 2 ok" not in text
@@ -377,7 +383,7 @@ def test_signoz_service_limit(signoz_calls):
             assert err and "balance" in text, bad
         # A filter can't match on credential words.
         text, err = call(c, "signoz", "logs", {"service": "immich", "filter": "body CONTAINS 'password='"})
-        assert err and "credential" in text
+        assert err and "redaction" in text
         # The window is capped by the grant.
         assert call(c, "signoz", "logs", {"service": "immich", "minutes": 25 * 60})[1]
 
