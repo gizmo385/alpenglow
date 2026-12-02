@@ -89,8 +89,8 @@ FILTER_REFUSED = re.compile(
     r"\b(?:bearer|basic)\s+\S|private key|://[^\s/'\"@]*:"
 )
 # Operators, looked for outside quoted strings only: pattern matches, and
-# comparing a string with < or > (a binary search on a value).
-FILTER_OPERATORS = re.compile(r"(?i)\b(?:NOT\s+)?(?:REGEXP|I?LIKE|MATCH)\b|[<>]=?\s*['\"]")
+# comparing a string with <, > or BETWEEN (a binary search on a value).
+FILTER_OPERATORS = re.compile(r"(?i)\b(?:NOT\s+)?(?:REGEXP|I?LIKE|MATCH)\b|(?:[<>]=?|\bBETWEEN)\s*['\"]")
 _QUOTED = re.compile(r"'(?:\\.|[^'\\])*'|\"(?:\\.|[^\"\\])*\"")
 
 

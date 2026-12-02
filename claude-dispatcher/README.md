@@ -173,7 +173,7 @@ How a job reaches them, and what stops it doing more:
   keys in URLs, private keys, long hex and base64 strings, so trace IDs show as
   `[redacted]` too), labelled as untrusted text, and counted against a per-run
   budget (60 calls, 400,000 characters, one call at a time; restarting the
-  brokers resets it). Filters can't use REGEXP, LIKE or string comparisons,
+  brokers resets it). Filters can't use REGEXP, LIKE or string ranges,
   or match on the shapes redaction hides (`password=`, `token:`, `Bearer …`, a
   URL's password), so a run can't easily guess a hidden value one character at
   a time. Each call is logged by the brokers with its run and arguments.

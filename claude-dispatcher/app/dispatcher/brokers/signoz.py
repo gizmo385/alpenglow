@@ -123,7 +123,7 @@ def tools(Tool, ToolError) -> list:  # noqa: N803 - the server's classes, passed
             if not balanced(user) or len(user) > 1000:
                 raise ToolError("filter: its brackets and quotes must balance (and stay under 1000 characters)")
             if not filter_ok(user):
-                raise ToolError("filter: no REGEXP, LIKE or MATCH, no < or > on strings, and no matching on what "
+                raise ToolError("filter: no REGEXP, LIKE or MATCH, no <, > or BETWEEN on strings, and no matching on what "
                                 "redaction hides (password=, token:, Bearer …, a URL's password); use CONTAINS")
             clauses.append(user)
         return " AND ".join(f"({c})" for c in clauses)

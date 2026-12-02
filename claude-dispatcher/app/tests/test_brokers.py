@@ -140,11 +140,11 @@ def test_filters_cant_read_around_redaction():
                 "body CONTAINS 'api_key=1'", "body CONTAINS 'Authorization: B'", "body CONTAINS 'Cookie:'",
                 "body CONTAINS 'Bearer a'", "body CONTAINS '://vikunja:a'", "body CONTAINS 'private key'",
                 "body REGEXP 'x'", "body like '%a%'", "attr ILIKE 'x'", "body NOT LIKE 'x'",
-                "url.full >= 'postgres://'", "body < \"m\""]:
+                "url.full >= 'postgres://'", "url.full between 'a' AND 'b'", "body < \"m\""]:
         assert not policy.filter_ok(bad), bad
     for ok in ["body CONTAINS 'timeout'", "severity_text = 'WARN'", "body CONTAINS 'monkey'",
                "body CONTAINS 'invalid token'", "body CONTAINS 'looks like'", "body CONTAINS 'secret rotation'",
-               "status >= 500", "duration_nano > 1000", "body CONTAINS 'http://vikunja/api'"]:
+               "status >= 500", "status BETWEEN 500 AND 599", "duration_nano > 1000", "body CONTAINS 'http://vikunja/api'"]:
         assert policy.filter_ok(ok), ok
     # Plain text to look for: the same shapes, but "like" is just a word.
     assert policy.text_ok("looks like a timeout") and not policy.text_ok("password=hun")
