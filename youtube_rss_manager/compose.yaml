@@ -37,7 +37,7 @@ services:
       - postgres
 
   youtube_rss_downloader:
-    image: ghcr.io/gizmo385/youtube-rss-manager-downloader:sha-af0d540@sha256:db8bb9e2af8e153789cde26ed09340d206ea90efb5b260503e68fb9b44a7eac9
+    image: ghcr.io/gizmo385/youtube-rss-manager-downloader:sha-bf84a1a@sha256:7b6038d47f3d9e3f58f798529b2cf069e62924250ea7a116e2c830278a30ee98
     restart: unless-stopped
     env_file: .env
     user: "994:985"

@@ -182,6 +182,9 @@ images:
     reason: Publishes only latest and sha-* tags; updates by following latest
     auto:
       follow: latest
+      # Own image: a check is one registry lookup, and it deploys only when
+      # latest has moved. 15m is the shortest pin allows.
+      every: 15m
   nicolargo/glances:
     tag: 4.5.9
     digest: sha256:1d994d181732cfbf68b7c5826a1f71b89624e3eaaa2fe28b28048b2f61b200d7
@@ -235,5 +238,12 @@ images:
     policy: approve
     reason: Copied into cve-scanner's image; matches package lists against vulnerabilities
   ghcr.io/gizmo385/youtube-rss-manager-downloader:
-    tag: sha-af0d540
-    digest: sha256:db8bb9e2af8e153789cde26ed09340d206ea90efb5b260503e68fb9b44a7eac9
+    tag: sha-bf84a1a
+    digest: sha256:7b6038d47f3d9e3f58f798529b2cf069e62924250ea7a116e2c830278a30ee98
+    policy: auto-eligible
+    # Same commit as the web image. Not a group (follow can't be grouped): both
+    # follow latest on the same schedule, so they're due, and go out, together.
+    reason: Publishes only latest and sha-* tags; updates by following latest
+    auto:
+      follow: latest
+      every: 15m
