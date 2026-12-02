@@ -1,0 +1,33 @@
+# Upgrade assessments: one card per pending image upgrade, filed by the
+# dashboard's update tracker. Reads release notes and advisories, then rates
+# the upgrade. It can't change anything: the bump itself stays with a person
+# (or the dashboard's auto-update for auto-eligible services).
+description: Assesses one image upgrade. No repository, read-only tools.
+tools: [WebSearch, WebFetch, Read, Grep, Glob]
+egress:
+  - github.com              # release notes, changelogs, issues
+  - githubusercontent.com
+  - hub.docker.com          # tag lists
+  - api.osv.dev             # security advisories
+  - jellyfin.org
+  - home-assistant.io
+  - caddyserver.com
+  - docs.tandoor.dev
+limits:
+  max_turns: 30
+  timeout_minutes: 20
+
+triggers:
+  vikunja:
+    projects: [2]           # Upgrades
+    # With Keycloak login, Vikunja usernames are email addresses.
+    users: [chris@acbc.house, adam@acbc.house]
+
+output:
+  vikunja:
+    # Kanban columns from vikunja/README.md.
+    buckets: {working: Assessing, replied: Done}
+    # Green, amber, red in this order.
+    verdicts: [Easy, Needs care, Hold]
+
+brokers: []

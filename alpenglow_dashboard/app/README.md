@@ -148,8 +148,8 @@ Where it shows up:
 
 Setup:
 
-1. Create a **Security** project in Vikunja, map its id to `security` in
-   `claude-dispatcher/profiles.yaml`, and add the dispatcher webhook to it
+1. Create a **Security** project in Vikunja, add its id to
+   `triggers.vikunja.projects` in `claude-dispatcher/agents/security/agent.yaml`, and add the dispatcher webhook to it
    (claude-dispatcher/README.md, step 4).
 2. Set `SECURITY_PROJECT_ID` (and optionally the Discord settings) in `.env`;
    see `.env.example`.
@@ -166,7 +166,7 @@ Claude is asked. If the scanner doesn't answer within
 
 `POST /api/security/reassess` asks again on every open card at once, e.g.
 after changing the reviewer's instructions in
-`claude-dispatcher/profiles.yaml`. It doesn't rescan.
+`claude-dispatcher/agents/security/prompt.md`. It doesn't rescan.
 
 `POST /api/security/sync` (admin) syncs straight away. Code is in
 `backend/alpenglow_dashboard/security/`.

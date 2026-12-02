@@ -17,11 +17,12 @@ Vikunja ──webhook──▶ dispatcher ──job daemon (rootless)──▶ c
 |---|---|
 | No host root | Jobs run on a separate **rootless** Docker daemon owned by the `claude-jobs` user. The dispatcher only has that daemon's socket, never the main one. |
 | No secrets | Nothing from the host is mounted. The only secret a job gets is the Claude token. |
-| Container | uid 1000, `cap_drop: ALL`, `no-new-privileges`, read-only root, tmpfs for `$HOME` and `/work`, memory/CPU/PID limits, time limit. Optional gVisor (`runtime: runsc` in a profile). |
-| Network | Each profile has an internal network with no route out. Its egress proxy allows HTTPS only to `api.anthropic.com` plus the profile's `egress` hosts, and refuses any name that resolves to a LAN, loopback or Tailnet address. |
+| Container | uid 1000, `cap_drop: ALL`, `no-new-privileges`, read-only root, tmpfs for `$HOME` and `/work`, memory/CPU/PID limits, time limit. Optional gVisor (`runtime: runsc` in `agents/defaults.yaml` or an agent). |
+| Images | The dispatcher builds the job and proxy images on the job daemon from `job/`, `egress/` and an agent's `image/`, all reviewed in git. Builds can reach the internet (npm, Docker Hub); jobs can't. |
+| Network | Each agent has an internal network with no route out. Its egress proxy allows HTTPS only to `api.anthropic.com` plus the agent's `egress` hosts, and refuses any name that resolves to a LAN, loopback or Tailnet address. |
 | Telemetry | Every run has an id, shown in its card comments and on its telemetry. With `OTLP_UPSTREAM` set, the egress proxy relays `POST /v1/metrics`, `/v1/logs` and `/v1/traces` (up to 4 MiB each) to that one URL and nothing else, so this opens no path to the internet. Logs and spans include full prompts (card text), tool inputs and tool results, so anyone who can read SigNoz can read what jobs saw and did, and the OTLP endpoint has no auth on the tailnet. A job could still forge its own telemetry, which at worst skews a dashboard or pollutes the logs. The proxy also sends its own allow and deny decisions there as logs. |
-| Who can start jobs | Webhooks must carry Vikunja's HMAC signature. A card's **project** picks its profile in `profiles.yaml`; a card can't choose. `allowed_users` limits who can start jobs per profile. |
-| Runaway use | `JOBS_PER_DAY` and `MAX_CONCURRENT_JOBS` in `.env`, and optionally `runs_per_day` and `max_concurrent` per profile; one job per card at a time. They're counted from the run table, so a restart doesn't reset them. |
+| Who can start jobs | Webhooks must carry Vikunja's HMAC signature. A card's **project** picks its agent (`triggers.vikunja.projects` in `agents/<name>/agent.yaml`); a card can't choose. `triggers.vikunja.users` limits who can start each agent. |
+| Runaway use | `JOBS_PER_DAY` and `MAX_CONCURRENT_JOBS` in `.env`, and optionally `runs_per_day` and `max_concurrent` per agent; one job per card at a time. They're counted from the run table, so a restart doesn't reset them. |
 | Untrusted output | Claude's reply is posted as escaped text, never HTML, and a reply can't start with `@claude`, so it can't trigger another job. |
 
 The job can read its own Claude token. The egress allowlist is what stops a
@@ -29,8 +30,8 @@ prompt-injected job from sending it anywhere else.
 
 ## Setup
 
-These steps are for Debian/Ubuntu with Docker's apt repo. Steps 1 to 3 are
-once per server; step 4 is once per Vikunja project.
+These steps are for Debian/Ubuntu with Docker's apt repo. Steps 1 and 2 are
+once per server; step 3 is once per Vikunja project.
 
 ### 1. A rootless Docker daemon for jobs
 
@@ -44,26 +45,9 @@ ls -l /run/user/$(id -u claude-jobs)/docker.sock   # should exist
 ```
 
 Optional gVisor: install `runsc` and register it with the rootless daemon,
-then set `runtime: runsc` in `profiles.yaml`.
+then set `runtime: runsc` in `agents/defaults.yaml`.
 
-### 2. Build the job and egress proxy images on that daemon
-
-```sh
-./rebuild-job-image.sh
-```
-
-It builds `claude-job:local` from `job/` (Claude Code, which jobs run) and
-`claude-egress:local` from `egress/` (the proxy in front of them). They're
-separate so that updating Claude Code never touches the proxy.
-
-Run it again after changing either folder, for example to bump
-`CLAUDE_CODE_VERSION` or edit `egress-proxy.js`. Nothing else is needed: the
-next job uses the new job image, and the dispatcher replaces each profile's
-`claude-egress-<profile>` proxy when the proxy image, the allowlist or
-`OTLP_UPSTREAM` changes. It waits until no job of that profile is running,
-since removing a proxy cuts off its job.
-
-### 3. Configure and start the dispatcher
+### 2. Configure and start the dispatcher
 
 ```sh
 cp .env.example .env
@@ -93,13 +77,17 @@ sudo docker compose up -d --build
 The `board` network comes from `../vikunja/compose.yaml`, so recreate Vikunja
 first (`sudo docker compose up -d` in `../vikunja`).
 
-### 4. Connect a Vikunja project
+On start, the dispatcher builds the job and egress proxy images on the job
+daemon (a few minutes the first time). See [Images](#images).
 
-Each project that should run Claude jobs needs a profile and a webhook.
+### 3. Connect a Vikunja project
+
+Each project that should run Claude jobs needs an agent and a webhook.
 
 1. Note the project's id from its URL.
-2. Map it to a profile under `projects:` in `profiles.yaml`
-   (`<id>: <profile>`), commit, and restart the dispatcher.
+2. Add it to the agent's `triggers.vikunja.projects` in
+   `agents/<name>/agent.yaml`, commit, and restart the dispatcher
+   (`sudo docker compose restart dispatcher`).
 3. In the project's settings, open **Webhooks** and add:
    - Target URL: `http://claude-dispatcher:8080/webhooks/vikunja`
    - Secret: the same `WEBHOOK_SECRET` as `.env`
@@ -113,7 +101,10 @@ answer.
 
 - **No "Working on this" comment:** `sudo docker compose logs dispatcher`.
   "bad or missing signature" means the webhook secret doesn't match, and
-  "has no profile" means the project isn't mapped.
+  "has no profile" means no agent lists the project.
+- **"The dispatcher hit an error running this job":** the logs say why. A
+  failed image build (`building claude-job:<hash> failed`) quotes the end of
+  the build output; the next run tries again.
 - **The job can't reach a site:** the egress proxy logs each allow and deny.
   With `OTLP_UPSTREAM` set they're in SigNoz's Logs explorer
   (`service.name = claude-egress`, `job.profile = <profile>`). Otherwise:
@@ -125,27 +116,51 @@ answer.
   an argument over 128 KiB and a card with hundreds of findings is bigger
   than that (that used to fail with no output at all).
 
-## Profiles
+## Agents
 
-`profiles.yaml` holds the profiles and the project-to-profile map.
+Each agent is a folder under `agents/`: `agent.yaml` says what it may do
+(tools, egress hosts, limits), what starts it (Vikunja projects and users) and
+where its answer goes (card columns and verdict labels), and `prompt.md` holds
+its instructions. [agents/README.md](agents/README.md) has the format.
 
-A profile can also move cards and label verdicts:
-- `buckets: {working: Assessing, replied: Done}` moves the card to
-  the Kanban column with that title when a job starts and when Claude
-  replies. A column that doesn't exist is skipped with a warning.
-- `verdicts: [Easy, Needs care, Hold]` looks for a reply that opens with
-  "Verdict: <one of these>" and gives the card a matching `Verdict: …`
-  label (green, amber, red in list order), replacing an older verdict
-  label. The Discord digest reads these labels. Adding a
-profile, widening `egress` or `allowed_tools`, or mapping a new project are
-all changes to what Claude can do, so they go through review in git. See the
-comments in that file for each setting.
+The Vikunja trigger and output are the same for every agent: the card's text
+and recent comments become the prompt, the reply comes back as a comment, the
+card moves to the `buckets` columns (a column that doesn't exist is skipped
+with a warning), and a reply that opens with "Verdict: <one of `verdicts`>"
+gets a matching `Verdict: …` label, replacing an older one. The Discord
+digest reads these labels.
+
+Adding an agent, widening `egress` or `tools`, or adding a project are all
+changes to what Claude can do, so they go through review in git. Restart the
+dispatcher after changing an agent.
+
+## Images
+
+There's no build step to remember. Before each run, the dispatcher hashes
+`job/` and `egress/` and builds whatever image is missing on the job daemon:
+`claude-job:<hash>` and `claude-egress:<hash>`. An agent with its own
+`image/Dockerfile` also gets `claude-agent-<name>:<hash>`, built with the job
+image as the `BASE` build arg (`ARG BASE` then `FROM ${BASE}`).
+
+So bumping `CLAUDE_CODE_VERSION` in `job/Dockerfile` or editing
+`egress-proxy.js` takes a `git pull` and nothing else: the next run builds the
+new image (a few minutes) and uses it. A running job keeps the image it
+started with. Each agent's `claude-egress-<profile>` proxy is replaced when
+the proxy image, the allowlist or `OTLP_UPSTREAM` changes, once no job of that
+agent is running, since removing a proxy cuts off its job. After a build,
+older tags of that image are removed unless a container still uses them.
+
+To see them:
+
+```sh
+sudo -u claude-jobs env DOCKER_HOST=unix:///run/user/$(id -u claude-jobs)/docker.sock docker images 'claude-*'
+```
 
 ## Runs
 
 Every job the dispatcher accepts is a row in the run table
 (`runs`, in the `claude_dispatcher` database on the shared Postgres, so the
-nightly backup covers it): its id, profile, trigger, card, who asked, status
+nightly backup covers it): its id, profile (the agent's name), trigger, card, who asked, status
 (queued, running, done or failed), timings, turns, cost, verdict, and Claude's
 reply. Daily limits and "one job per card" are counted from it. A run left
 queued or running by a restart is marked failed when the dispatcher starts

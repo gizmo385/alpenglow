@@ -25,7 +25,9 @@ from dispatcher.jobs import (
     parse_output,
     resource_attributes,
 )
-from dispatcher.main import Dispatcher, build_prompt, create_app, find_verdict, reply_text
+from dispatcher.cards import build_prompt, find_verdict, reply_text, verdict_color
+from dispatcher.images import Images, context_tar, tree_hash
+from dispatcher.main import Dispatcher, create_app
 from dispatcher.store import Run, Store, now
 from dispatcher.vikunja import Vikunja, to_html
 from dispatcher.webhook import html_to_text, parse, verify
@@ -90,36 +92,199 @@ def test_results_are_capped_and_times_are_iso():
 # ── config ──────────────────────────────────────────────────────────────────
 
 
-def test_load_profiles(tmp_path: Path):
-    path = tmp_path / "profiles.yaml"
-    path.write_text(textwrap.dedent("""
-        defaults:
-          max_turns: 20
-        profiles:
-          test:
-            egress: [github.com]
-            allowed_users: [chris]
-        projects:
-          7: test
-    """))
-    cfg = config.load(path)
+def agent(root: Path, name: str, yaml_text: str, prompt: str | None = None) -> Path:
+    folder = root / name
+    folder.mkdir(parents=True)
+    (folder / "agent.yaml").write_text(textwrap.dedent(yaml_text))
+    if prompt is not None:
+        (folder / "prompt.md").write_text(prompt)
+    return folder
+
+
+def test_load_agents(tmp_path: Path):
+    (tmp_path / "defaults.yaml").write_text("limits: {max_turns: 20, memory: 1g}\nruntime: runsc\n")
+    agent(tmp_path, "test", """
+        description: Tests things.
+        tools: [Read, WebFetch]
+        egress: [github.com]
+        limits: {memory: 3g, runs_per_day: 4}
+        triggers:
+          vikunja: {projects: [7, 9], users: [chris]}
+        output:
+          vikunja:
+            buckets: {working: Assessing, replied: Done}
+            verdicts: [Easy, Hold]
+        brokers: []
+    """, prompt="Be brief.\n")
+    (tmp_path / "notes").mkdir()  # a folder without agent.yaml isn't an agent
+    cfg = config.load(tmp_path)
     p = cfg.profile_for(7)
-    assert p.name == "test" and p.max_turns == 20
+    assert list(cfg.profiles) == ["test"] and cfg.profile_for(9) is p and cfg.profile_for(8) is None
+    assert (p.name, p.description, p.instructions) == ("test", "Tests things.", "Be brief.\n")
+    assert p.allowed_tools == ("Read", "WebFetch")
+    assert (p.max_turns, p.memory, p.runtime, p.runs_per_day, p.max_concurrent) == (20, "3g", "runsc", 4, 1)
     assert p.all_egress == ("api.anthropic.com", "github.com")
-    assert cfg.profile_for(8) is None
     assert p.allows("chris") and not p.allows("mallory") and not p.allows(None)
+    assert (p.working_bucket, p.replied_bucket, p.verdicts) == ("Assessing", "Done", ("Easy", "Hold"))
+    assert p.image_dir is None
 
 
-def test_unknown_profile_is_an_error(tmp_path: Path):
-    path = tmp_path / "profiles.yaml"
-    path.write_text("profiles: {}\nprojects:\n  7: nope\n")
-    with pytest.raises(config.ConfigError):
-        config.load(path)
+@pytest.mark.parametrize("body", [
+    "limits: {max_turn: 5}\n",                       # typo in a limit
+    "tool: [Read]\n",                                 # typo at the top level
+    "triggers: {vikunja: {project: 5}}\n",            # singular
+    "output: {vikunja: {buckets: {doing: X}}}\n",
+    "brokers: [github]\n",                            # not built yet
+    "egress: github.com\n",                           # not a list
+])
+def test_bad_agent_files_are_errors(tmp_path: Path, body: str):
+    agent(tmp_path, "test", body)
+    with pytest.raises(config.ConfigError, match="agent test"):
+        config.load(tmp_path)
 
 
-def test_repo_profiles_file_loads():
-    cfg = config.load(Path(__file__).parents[2] / "profiles.yaml")
-    assert "upgrade" in cfg.profiles
+def test_a_project_starts_one_agent(tmp_path: Path):
+    agent(tmp_path, "a", "triggers: {vikunja: {projects: [7]}}\n")
+    agent(tmp_path, "b", "triggers: {vikunja: {projects: [7]}}\n")
+    with pytest.raises(config.ConfigError, match="project 7"):
+        config.load(tmp_path)
+
+
+def test_agent_image_folder_needs_a_dockerfile(tmp_path: Path):
+    folder = agent(tmp_path, "test", "{}\n")
+    (folder / "image").mkdir()
+    with pytest.raises(config.ConfigError, match="Dockerfile"):
+        config.load(tmp_path)
+    (folder / "image" / "Dockerfile").write_text("ARG BASE\nFROM ${BASE}\n")
+    assert config.load(tmp_path).profiles["test"].image_dir == folder / "image"
+
+
+REPO = Path(__file__).parents[2]
+
+
+def test_repo_agents_load_unchanged():
+    """The ported agents behave as their profiles.yaml entries did."""
+    cfg = config.load(REPO / "agents")
+    assert set(cfg.profiles) == {"security", "upgrade"}
+    assert cfg.projects == {2: "upgrade", 5: "security"}
+    users = ("chris@acbc.house", "adam@acbc.house")
+    tools = ("WebSearch", "WebFetch", "Read", "Grep", "Glob")
+    for p in cfg.profiles.values():
+        assert (p.allowed_tools, p.allowed_users, p.max_turns, p.timeout_minutes) == (tools, users, 30, 20)
+        assert (p.memory, p.cpus, p.runtime, p.model, p.image_dir) == ("2g", 1.0, None, None, None)
+        assert (p.working_bucket, p.replied_bucket) == ("Assessing", "Done")
+        assert p.instructions.startswith("The card ") and "Verdict:" in p.instructions
+    assert cfg.profiles["upgrade"].verdicts == ("Easy", "Needs care", "Hold")
+    assert cfg.profiles["security"].verdicts == ("Not affected", "Waiting on upstream", "Next upgrade", "Act now")
+    assert "docs.tandoor.dev" in cfg.profiles["upgrade"].egress and "nvd.nist.gov" in cfg.profiles["security"].egress
+
+
+# ── images ──────────────────────────────────────────────────────────────────
+
+
+def test_tree_hash_follows_contents_and_exec_bit(tmp_path: Path):
+    (tmp_path / "Dockerfile").write_text("FROM node:24-slim\n")
+    (tmp_path / "run.sh").write_text("echo hi\n")
+    first = tree_hash(tmp_path)
+    assert tree_hash(tmp_path) == first and len(first) == 12
+    assert tree_hash(tmp_path, salt="claude-job:x") != first
+    (tmp_path / "run.sh").chmod(0o755)
+    assert tree_hash(tmp_path) != first
+    (tmp_path / "Dockerfile").write_text("FROM node:26-slim\n")
+    assert len({first, tree_hash(tmp_path)}) == 2
+
+
+def test_context_tar_has_the_files(tmp_path: Path):
+    import tarfile
+
+    (tmp_path / "Dockerfile").write_text("FROM x\n")
+    (tmp_path / "sub").mkdir()
+    (tmp_path / "sub" / "a.js").write_text("1")
+    with tarfile.open(fileobj=context_tar(tmp_path)) as tar:
+        assert sorted(tar.getnames()) == ["Dockerfile", "sub/a.js"]
+        assert tar.extractfile("sub/a.js").read() == b"1"
+
+
+class BuildImages:
+    """A fake image store on the job daemon: which tags exist, what was built."""
+
+    def __init__(self, existing=(), fail=False, in_use=()):
+        self.tags, self.fail, self.in_use = set(existing), fail, set(in_use)
+        self.builds: list[dict] = []
+        self.removed: list[str] = []
+
+    def get(self, tag):
+        if tag not in self.tags:
+            raise NotFound(tag)
+
+    def build(self, **kw):
+        from docker.errors import BuildError
+
+        self.builds.append(kw)
+        if self.fail:
+            raise BuildError("npm install failed", [{"stream": "step 2\n"}, {"error": "ENOTFOUND registry\n"}])
+        self.tags.add(kw["tag"])
+
+    def list(self, name):
+        return [type("I", (), {"tags": [t]})() for t in sorted(self.tags) if t.startswith(name + ":")]
+
+    def remove(self, tag):
+        from docker.errors import APIError
+
+        if tag in self.in_use:
+            raise APIError("conflict: image is being used by running container")
+        self.tags.discard(tag)
+        self.removed.append(tag)
+
+
+def image_dirs(tmp_path: Path) -> tuple[Path, Path]:
+    job, egress = tmp_path / "job", tmp_path / "egress"
+    for d in (job, egress):
+        d.mkdir()
+        (d / "Dockerfile").write_text(f"FROM {d.name}\n")
+    return job, egress
+
+
+def test_missing_image_is_built_once_and_old_tags_cleared(tmp_path: Path):
+    job, egress = image_dirs(tmp_path)
+    store = BuildImages(existing={"claude-job:local", "claude-job:0ld", "claude-egress:local"}, in_use={"claude-job:0ld"})
+    images = Images(type("C", (), {"images": store})(), job, egress)
+    tag = images.job_image()
+    assert tag == f"claude-job:{tree_hash(job)}"
+    assert len(store.builds) == 1 and store.builds[0]["tag"] == tag and store.builds[0]["pull"]
+    # The old local tag is gone; the one a container still uses stays for now.
+    assert store.removed == ["claude-job:local"] and "claude-job:0ld" in store.tags
+    assert "claude-egress:local" in store.tags  # other repos are left alone
+    assert images.job_image() == tag and len(store.builds) == 1  # built already
+    (job / "Dockerfile").write_text("FROM job\nRUN true\n")
+    assert images.job_image() != tag and len(store.builds) == 2
+
+
+def test_agent_image_builds_from_the_job_image(tmp_path: Path):
+    job, egress = image_dirs(tmp_path)
+    own = tmp_path / "agents" / "test" / "image"
+    own.mkdir(parents=True)
+    (own / "Dockerfile").write_text("ARG BASE\nFROM ${BASE}\n")
+    store = BuildImages()
+    images = Images(type("C", (), {"images": store})(), job, egress)
+    tag = images.job_image(own, "test")
+    base = f"claude-job:{tree_hash(job)}"
+    assert tag == f"claude-agent-test:{tree_hash(own, base)}"
+    assert [b["tag"] for b in store.builds] == [base, tag] and store.builds[1]["buildargs"] == {"BASE": base} and not store.builds[1]["pull"]
+    # A new job image means a new agent image too.
+    (job / "Dockerfile").write_text("FROM job:2\n")
+    assert images.job_image(own, "test") != tag
+
+
+def test_failed_build_says_why(tmp_path: Path):
+    job, egress = image_dirs(tmp_path)
+    images = Images(type("C", (), {"images": BuildImages(fail=True)})(), job, egress)
+    with pytest.raises(RuntimeError, match="ENOTFOUND registry"):
+        images.egress_image()
+
+
+def test_repo_images_have_dockerfiles():
+    assert (REPO / "job" / "Dockerfile").is_file() and (REPO / "egress" / "Dockerfile").is_file()
 
 
 # ── webhook ─────────────────────────────────────────────────────────────────
@@ -152,7 +317,7 @@ def test_html_to_text():
 
 def test_container_is_locked_down():
     p = Profile(name="test", allowed_tools=("Read", "WebFetch"), memory="1g", cpus=0.5, runtime="runsc")
-    opts = container_options(p, "tok")
+    opts = container_options(p, "tok", "claude-job:abc")
     assert opts["network"] == "claude-jobs-test"
     assert opts["read_only"] and opts["cap_drop"] == ["ALL"] and opts["security_opt"] == ["no-new-privileges"]
     assert opts["user"] == "1000:1000" and opts["runtime"] == "runsc"
@@ -167,8 +332,8 @@ def test_container_is_locked_down():
 
 def test_telemetry_is_opt_in_and_tagged_with_the_run():
     p = Profile(name="test")
-    assert "CLAUDE_CODE_ENABLE_TELEMETRY" not in container_options(p, "tok")["environment"]
-    opts = container_options(p, "tok", telemetry=True, run_id="a1b2c3d4e5f6", trigger="vikunja.task.created")
+    assert "CLAUDE_CODE_ENABLE_TELEMETRY" not in container_options(p, "tok", "claude-job:abc")["environment"]
+    opts = container_options(p, "tok", "claude-job:abc", telemetry=True, run_id="a1b2c3d4e5f6", trigger="vikunja.task.created")
     env = opts["environment"]
     assert env["CLAUDE_CODE_ENABLE_TELEMETRY"] == "1"
     assert env["OTEL_RESOURCE_ATTRIBUTES"] == "job.profile=test,job.id=a1b2c3d4e5f6,job.trigger=vikunja.task.created"
@@ -187,9 +352,18 @@ def test_resource_attributes_are_percent_encoded():
     assert resource_attributes(Profile(name="test"), "abc", "a b,c=d") == "job.profile=test,job.id=abc,job.trigger=a%20b%2Cc%3Dd"
 
 
-class FakeImage:
-    def __init__(self, id):
-        self.id = id
+class FakeImages:
+    """Stands in for images.Images: fixed tags, no builds."""
+
+    def __init__(self, egress="claude-egress:new", job="claude-job:abc"):
+        self.egress, self.job, self.job_calls = egress, job, []
+
+    def egress_image(self):
+        return self.egress
+
+    def job_image(self, image_dir=None, name=""):
+        self.job_calls.append((image_dir, name))
+        return self.job
 
 
 class FakeProxy:
@@ -219,22 +393,21 @@ class EgressContainers:
 
 
 class EgressClient:
-    def __init__(self, containers, image_id="sha256:new"):
+    def __init__(self, containers):
         self.containers = containers
         net = type("N", (), {"connect": lambda self, c, aliases: None})()
         self.networks = type("Nets", (), {"get": lambda self, name: net})()
-        self.images = type("Imgs", (), {"get": lambda self, name: FakeImage(image_id)})()
 
 
-def egress_runner(containers, image_id="sha256:new"):
-    return Runner("tok", client=EgressClient(containers, image_id), otlp_upstream="https://otlp.example")
+def egress_runner(containers, egress_image="claude-egress:new"):
+    return Runner("tok", FakeImages(egress=egress_image), client=EgressClient(containers), otlp_upstream="https://otlp.example")
 
 
 def test_egress_proxy_runs_from_its_own_image():
     c = EgressContainers()
     egress_runner(c).ensure_egress(Profile(name="test", egress=("github.com",)))
     created = c.created[0]
-    assert created["image"] == "claude-egress:local" and "entrypoint" not in created
+    assert created["image"] == "claude-egress:new" and "entrypoint" not in created
     assert created["environment"]["EGRESS_ALLOW"] == "api.anthropic.com,github.com"
     assert created["environment"]["EGRESS_PROFILE"] == "test"
 
@@ -335,9 +508,11 @@ class FakeContainers:
 
 def run_with(container, prompt):
     client = type("Client", (), {"containers": FakeContainers(container)})()
-    runner = Runner("tok", client=client)
+    runner = Runner("tok", FakeImages(), client=client)
     runner.ensure_egress = lambda p: None
-    return runner.run(Profile(name="test"), prompt), client.containers.created[0]
+    created = runner.run(Profile(name="test"), prompt), client.containers.created[0]
+    assert created[1]["image"] == "claude-job:abc"
+    return created
 
 
 def test_runner_sends_the_prompt_on_stdin():
@@ -514,7 +689,6 @@ VERDICTS = ("Easy", "Needs care", "Hold")
 
 
 def test_verdict_colors_by_position():
-    from dispatcher.main import verdict_color
 
     assert [verdict_color(VERDICTS, x) for x in VERDICTS] == ["2e7d32", "f9a825", "c62828"]
     four = ("Not affected", "Waiting on upstream", "Next upgrade", "Act now")
@@ -528,14 +702,6 @@ def test_find_verdict():
     assert find_verdict("\n\nverdict - hold\nmigration breaks", VERDICTS) == "Hold"
     assert find_verdict("Looks easy to me", VERDICTS) is None
     assert find_verdict("a\nb\nc\nVerdict: Easy", VERDICTS) is None  # too far down
-
-
-def test_load_buckets_and_verdicts(tmp_path: Path):
-    path = tmp_path / "profiles.yaml"
-    path.write_text("profiles:\n  u:\n    buckets: {working: Assessing, replied: Needs decision}\n"
-                    "    verdicts: [Easy, Hold]\n")
-    p = config.load(path).profiles["u"]
-    assert (p.working_bucket, p.replied_bucket, p.verdicts) == ("Assessing", "Needs decision", ("Easy", "Hold"))
 
 
 def test_handle_moves_card_and_labels_verdict():
