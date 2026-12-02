@@ -1,0 +1,37 @@
+# Security assessments: one card per service with open findings, filed and
+# kept up to date by the dashboard from the cve-scanner's nightly scan
+# (alpenglow_dashboard/app/backend/alpenglow_dashboard/security/). Decides
+# whether the findings matter for how we run the service. Read-only, like
+# upgrade: fixing stays with a person.
+description: Assesses one service's open CVE findings. No repository, read-only tools.
+tools: [WebSearch, WebFetch, Read, Grep, Glob]
+egress:
+  - github.com              # advisories, fix commits, our compose files
+  - githubusercontent.com
+  - api.osv.dev             # advisory details
+  - osv.dev
+  - nvd.nist.gov
+  - cisa.gov                # known-exploited catalogue
+  - api.first.org           # EPSS
+  - pkg.go.dev              # Go vulnerability reports
+  - security-tracker.debian.org
+  - security.alpinelinux.org
+  - caddyserver.com
+limits:
+  max_turns: 30
+  timeout_minutes: 20
+
+triggers:
+  vikunja:
+    projects: [5]           # Security
+    users: [chris@acbc.house, adam@acbc.house]
+
+output:
+  vikunja:
+    buckets: {working: Assessing, replied: Done}
+    # Green, blue, amber, red in this order. The dashboard pings Discord on
+    # Act now, and its digest lists only Act now and Next upgrade: the other
+    # two mean there's nothing for us to do, so they're only counted.
+    verdicts: [Not affected, Waiting on upstream, Next upgrade, Act now]
+
+brokers: []

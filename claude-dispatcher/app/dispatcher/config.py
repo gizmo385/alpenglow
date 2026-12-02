@@ -1,8 +1,13 @@
-"""profiles.yaml: which Vikunja project runs which job profile.
+"""agents/: one folder per agent, and which Vikunja project starts which.
 
-A profile is everything a job is allowed to do. Cards never choose their
-profile: the project they're in does, and only this file (reviewed in git)
-maps projects to profiles.
+An agent's ``agent.yaml`` is everything it is allowed to do, and its
+``prompt.md`` is its instructions. Cards never choose their agent: the
+project they're in does, and only these files (reviewed in git) map projects
+to agents. See ``agents/README.md`` for the format.
+
+Internally an agent's settings are still a ``Profile``, and its name is still
+the ``profile`` on runs, telemetry, networks and containers, so dashboards and
+queries from before agents/ keep working.
 """
 
 from __future__ import annotations
@@ -12,15 +17,28 @@ from pathlib import Path
 
 import yaml
 
-# Always reachable: the model API. Everything else is per profile.
+# Always reachable: the model API. Everything else is per agent.
 BASE_EGRESS = ("api.anthropic.com",)
+
+AGENT_FILE = "agent.yaml"
+PROMPT_FILE = "prompt.md"
+DEFAULTS_FILE = "defaults.yaml"
+IMAGE_DIR = "image"
+
+AGENT_KEYS = {"description", "tools", "egress", "model", "limits", "runtime", "triggers", "output", "brokers"}
+DEFAULTS_KEYS = {"limits", "runtime"}
+LIMIT_KEYS = {"max_turns", "timeout_minutes", "memory", "cpus", "runs_per_day", "max_concurrent"}
+TRIGGER_KEYS = {"vikunja"}
+VIKUNJA_TRIGGER_KEYS = {"projects", "users"}
+OUTPUT_KEYS = {"vikunja"}
+VIKUNJA_OUTPUT_KEYS = {"buckets", "verdicts"}
+BUCKET_KEYS = {"working", "replied"}
 
 
 @dataclass(frozen=True)
 class Profile:
     name: str
     description: str = ""
-    image: str = "claude-job:local"
     allowed_tools: tuple[str, ...] = ("Read", "Grep", "Glob", "WebSearch")
     egress: tuple[str, ...] = ()
     allowed_users: tuple[str, ...] = ()  # Vikunja usernames; empty = anyone on the project
@@ -31,6 +49,9 @@ class Profile:
     cpus: float = 1.0
     runtime: str | None = None  # e.g. "runsc" for gVisor, when installed on the job daemon
     instructions: str = ""
+    # The agent's own image/ folder, built FROM the shared job image. None
+    # runs the shared job image as it is.
+    image_dir: Path | None = None
     # Kanban columns (bucket titles) to move the card to while a job runs and
     # once Claude has replied. Empty leaves the card where it is.
     working_bucket: str = ""
@@ -38,7 +59,7 @@ class Profile:
     # Verdicts Claude's reply may start with ("Verdict: Easy"). Each one found
     # becomes a "Verdict: <name>" label on the card, replacing older ones.
     verdicts: tuple[str, ...] = ()
-    # Limits for this profile, on top of the global JOBS_PER_DAY and
+    # Limits for this agent, on top of the global JOBS_PER_DAY and
     # MAX_CONCURRENT_JOBS. runs_per_day counts from midnight UTC.
     runs_per_day: int | None = None
     max_concurrent: int = 1
@@ -66,41 +87,91 @@ class ConfigError(Exception):
 
 
 def _tuple(v) -> tuple[str, ...]:
-    return tuple(str(x) for x in (v or []))
+    if v is None:
+        return ()
+    if not isinstance(v, list):
+        raise TypeError(f"expected a list, got {v!r}")
+    return tuple(str(x) for x in v)
+
+
+def _mapping(v, where: str, allowed: set[str]) -> dict:
+    if v is None:
+        return {}
+    if not isinstance(v, dict):
+        raise TypeError(f"{where}: expected a mapping, got {v!r}")
+    if unknown := set(v) - allowed:
+        raise ValueError(f"{where}: unknown key(s) {', '.join(sorted(map(str, unknown)))}")
+    return v
+
+
+def _read_yaml(path: Path) -> dict:
+    raw = yaml.safe_load(path.read_text()) if path.exists() else None
+    return raw or {}
+
+
+def load_agent(folder: Path, defaults: dict) -> tuple[Profile, tuple[int, ...]]:
+    """One agent and the Vikunja projects that start it."""
+    name = folder.name
+    raw = _mapping(_read_yaml(folder / AGENT_FILE), AGENT_FILE, AGENT_KEYS)
+    if raw.get("brokers"):
+        raise ValueError("brokers aren't supported yet; leave `brokers: []`")
+    limits = {
+        **_mapping(defaults.get("limits"), "defaults limits", LIMIT_KEYS),
+        **_mapping(raw.get("limits"), "limits", LIMIT_KEYS),
+    }
+    triggers = _mapping(raw.get("triggers"), "triggers", TRIGGER_KEYS)
+    vikunja_in = _mapping(triggers.get("vikunja"), "triggers.vikunja", VIKUNJA_TRIGGER_KEYS)
+    output = _mapping(raw.get("output"), "output", OUTPUT_KEYS)
+    vikunja_out = _mapping(output.get("vikunja"), "output.vikunja", VIKUNJA_OUTPUT_KEYS)
+    buckets = _mapping(vikunja_out.get("buckets"), "output.vikunja.buckets", BUCKET_KEYS)
+    prompt = folder / PROMPT_FILE
+    image_dir = folder / IMAGE_DIR
+    if image_dir.exists() and not (image_dir / "Dockerfile").is_file():
+        raise ValueError(f"{IMAGE_DIR}/ has no Dockerfile")
+    profile = Profile(
+        name=name,
+        description=str(raw.get("description", "")),
+        allowed_tools=_tuple(raw["tools"]) if "tools" in raw else Profile.allowed_tools,
+        egress=_tuple(raw.get("egress")),
+        allowed_users=_tuple(vikunja_in.get("users")),
+        model=raw.get("model"),
+        max_turns=int(limits.get("max_turns", Profile.max_turns)),
+        timeout_minutes=int(limits.get("timeout_minutes", Profile.timeout_minutes)),
+        memory=str(limits.get("memory", Profile.memory)),
+        cpus=float(limits.get("cpus", Profile.cpus)),
+        runtime=raw.get("runtime", defaults.get("runtime")),
+        instructions=prompt.read_text() if prompt.exists() else "",
+        image_dir=image_dir if image_dir.is_dir() else None,
+        working_bucket=str(buckets.get("working", "")),
+        replied_bucket=str(buckets.get("replied", "")),
+        verdicts=_tuple(vikunja_out.get("verdicts")),
+        runs_per_day=int(limits["runs_per_day"]) if limits.get("runs_per_day") is not None else None,
+        max_concurrent=int(limits.get("max_concurrent", Profile.max_concurrent)),
+    )
+    projects = tuple(int(p) for p in _tuple(vikunja_in.get("projects")))
+    return profile, projects
 
 
 def load(path: Path) -> Config:
-    raw = yaml.safe_load(path.read_text()) or {}
-    defaults = raw.get("defaults") or {}
+    """Every agent under ``path`` (a folder holding one folder per agent)."""
+    if not path.is_dir():
+        raise ConfigError(f"{path} isn't a folder of agents")
+    try:
+        defaults = _mapping(_read_yaml(path / DEFAULTS_FILE), DEFAULTS_FILE, DEFAULTS_KEYS)
+    except ValueError as err:
+        raise ConfigError(str(err)) from err
     profiles: dict[str, Profile] = {}
-    for name, body in (raw.get("profiles") or {}).items():
-        merged = {**defaults, **(body or {})}
-        try:
-            profiles[name] = Profile(
-                name=name,
-                description=str(merged.get("description", "")),
-                image=str(merged.get("image", Profile.image)),
-                allowed_tools=_tuple(merged.get("allowed_tools", Profile.allowed_tools)),
-                egress=_tuple(merged.get("egress")),
-                allowed_users=_tuple(merged.get("allowed_users")),
-                model=merged.get("model"),
-                max_turns=int(merged.get("max_turns", Profile.max_turns)),
-                timeout_minutes=int(merged.get("timeout_minutes", Profile.timeout_minutes)),
-                memory=str(merged.get("memory", Profile.memory)),
-                cpus=float(merged.get("cpus", Profile.cpus)),
-                runtime=merged.get("runtime"),
-                instructions=str(merged.get("instructions", "")),
-                working_bucket=str((merged.get("buckets") or {}).get("working", "")),
-                replied_bucket=str((merged.get("buckets") or {}).get("replied", "")),
-                verdicts=_tuple(merged.get("verdicts")),
-                runs_per_day=int(merged["runs_per_day"]) if merged.get("runs_per_day") is not None else None,
-                max_concurrent=int(merged.get("max_concurrent", Profile.max_concurrent)),
-            )
-        except (TypeError, ValueError) as err:
-            raise ConfigError(f"profile {name}: {err}") from err
     projects: dict[int, str] = {}
-    for project_id, name in (raw.get("projects") or {}).items():
-        if name not in profiles:
-            raise ConfigError(f"project {project_id} maps to unknown profile {name!r}")
-        projects[int(project_id)] = str(name)
+    for folder in sorted(p for p in path.iterdir() if (p / AGENT_FILE).is_file()):
+        try:
+            profile, agent_projects = load_agent(folder, defaults)
+        except (TypeError, ValueError, yaml.YAMLError) as err:
+            raise ConfigError(f"agent {folder.name}: {err}") from err
+        profiles[profile.name] = profile
+        for project_id in agent_projects:
+            if project_id in projects:
+                raise ConfigError(
+                    f"project {project_id} starts both {projects[project_id]} and {profile.name}; a project picks one agent"
+                )
+            projects[project_id] = profile.name
     return Config(profiles=profiles, projects=projects)

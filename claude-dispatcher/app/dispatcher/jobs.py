@@ -9,6 +9,8 @@ full control of it isn't root on the host. Each profile gets:
   from its own image (``egress/``), not the job image, and is recreated when
   its allowlist, the OTLP upstream or that image changes.
 
+Both images are built here, on the job daemon, from the repo (``images.py``).
+
 A job container joins only its profile's internal network, so the proxy is
 its one way out. It runs as uid 1000 with no capabilities, a read-only root
 filesystem, tmpfs for $HOME and /work, no host mounts and no secrets other
@@ -32,16 +34,17 @@ from urllib.parse import quote
 
 import docker
 from docker.errors import NotFound
-from requests.exceptions import ConnectionError as RequestsConnectionError, ReadTimeout
+from requests.exceptions import ConnectionError as RequestsConnectionError
+from requests.exceptions import ReadTimeout
 
 from .config import Profile
+from .images import Images
 
 log = logging.getLogger("dispatcher.jobs")
 
 LABEL = "claude-dispatcher"
 OUT_NETWORK = "claude-egress-out"
 PROXY_PORT = 3128
-EGRESS_IMAGE = "claude-egress:local"
 
 
 def new_run_id() -> str:
@@ -112,12 +115,12 @@ def telemetry_env(profile: Profile, proxy: str, run_id: str = "", trigger: str =
 
 
 def container_options(
-    profile: Profile, token: str, telemetry: bool = False, run_id: str = "", trigger: str = ""
+    profile: Profile, token: str, image: str, telemetry: bool = False, run_id: str = "", trigger: str = ""
 ) -> dict:
     proxy = f"http://{proxy_name(profile)}:{PROXY_PORT}"
     run_id = run_id or new_run_id()
     return dict(
-        image=profile.image,
+        image=image,
         name=f"claude-job-{run_id}",
         user="1000:1000",
         environment={
@@ -195,14 +198,14 @@ class Runner:
     def __init__(
         self,
         token: str,
+        images: Images,
         client: docker.DockerClient | None = None,
         otlp_upstream: str | None = None,
-        egress_image: str = EGRESS_IMAGE,
     ):
         self.token = token
         self.otlp_upstream = otlp_upstream
-        self.egress_image = egress_image
         self.client = client or docker.from_env()
+        self.images = images
 
     # ── egress ───────────────────────────────────────────────────────────
 
@@ -226,13 +229,8 @@ class Runner:
         kept until the next run finds the profile idle."""
         allow = ",".join(profile.all_egress)
         upstream = self.otlp_upstream or ""
-        try:
-            image_id = self.client.images.get(self.egress_image).id
-        except NotFound:
-            raise RuntimeError(
-                f"the egress proxy image {self.egress_image} isn't built on the job daemon; run ./rebuild-job-image.sh"
-            ) from None
-        digest = hashlib.sha256(f"{allow}|{upstream}|{image_id}".encode()).hexdigest()[:12]
+        image = self.images.egress_image()  # tagged by a hash of egress/
+        digest = hashlib.sha256(f"{allow}|{upstream}|{image}".encode()).hexdigest()[:12]
         jobs_net = self._network(job_network(profile), internal=True)
         self._network(OUT_NETWORK, internal=False)
         name = proxy_name(profile)
@@ -248,7 +246,7 @@ class Runner:
             pass
         log.info("starting %s allowing %s", name, allow)
         proxy = self.client.containers.create(
-            image=self.egress_image,
+            image=image,
             name=name,
             environment={
                 "EGRESS_ALLOW": allow,
@@ -273,9 +271,10 @@ class Runner:
 
     def run(self, profile: Profile, prompt: str, run_id: str = "", trigger: str = "") -> JobResult:
         run_id = run_id or new_run_id()
+        image = self.images.job_image(profile.image_dir, profile.name)
         self.ensure_egress(profile)
         options = container_options(
-            profile, self.token, telemetry=bool(self.otlp_upstream), run_id=run_id, trigger=trigger
+            profile, self.token, image, telemetry=bool(self.otlp_upstream), run_id=run_id, trigger=trigger
         )
         container = self.client.containers.create(command=command(profile), **options)
         try:

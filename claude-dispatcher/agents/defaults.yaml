@@ -1,0 +1,7 @@
+# What every agent starts from. An agent's own `limits` and `runtime` win.
+limits:
+  max_turns: 30
+  timeout_minutes: 15
+  memory: 2g
+  cpus: 1
+# runtime: runsc   # gVisor, once installed on the job daemon

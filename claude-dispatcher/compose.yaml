@@ -12,7 +12,9 @@ services:
         required: true
     environment:
       DOCKER_HOST: unix:///run/jobs-docker.sock
-      PROFILES_PATH: /config/profiles.yaml
+      AGENTS_PATH: /config/agents
+      # job/ and egress/, which the dispatcher builds images from.
+      BUILD_PATH: /build
       # The run table, on the shared Postgres. PGPASSWORD comes from .env.
       PGHOST: postgres.postgres
       PGDATABASE: claude_dispatcher
@@ -21,7 +23,9 @@ services:
       # Where the egress proxy relays job metrics. Unset, jobs send no telemetry.
       OTLP_UPSTREAM: https://otlp.acbc.house
     volumes:
-      - ./profiles.yaml:/config/profiles.yaml:ro
+      - ./agents:/config/agents:ro
+      - ./job:/build/job:ro
+      - ./egress:/build/egress:ro
       - /run/user/${JOBS_UID}/docker.sock:/run/jobs-docker.sock
     read_only: true
     cap_drop: [ALL]

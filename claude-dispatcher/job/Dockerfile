@@ -1,9 +1,10 @@
 # The image every Claude job runs in. The egress proxy in front of it has its
 # own image (../egress/).
-# Built on the *job* daemon (rootless), not the main one: see ../README.md.
+# The dispatcher builds it on the *job* daemon (rootless), tagged by a hash of
+# this folder, so a change here is picked up by the next run: see ../README.md.
 FROM node:24-slim
 
-# Pinned; bump deliberately and rebuild.
+# Pinned; bump deliberately. The next run builds the new version.
 ARG CLAUDE_CODE_VERSION=2.1.309
 RUN npm install -g "@anthropic-ai/claude-code@${CLAUDE_CODE_VERSION}" \
     && npm cache clean --force
