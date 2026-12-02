@@ -3,20 +3,130 @@
  * card and its logs in SigNoz (filtered to job.id = this run). Polled every
  * 5s, so a queued or running run fills in when it finishes.
  *
- * A step-by-step timeline of what the agent did comes with live progress in a
- * later phase; until then the SigNoz link shows every prompt, tool call and
- * egress decision. */
+ * Below the answer, the timeline: what the agent thought and did, step by
+ * step, as the dispatcher read it from Claude Code's stream-json output. It
+ * fills in while the run is going. Tool inputs are cut to the argument that
+ * matters; SigNoz has the full prompts, inputs, results and egress decisions. */
 
 import { Link, useParams } from "react-router-dom";
-import { ArrowLeftIcon, ArrowSquareOutIcon, CubeIcon, GlobeIcon, KanbanIcon } from "@phosphor-icons/react";
+import {
+  ArrowLeftIcon,
+  ArrowSquareOutIcon,
+  BrainIcon,
+  ChatTextIcon,
+  CheckCircleIcon,
+  CubeIcon,
+  GlobeIcon,
+  KanbanIcon,
+  PlayIcon,
+  ProhibitIcon,
+  WrenchIcon,
+} from "@phosphor-icons/react";
 
 import { useAgentRun } from "../api/hooks";
+import type { AgentStep } from "../api/types";
 import { Card } from "../components";
 import { relativeAgo } from "../lib/format";
 import { Markdown } from "../lib/markdown";
 import { AgentIcon, RunStatusPill, Trigger, Verdict, agentTitle, cost, took, triggerOf } from "./agents/bits";
 import styles from "./agents/agents.module.css";
 import views from "./views.module.css";
+
+function clock(ms: number): string {
+  const s = Math.floor(ms / 1000);
+  return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}`;
+}
+
+function StepRow({ step }: { step: AgentStep }) {
+  const t = <span className={styles.stepT}>{clock(step.atMs)}</span>;
+  switch (step.kind) {
+    case "think":
+      return (
+        <li className={`${styles.step} ${styles.stepThink}`}>
+          {t}
+          <BrainIcon size={14} className={styles.stepIcon} />
+          <span>{step.text}</span>
+        </li>
+      );
+    case "text":
+      return (
+        <li className={styles.step}>
+          {t}
+          <ChatTextIcon size={14} className={styles.stepIcon} />
+          <span className={styles.stepText}>{step.text}</span>
+        </li>
+      );
+    case "tool":
+      return (
+        <li className={styles.step}>
+          {t}
+          <WrenchIcon size={14} className={styles.stepIcon} />
+          <span>
+            <span className={styles.toolName}>{step.tool}</span> <code className={styles.toolArg}>{step.text}</code>
+          </span>
+        </li>
+      );
+    case "tool_error":
+      return (
+        <li className={`${styles.step} ${styles.stepDeny}`}>
+          {t}
+          <ProhibitIcon size={14} className={styles.stepIcon} />
+          <span>{step.text || "The tool call failed."}</span>
+        </li>
+      );
+    case "start":
+      return (
+        <li className={`${styles.step} ${styles.stepQuiet}`}>
+          {t}
+          <PlayIcon size={14} className={styles.stepIcon} />
+          <span>{step.text}</span>
+        </li>
+      );
+    case "end":
+      return (
+        <li className={`${styles.step} ${styles.stepThink}`}>
+          {t}
+          <CheckCircleIcon size={14} weight="fill" className={styles.stepIconOk} />
+          <span>{step.text}</span>
+        </li>
+      );
+  }
+}
+
+function Timeline({ steps, busy, logsUrl }: { steps: AgentStep[]; busy: boolean; logsUrl: string }) {
+  const tools = steps.filter((s) => s.kind === "tool").length;
+  const errors = steps.filter((s) => s.kind === "tool_error").length;
+  return (
+    <Card className={styles.timelineCard}>
+      <div className={styles.timelineHead}>
+        <div className="card-kicker">What it did</div>
+        <span className={styles.stepNote}>
+          {steps.length === 0
+            ? busy
+              ? "Waiting for the first step…"
+              : "No steps recorded"
+            : `${tools} tool call${tools === 1 ? "" : "s"}${errors ? ` · ${errors} failed` : ""}`}
+        </span>
+      </div>
+      {steps.length > 0 && (
+        <ol className={styles.timeline}>
+          {steps.map((s) => (
+            <StepRow key={s.seq} step={s} />
+          ))}
+        </ol>
+      )}
+      {!busy && steps.length === 0 && (
+        <p className={styles.sideNote}>
+          Runs from before the timeline have no steps; their full record is in{" "}
+          <a href={logsUrl} target="_blank" rel="noopener noreferrer">
+            SigNoz
+          </a>
+          .
+        </p>
+      )}
+    </Card>
+  );
+}
 
 function Back() {
   return (
@@ -47,7 +157,7 @@ export function AgentRun() {
     );
   }
 
-  const { run, agent, cardUrl, logsUrl } = data;
+  const { run, steps, agent, cardUrl, logsUrl } = data;
   const sites = agent?.egress.filter((h) => h !== "api.anthropic.com") ?? [];
   const busy = run.status === "queued" || run.status === "running";
   const meta = [
@@ -96,7 +206,9 @@ export function AgentRun() {
               <p className={views.placeholder}>
                 {run.status === "queued"
                   ? "Waiting for a free slot. Its agent or the dispatcher is already running as many jobs as it allows."
-                  : "Working on it. The answer shows here, and on the card, when it's done."}
+                  : cardUrl
+                    ? "Working on it. The answer shows here, and on the card, when it's done. Its steps fill in below."
+                    : "Working on it. The answer shows here when it's done. Its steps fill in below."}
               </p>
             ) : run.result ? (
               <div className={`${styles.resultText} ${run.status === "failed" ? styles.resultFailed : ""}`}>
@@ -106,6 +218,7 @@ export function AgentRun() {
               <p className={views.placeholder}>No answer was recorded.</p>
             )}
           </Card>
+          <Timeline steps={steps ?? []} busy={busy} logsUrl={logsUrl} />
         </div>
 
         <aside className={styles.runSide}>

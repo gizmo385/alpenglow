@@ -7,6 +7,7 @@ import hmac
 import json
 import os
 import textwrap
+import time
 from pathlib import Path
 
 import pytest
@@ -16,7 +17,10 @@ from dispatcher import config
 from dispatcher.config import Config, Profile
 from docker.errors import NotFound
 
+from requests.exceptions import ReadTimeout
+
 from dispatcher.jobs import (
+    docker_ns,
     JobResult,
     Runner,
     command,
@@ -27,7 +31,9 @@ from dispatcher.jobs import (
 )
 from dispatcher.cards import build_prompt, find_verdict, reply_text, verdict_color
 from dispatcher.images import Images, context_tar, tree_hash
-from dispatcher.main import Dispatcher, create_app
+from dispatcher.main import Dispatcher, StepRecorder, create_app
+from dispatcher.steps import Step, steps_from_event, steps_from_line, tool_summary
+from dispatcher.store import MAX_STEPS
 from dispatcher.store import Run, Store, now
 from dispatcher.vikunja import Vikunja, to_html
 from dispatcher.webhook import html_to_text, parse, verify
@@ -63,7 +69,7 @@ def db() -> Store:
         pytest.skip("TEST_DATABASE_URL isn't set")
     if _store is None:
         _store = Store(DATABASE_URL)
-    _store._execute("TRUNCATE runs")
+    _store._execute("TRUNCATE runs CASCADE")
     return _store
 
 
@@ -174,6 +180,7 @@ def test_repo_agents_load_unchanged():
         assert (p.memory, p.cpus, p.runtime, p.model, p.image_dir) == ("2g", 1.0, None, None, None)
         assert (p.working_bucket, p.replied_bucket) == ("Assessing", "Done")
         assert p.instructions.startswith("The card ") and "Verdict:" in p.instructions
+        assert p.manual
     assert cfg.profiles["upgrade"].verdicts == ("Easy", "Needs care", "Hold")
     assert cfg.profiles["security"].verdicts == ("Not affected", "Waiting on upstream", "Next upgrade", "Act now")
     assert "docs.tandoor.dev" in cfg.profiles["upgrade"].egress and "nvd.nist.gov" in cfg.profiles["security"].egress
@@ -475,6 +482,7 @@ class FakeContainer:
         self.out, self.err, self.code = stdout, stderr, code
         self.attrs = {"State": {"OOMKilled": oom}}
         self.started = self.removed = False
+        self.follows: list = []
 
     def attach_socket(self, params):
         assert params == {"stdin": 1, "stream": 1}
@@ -486,8 +494,20 @@ class FakeContainer:
     def wait(self, timeout):
         return {"StatusCode": self.code}
 
-    def logs(self, stdout, stderr):
-        return self.out if stdout else self.err
+    def logs(self, stdout, stderr, stream=False, follow=False, timestamps=False, since=None):
+        if not stream:
+            return self.out if stdout else self.err
+        self.follows.append(since)
+        lines = self.out.split(b"\n")
+        stamped = [f"2026-12-02T07:00:{i:02d}.5Z ".encode() + line for i, line in enumerate(lines)]
+        if since:
+            stamped = [ln for ln in stamped if int(ln[17:19]) + 0.5 >= since % 60]
+        return self.stream_chunks(b"\n".join(stamped))
+
+    def stream_chunks(self, data):
+        # Odd-sized chunks, so lines arrive split across them.
+        for i in range(0, len(data), 7):
+            yield data[i:i + 7]
 
     def reload(self):
         pass
@@ -506,11 +526,11 @@ class FakeContainers:
         return self.container
 
 
-def run_with(container, prompt):
+def run_with(container, prompt, on_step=None):
     client = type("Client", (), {"containers": FakeContainers(container)})()
     runner = Runner("tok", FakeImages(), client=client)
     runner.ensure_egress = lambda p: None
-    created = runner.run(Profile(name="test"), prompt), client.containers.created[0]
+    created = runner.run(Profile(name="test"), prompt, on_step=on_step), client.containers.created[0]
     assert created[1]["image"] == "claude-job:abc"
     return created
 
@@ -530,6 +550,133 @@ def test_runner_reports_exit_code_and_stderr_without_a_result():
     result, _ = run_with(c, "hello")
     assert result.is_error
     assert "exit code 1" in result.text and "invalid API key" in result.text
+
+
+STREAM = [
+    {"type": "system", "subtype": "init", "model": "claude-sonnet-4-6"},
+    {"type": "assistant", "message": {"content": [
+        {"type": "thinking", "thinking": "Check the advisory first."},
+        {"type": "tool_use", "name": "WebFetch", "input": {"url": "https://osv.dev/CVE-1", "prompt": "summary"}},
+    ]}},
+    {"type": "user", "message": {"content": [
+        {"type": "tool_result", "is_error": True, "content": [{"type": "text", "text": "Egress proxy refused pypi.org"}]},
+        {"type": "tool_result", "content": "a very long page we don't keep"},
+    ]}},
+    {"type": "assistant", "message": {"content": [{"type": "text", "text": "Verdict: Not affected."}]}},
+    {"type": "result", "subtype": "success", "result": "Verdict: Not affected.", "is_error": False, "num_turns": 3,
+     "total_cost_usd": 0.2},
+]
+
+
+def test_steps_from_stream_json():
+    steps = [st for e in STREAM for st in steps_from_event(e)]
+    assert [(st.kind, st.tool) for st in steps] == [
+        ("start", None), ("think", None), ("tool", "WebFetch"), ("tool_error", None), ("text", None), ("end", None),
+    ]
+    assert steps[0].text == "Started on claude-sonnet-4-6"
+    assert steps[2].text == "https://osv.dev/CVE-1"  # the url, not the whole input
+    assert steps[3].text == "Egress proxy refused pypi.org"
+    assert steps_from_line(b"not json") == [] and steps_from_line(b"[1, 2]") == []
+    assert tool_summary({"weird": "x" * 1000}).endswith("…")
+    assert steps_from_event({"type": "result", "is_error": True, "subtype": "error_max_turns"})[0].text == (
+        "Stopped: error_max_turns"
+    )
+
+
+def test_runner_streams_steps_and_reads_the_result():
+    out = "\n".join(json.dumps(e) for e in STREAM).encode()
+    c = FakeContainer(stdout=out)
+    got: list[tuple[str, int]] = []
+    result, created = run_with(c, "hi", on_step=lambda st, ms: got.append((st.kind, ms)))
+    assert result == JobResult("Verdict: Not affected.", False, 3, 0.2)
+    assert [k for k, _ in got] == ["start", "think", "tool", "tool_error", "text", "end"]
+    assert all(ms >= 0 for _, ms in got)
+    cmd = created["command"]
+    assert cmd[cmd.index("--output-format") + 1] == "stream-json" and "--verbose" in cmd
+
+
+def test_follow_picks_up_a_dropped_stream_without_repeats():
+    out = "\n".join(json.dumps(e) for e in STREAM).encode()
+
+    class Flaky(FakeContainer):
+        def stream_chunks(self, data):
+            if len(self.follows) == 1:  # the first stream drops after two lines
+                for line in data.split(b"\n")[:2]:
+                    yield line + b"\n"
+                raise ReadTimeout("quiet for a minute")
+            yield from super().stream_chunks(data)
+
+    c = Flaky(stdout=out)
+    got: list[str] = []
+    Runner._follow(c, 0.0, lambda st, ms: got.append(st.kind))
+    assert got == ["start", "think", "tool", "tool_error", "text", "end"]
+    assert c.follows[0] is None and c.follows[1] is not None
+
+
+def test_docker_timestamps():
+    assert docker_ns(b"2026-12-02T07:00:01.5Z") - docker_ns(b"2026-12-02T07:00:01.000000001Z") == 499_999_999
+    assert docker_ns(b"nonsense") is None
+
+
+def test_step_recorder_caps_steps():
+    store = db()
+    d, _, _ = make(store=store)
+    run_id = accept_and_handle(d, parse(event("task.created")))
+    assert [(s["kind"], s["tool"], s["at_ms"]) for s in store.steps(run_id)] == [
+        ("start", None, 0), ("tool", "WebFetch", 1200),
+    ]
+    assert [s["seq"] for s in store.steps(run_id, after=0)] == [1]
+    rec = StepRecorder(store, run_id)
+    rec.seq = MAX_STEPS - 1
+    for _ in range(5):
+        rec(Step("tool", "x", tool="Read"), 5)
+    last = store.steps(run_id, after=MAX_STEPS - 2)
+    assert [s["seq"] for s in last] == [MAX_STEPS - 1, MAX_STEPS] and "SigNoz" in last[-1]["text"]
+
+
+# ── manual runs ─────────────────────────────────────────────────────────────
+
+
+def test_manual_run_rules():
+    d, _, _ = make(per_day=1)
+    assert d.accept_manual("nope", "hi", "chris")[1] == 404
+    assert d.accept_manual("test", "hi", "chris")[1] == 403  # not opted in
+    d, _, _ = make(per_day=1, manual=True, runs_per_day=5)
+    assert d.accept_manual("test", "   ", "chris")[1] == 422
+    assert d.accept_manual("test", "x" * 20_001, "chris")[1] == 422
+    run, code, _ = d.accept_manual("test", "Is jellyfin 10.11.4 safe?\nIt's for the TV.", "chris")
+    assert code == 202 and run.title == "Is jellyfin 10.11.4 safe?" and run.trigger == "dashboard" and run.task_id is None
+    assert d.accept_manual("test", "again", "chris")[1] == 429  # JOBS_PER_DAY is 1
+
+
+def test_manual_run_through_the_api():
+    d, v, r = make(manual=True, verdicts=("Easy", "Hold"))
+    r.result = JobResult("Verdict: Easy. Patch release.", False, 2, 0.1)
+    # One event loop for the whole test, so the run started in the background finishes.
+    with TestClient(create_app(d, SECRET, runs_token="t0k")) as client:
+        _manual_run_checks(client, v, r)
+
+
+def _manual_run_checks(client, v, r):
+    auth = {"Authorization": "Bearer t0k"}
+    assert client.post("/runs", json={"agent": "test", "request": "hi"}).status_code == 401
+    assert client.post("/runs", json={"agent": "test"}, headers=auth).status_code == 422
+    resp = client.post("/runs", json={"agent": "test", "request": "Is it safe?", "requested_by": "chris"}, headers=auth)
+    assert resp.status_code == 202
+    run_id = resp.json()["id"]
+    for _ in range(100):
+        one = client.get(f"/runs/{run_id}", headers=auth).json()
+        if one["status"] in ("done", "failed"):
+            break
+        time.sleep(0.02)
+    assert (one["status"], one["verdict"], one["requested_by"], one["trigger"]) == ("done", "Easy", "chris", "dashboard"), one["result"]
+    assert "Is it safe?" in r.prompts[0] and "run's page" in r.prompts[0]
+    assert v.posted == []  # no card, so nothing posted
+    steps = client.get(f"/runs/{run_id}/steps", headers=auth).json()["steps"]
+    assert [s["kind"] for s in steps] == ["start", "tool"]
+    assert client.get(f"/runs/{run_id}/steps?after=0", headers=auth).json()["steps"][0]["seq"] == 1
+    assert client.get("/runs/nope/steps", headers=auth).status_code == 404
+    assert client.get("/agents", headers=auth).json()["agents"][0]["triggers"]["manual"] is True
 
 
 # ── dispatcher ──────────────────────────────────────────────────────────────
@@ -561,9 +708,12 @@ class FakeRunner:
         self.prompts: list[str] = []
         self.runs: list[tuple[str, str]] = []
 
-    def run(self, profile, prompt, run_id="", trigger=""):
+    def run(self, profile, prompt, run_id="", trigger="", on_step=None):
         self.prompts.append(prompt)
         self.runs.append((run_id, trigger))
+        if on_step:
+            on_step(Step("start", "Started"), 0)
+            on_step(Step("tool", "https://osv.dev/x", tool="WebFetch"), 1200)
         return self.result
 
 
@@ -789,7 +939,7 @@ def test_a_busy_profile_doesnt_hold_up_others():
     order = []
 
     class SlowRunner(FakeRunner):
-        def run(self, profile, prompt, run_id="", trigger=""):
+        def run(self, profile, prompt, run_id="", trigger="", on_step=None):
             order.append(profile.name)
             return self.result
 

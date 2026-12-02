@@ -38,6 +38,7 @@ triggers:
   vikunja:
     projects: [5]                    # Vikunja project ids; a card's project picks its agent
     users: [chris@acbc.house]        # who may start it; empty = anyone on the project
+  manual: true                       # the dashboard's Run button (admins only); default false
 
 output:
   vikunja:
@@ -48,6 +49,9 @@ brokers: []                          # credential brokers; not built yet, must s
 ```
 
 Unknown keys are an error, so a typo can't silently drop a limit.
+
+A manual run gets the request typed into the dashboard instead of a card, and
+its answer stays on the run's page. Both kinds count towards the same limits.
 
 The Vikunja trigger turns a card (title, description, recent comments and the
 `@claude` request) into the prompt. The Vikunja output posts the reply as a

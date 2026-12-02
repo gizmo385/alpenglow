@@ -24,11 +24,15 @@ SigNoz from the id in its card comment.
 
 from __future__ import annotations
 
+import datetime as dt
 import hashlib
 import json
 import logging
 import secrets
 import socket
+import threading
+import time
+from collections.abc import Callable
 from dataclasses import dataclass
 from urllib.parse import quote
 
@@ -39,6 +43,7 @@ from requests.exceptions import ReadTimeout
 
 from .config import Profile
 from .images import Images
+from .steps import Step, steps_from_line
 
 log = logging.getLogger("dispatcher.jobs")
 
@@ -74,7 +79,10 @@ def command(profile: Profile) -> list[str]:
     a card listing hundreds of findings is bigger than that."""
     cmd = [
         "-p",
-        "--output-format", "json",
+        # One JSON event per line as it works, ending with the result event:
+        # the runner turns them into the run's steps (steps.py).
+        "--output-format", "stream-json",
+        "--verbose",
         "--max-turns", str(profile.max_turns),
         "--allowedTools", ",".join(profile.allowed_tools),
     ]
@@ -150,12 +158,25 @@ def container_options(
     )
 
 
+def docker_ns(stamp: bytes) -> int | None:
+    """A Docker log timestamp (RFC 3339 with up to nanoseconds) as
+    nanoseconds since the epoch, or None if it isn't one."""
+    try:
+        text = stamp.decode().rstrip("Z")
+        whole, _, frac = text.partition(".")
+        secs = int(dt.datetime.fromisoformat(whole).replace(tzinfo=dt.UTC).timestamp())
+        return secs * 1_000_000_000 + int((frac + "000000000")[:9])
+    except (ValueError, UnicodeDecodeError):
+        return None
+
+
 def tail(text: str, lines: int = 20) -> str:
     return "\n".join(text.strip().splitlines()[-lines:])
 
 
 def result_line(stdout: str) -> JobResult | None:
-    """Claude Code's ``--output-format json`` result, from the last JSON line."""
+    """Claude Code's result, from the last JSON line that has one (the
+    ``result`` event of ``stream-json``, or ``--output-format json``)."""
     for line in reversed(stdout.strip().splitlines()):
         try:
             data = json.loads(line)
@@ -269,7 +290,16 @@ class Runner:
 
     # ── jobs ─────────────────────────────────────────────────────────────
 
-    def run(self, profile: Profile, prompt: str, run_id: str = "", trigger: str = "") -> JobResult:
+    def run(
+        self,
+        profile: Profile,
+        prompt: str,
+        run_id: str = "",
+        trigger: str = "",
+        on_step: Callable[[Step, int], None] | None = None,
+    ) -> JobResult:
+        """Run one job and return Claude's result. ``on_step`` gets each step
+        as it happens, with the milliseconds since the job started."""
         run_id = run_id or new_run_id()
         image = self.images.job_image(profile.image_dir, profile.name)
         self.ensure_egress(profile)
@@ -279,11 +309,18 @@ class Runner:
         container = self.client.containers.create(command=command(profile), **options)
         try:
             self._start_with_stdin(container, prompt.encode())
+            started = time.monotonic()
+            # Steps are read on the side; waiting for the exit (and the time
+            # limit) works as it always has.
+            follower = threading.Thread(target=self._follow, args=(container, started, on_step), daemon=True)
+            follower.start()
             try:
                 status = container.wait(timeout=profile.timeout_minutes * 60)
             except (ReadTimeout, RequestsConnectionError):
                 container.kill()
+                follower.join(timeout=5)
                 return JobResult(text=f"Stopped after {profile.timeout_minutes} minutes.", is_error=True)
+            follower.join(timeout=10)
             stdout = container.logs(stdout=True, stderr=False).decode(errors="replace")
             result = result_line(stdout)
             if result is None:
@@ -303,6 +340,55 @@ class Runner:
                 container.remove(force=True)
             except NotFound:
                 pass
+
+    @staticmethod
+    def _follow(container, started: float, on_step: Callable[[Step, int], None] | None) -> None:
+        """Read the job's stdout as it's written, until it exits, passing each
+        line's steps to ``on_step``.
+
+        The Docker client gives up on a stream that's quiet for a minute,
+        which a job thinking hard can be, so a dropped stream is picked up
+        again from the last line's timestamp, skipping lines already seen.
+        Best effort: a broken callback or stream never affects the job."""
+        if on_step is None:
+            return
+        last = 0  # nanoseconds since the epoch of the last line handled
+
+        def emit(raw: bytes) -> None:
+            nonlocal last
+            stamp, _, line = raw.partition(b" ")
+            ns = docker_ns(stamp)
+            if ns is not None:
+                if ns <= last:
+                    return
+                last = ns
+            if not line.strip():
+                return
+            for step in steps_from_line(line):
+                try:
+                    on_step(step, int((time.monotonic() - started) * 1000))
+                except Exception:
+                    log.exception("couldn't record a step")
+
+        for _attempt in range(1000):
+            buf = b""
+            try:
+                since = last / 1e9 if last else None
+                stream = container.logs(stdout=True, stderr=False, stream=True, follow=True, timestamps=True, since=since)
+                for chunk in stream:
+                    buf += chunk
+                    while b"\n" in buf:
+                        line, buf = buf.split(b"\n", 1)
+                        emit(line)
+                emit(buf)
+                return  # the job exited
+            except (ReadTimeout, RequestsConnectionError):
+                continue
+            except NotFound:
+                return
+            except Exception:
+                log.exception("stopped reading the job's steps")
+                return
 
     def _start_with_stdin(self, container, data: bytes) -> None:
         """Start the container and write ``data`` to its stdin, then close it."""

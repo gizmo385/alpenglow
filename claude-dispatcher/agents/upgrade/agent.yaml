@@ -22,6 +22,8 @@ triggers:
     projects: [2]           # Upgrades
     # With Keycloak login, Vikunja usernames are email addresses.
     users: [chris@acbc.house, adam@acbc.house]
+  # The dashboard's Run button, for a one-off question outside a card.
+  manual: true
 
 output:
   vikunja:

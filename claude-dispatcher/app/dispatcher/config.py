@@ -28,7 +28,7 @@ IMAGE_DIR = "image"
 AGENT_KEYS = {"description", "tools", "egress", "model", "limits", "runtime", "triggers", "output", "brokers"}
 DEFAULTS_KEYS = {"limits", "runtime"}
 LIMIT_KEYS = {"max_turns", "timeout_minutes", "memory", "cpus", "runs_per_day", "max_concurrent"}
-TRIGGER_KEYS = {"vikunja"}
+TRIGGER_KEYS = {"vikunja", "manual"}
 VIKUNJA_TRIGGER_KEYS = {"projects", "users"}
 OUTPUT_KEYS = {"vikunja"}
 VIKUNJA_OUTPUT_KEYS = {"buckets", "verdicts"}
@@ -63,6 +63,8 @@ class Profile:
     # MAX_CONCURRENT_JOBS. runs_per_day counts from midnight UTC.
     runs_per_day: int | None = None
     max_concurrent: int = 1
+    # Whether it can be started by hand from the dashboard's Run button.
+    manual: bool = False
 
     @property
     def all_egress(self) -> tuple[str, ...]:
@@ -92,6 +94,12 @@ def _tuple(v) -> tuple[str, ...]:
     if not isinstance(v, list):
         raise TypeError(f"expected a list, got {v!r}")
     return tuple(str(x) for x in v)
+
+
+def _bool(v, where: str) -> bool:
+    if not isinstance(v, bool):
+        raise TypeError(f"{where}: expected true or false, got {v!r}")
+    return v
 
 
 def _mapping(v, where: str, allowed: set[str]) -> dict:
@@ -147,6 +155,7 @@ def load_agent(folder: Path, defaults: dict) -> tuple[Profile, tuple[int, ...]]:
         verdicts=_tuple(vikunja_out.get("verdicts")),
         runs_per_day=int(limits["runs_per_day"]) if limits.get("runs_per_day") is not None else None,
         max_concurrent=int(limits.get("max_concurrent", Profile.max_concurrent)),
+        manual=_bool(triggers.get("manual", False), "triggers.manual"),
     )
     projects = tuple(int(p) for p in _tuple(vikunja_in.get("projects")))
     return profile, projects

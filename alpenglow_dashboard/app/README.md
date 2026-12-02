@@ -178,19 +178,25 @@ The **Agents** page shows the claude-dispatcher's agents
 says what it can reach and do, what starts it, where its answer goes, its last
 run and its week (runs, share that succeeded, API-equivalent cost). Below that
 is the runs table, filterable by agent and status. A row opens the run's page,
-with Claude's answer and verdict, what the agent was allowed to do, and links
-to the Vikunja card and to the run's logs in SigNoz (`job.id = <run id>`).
-Both pages poll, so a running run fills in when it finishes.
+with Claude's answer and verdict, a timeline of what it did (each thought,
+tool call and failed call, read from Claude Code's `stream-json` output as the
+run goes), what the agent was allowed to do, and links to the Vikunja card and
+to the run's logs in SigNoz (`job.id = <run id>`). Both pages poll, so a
+running run's timeline fills in as it works.
 
-It's read-only: agents are changed in git, and starting a run from here comes
-later. Setup: set `CLAUDE_DISPATCHER_TOKEN` in `.env` to the dispatcher's
+Agents whose `agent.yaml` sets `triggers.manual` have a **Run** button: type a
+one-off request and it starts a run (admins only, like every other button
+here, and within the dispatcher's daily limits), with you as who asked. It has
+no card, so its answer stays on the run's page. Agents themselves are changed
+in git. Setup: set `CLAUDE_DISPATCHER_TOKEN` in `.env` to the dispatcher's
 `RUNS_API_TOKEN`, then `sudo docker compose up -d`. The dashboard reaches the
 dispatcher on the `board` network it already joins. Runs hold card text and
 Claude's replies, so the pages are for signed-in users only, like the rest of
 the dashboard.
 
 Code: `backend/alpenglow_dashboard/agents.py` (passes the dispatcher's
-`GET /agents`, `/runs` and `/runs/{id}` through) and
+`GET /agents`, `/runs`, `/runs/{id}` and its steps through, and `POST /runs`
+for the Run button) and
 `frontend/src/views/Agents.tsx`, `AgentRun.tsx`.
 
 ## Daily digest

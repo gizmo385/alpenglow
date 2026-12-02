@@ -48,7 +48,20 @@ CREATE INDEX IF NOT EXISTS runs_created ON runs (created_at);
 -- One active run per card: a second webhook for a busy card can't insert.
 CREATE UNIQUE INDEX IF NOT EXISTS runs_one_active_per_task
     ON runs (task_id) WHERE status IN ('queued', 'running');
+-- What each run did, from Claude Code's stream-json output (steps.py).
+CREATE TABLE IF NOT EXISTS run_steps (
+    run_id  TEXT NOT NULL REFERENCES runs (id) ON DELETE CASCADE,
+    seq     INTEGER NOT NULL,
+    at_ms   INTEGER NOT NULL,
+    kind    TEXT NOT NULL,
+    tool    TEXT,
+    text    TEXT NOT NULL DEFAULT '',
+    PRIMARY KEY (run_id, seq)
+);
 """
+
+# More than this and the timeline says the rest is in SigNoz.
+MAX_STEPS = 400
 
 COLUMNS = (
     "id", "profile", "trigger", "task_id", "title", "requested_by", "status", "created_at",
@@ -157,7 +170,22 @@ class Store:
             ("failed" if failed else "done", now(), result[:RESULT_MAX_CHARS], turns, cost_usd, verdict, run_id),
         )
 
+    def add_step(self, run_id: str, seq: int, at_ms: int, kind: str, text: str, tool: str | None = None) -> None:
+        self._execute(
+            "INSERT INTO run_steps (run_id, seq, at_ms, kind, tool, text) VALUES (%s, %s, %s, %s, %s, %s) "
+            "ON CONFLICT DO NOTHING",
+            (run_id, seq, at_ms, kind, tool, text),
+        )
+
     # ── reads ─────────────────────────────────────────────────────────────
+
+    def steps(self, run_id: str, after: int = -1) -> list[dict]:
+        """A run's steps after ``seq`` ``after``, oldest first."""
+        return self._execute(
+            "SELECT seq, at_ms, kind, tool, text FROM run_steps WHERE run_id = %s AND seq > %s ORDER BY seq",
+            (run_id, after),
+        ).fetchall()
+
 
     def get(self, run_id: str) -> Run | None:
         row = self._execute("SELECT * FROM runs WHERE id = %s", (run_id,)).fetchone()

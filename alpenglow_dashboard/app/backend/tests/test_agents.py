@@ -18,7 +18,7 @@ AGENT = {
     "custom_image": False,
     "limits": {"max_turns": 30, "timeout_minutes": 20, "memory": "2g", "cpus": 1.0, "runs_per_day": None,
                "max_concurrent": 1},
-    "triggers": {"vikunja": {"projects": [5], "users": ["chris"]}},
+    "triggers": {"vikunja": {"projects": [5], "users": ["chris"]}, "manual": True},
     "output": {"vikunja": {"buckets": {"working": "Assessing", "replied": "Done"},
                            "verdicts": [{"name": "Act now", "color": "c62828"}]}},
     "week": {"runs": 1, "failed": 0, "cost_usd": 0.5},
@@ -53,8 +53,14 @@ def live(monkeypatch):
     monkeypatch.setenv("SIGNOZ_PUBLIC_URL", "https://signoz.example")
     asked: list[tuple[str, dict | None]] = []
 
-    async def fake_get(path, params=None):
-        asked.append((path, params))
+    async def fake_call(method, path, params=None, body=None):
+        asked.append((path, params) if method == "GET" else (method, path, body))
+        if method == "POST":
+            if body["agent"] == "busy":
+                raise agents_mod.HTTPException(status_code=429, detail="daily limit of 3 busy jobs reached")
+            return {"id": "abc123"}
+        if path == f"/runs/{RUN['id']}/steps":
+            return {"steps": [{"seq": 0, "at_ms": 0, "kind": "start", "tool": None, "text": "Started"}]}
         if path == "/agents":
             return {"agents": [AGENT], "limits": {"jobs_per_day": 20, "max_concurrent": 1, "runs_today": 1}}
         if path == "/runs":
@@ -63,7 +69,7 @@ def live(monkeypatch):
             return {**RUN, "result": "Verdict: Act now"}
         raise agents_mod.HTTPException(status_code=404)
 
-    monkeypatch.setattr(agents_mod, "_get", fake_get)
+    monkeypatch.setattr(agents_mod, "_call", fake_call)
     return asked
 
 
@@ -81,6 +87,7 @@ def test_agents_are_passed_through_in_camel_case(client, live):
 def test_run_links_to_its_card_and_logs(client, live):
     body = client.get(f"/api/agents/runs/{RUN['id']}").json()
     assert body["run"]["result"] == "Verdict: Act now" and body["agent"]["name"] == "security"
+    assert body["steps"] == [{"seq": 0, "atMs": 0, "kind": "start", "tool": None, "text": "Started"}]
     assert body["cardUrl"] == "https://board.example/tasks/42"
     url = urlparse(body["logsUrl"])
     assert (url.netloc, url.path) == ("signoz.example", "/logs/logs-explorer")
@@ -96,3 +103,19 @@ def test_off_without_a_token(client, monkeypatch):
     monkeypatch.delenv("CLAUDE_DISPATCHER_TOKEN", raising=False)
     assert client.get("/api/agents").json() == {"enabled": False}
     assert client.get("/api/agents/runs/abc").json() == {"enabled": False}
+
+
+def csrf(client) -> dict:
+    token = client.get("/api/csrf").json()["token"]
+    return {"X-CSRF-Token": token}
+
+
+def test_start_a_run(client, live):
+    headers = csrf(client)
+    resp = client.post("/api/agents/security/runs", json={"request": "Is Servo safe?"}, headers=headers)
+    assert resp.status_code == 202 and resp.json() == {"id": "abc123"}
+    assert live[-1] == ("POST", "/runs", {"agent": "security", "request": "Is Servo safe?", "requested_by": "dev@localhost"})
+    refused = client.post("/api/agents/busy/runs", json={"request": "x"}, headers=headers)
+    assert refused.status_code == 429 and "daily limit" in refused.json()["detail"]
+    assert client.post("/api/agents/Bad Name/runs", json={"request": "x"}, headers=headers).status_code == 404
+    assert client.post("/api/agents/security/runs", json={"request": "x"}).status_code == 403  # no CSRF token

@@ -660,7 +660,8 @@ def _mock_agent(name: str, description: str, project: int, egress: list[str], ve
         "customImage": False,
         "limits": {"maxTurns": 30, "timeoutMinutes": 20, "memory": "2g", "cpus": 1.0, "runsPerDay": None,
                    "maxConcurrent": 1},
-        "triggers": {"vikunja": {"projects": [project], "users": ["chris@acbc.house", "adam@acbc.house"]}},
+        "triggers": {"vikunja": {"projects": [project], "users": ["chris@acbc.house", "adam@acbc.house"]},
+                     "manual": True},
         "output": {"vikunja": {"buckets": {"working": "Assessing", "replied": "Done"},
                                "verdicts": [{"name": v, "color": c} for v, c in verdicts]}},
     }
@@ -678,6 +679,9 @@ _MOCK_RUNS = [
     ("38b1f6d4a9e2", "security", "Vikunja: 7 open security findings", "done", 2900, 175, 11, 0.47, "Not affected"),
     ("7d5e3c1b9f40", "upgrade", "caddy: 2.10.2 → 2.11.0", "done", 4300, 205, 13, 0.55, "Hold"),
 ]
+
+# Started with the Run button rather than from a card.
+_MOCK_MANUAL = {"a83e5d10c2f4", "9b20e4c7a1d3"}
 
 _MOCK_RESULTS = {
     "dcdeee175c3c": (
@@ -704,6 +708,8 @@ def _mock_run(row, with_result: bool) -> dict:
         "startedAt": started.isoformat() if started else None, "finishedAt": finished.isoformat() if finished else None,
         "turns": turns, "costUsd": cost, "verdict": verdict,
     }
+    if rid in _MOCK_MANUAL:
+        run.update(trigger="dashboard", taskId=None)
     if with_result:
         run["result"] = _MOCK_RESULTS.get(rid) or (f"Verdict: {verdict}. Looks fine." if verdict else None)
     return run
@@ -736,10 +742,33 @@ def agents(agent: str | None = None, status: str | None = None) -> dict:
             "runs": runs, "signozUrl": "https://monitoring.example"}
 
 
+_STEPS = [
+    (0, "start", None, "Started on claude-sonnet-4-6"),
+    (4200, "think", None, "The card lists 46 findings. Most will be base-image packages; find the ones Servo can reach."),
+    (6100, "tool", "WebFetch", "https://github.com/acbc/servo/blob/main/compose.yaml"),
+    (9800, "tool", "WebSearch", "CVE-2026-1102 OpenSSL TLS client"),
+    (15300, "tool", "WebFetch", "https://osv.dev/vulnerability/CVE-2026-1102"),
+    (22900, "tool_error", None, "Egress proxy refused pypi.org: not on this agent's list"),
+    (31000, "think", None, "Servo fetches feeds over TLS, so the OpenSSL client bug is reachable but needs a hostile server."),
+    (48400, "tool", "WebFetch", "https://security-tracker.debian.org/tracker/CVE-2026-1102"),
+    (205000, "text", None, "Verdict: Waiting on upstream. The two reachable findings are in OpenSSL 3.0.15…"),
+    (212000, "end", None, "Finished"),
+]
+
+
+def _mock_steps(row) -> list[dict]:
+    status = row[3]
+    if status == "queued":
+        return []
+    steps = _STEPS if status == "done" else _STEPS[:5]
+    return [{"seq": i, "atMs": at, "kind": k, "tool": tool, "text": text} for i, (at, k, tool, text) in enumerate(steps)]
+
+
 def agent_run(run_id: str) -> dict | None:
     row = next((r for r in _MOCK_RUNS if r[0] == run_id), None)
     if row is None:
         return None
     agent = next(a for a in _mock_agents() if a["name"] == row[1])
     return {"enabled": True, "run": _mock_run(row, with_result=True), "agent": agent,
+            "steps": _mock_steps(row),
             "cardUrl": f"https://board.example/tasks/{row[0][:3]}", "logsUrl": "https://monitoring.example/logs"}

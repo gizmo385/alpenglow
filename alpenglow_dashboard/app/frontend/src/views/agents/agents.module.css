@@ -199,3 +199,5 @@ th.num { text-align: right; }
 }
 .resultFailed { color: var(--color-neutral-300); white-space: pre-wrap; }
 .headActions a.btn { text-decoration: none; }
+.dialogError { margin: 0; font-size: 13px; color: var(--color-down); }
+.stepText { white-space: pre-wrap; }
