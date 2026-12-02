@@ -178,6 +178,31 @@ class Store:
         args.append(max(1, min(limit, 500)))
         return [_run(r) for r in self._execute(sql, tuple(args)).fetchall()]
 
+    def stats_since(self, since: dt.datetime) -> dict[str, dict]:
+        """Per profile since ``since``: runs, failed runs and their cost."""
+        rows = self._execute(
+            "SELECT profile, COUNT(*) AS runs, COUNT(*) FILTER (WHERE status = 'failed') AS failed, "
+            "COALESCE(SUM(cost_usd), 0) AS cost_usd FROM runs WHERE created_at >= %s GROUP BY profile",
+            (since,),
+        ).fetchall()
+        return {r["profile"]: {"runs": r["runs"], "failed": r["failed"], "cost_usd": float(r["cost_usd"])} for r in rows}
+
+    def active(self) -> dict[str, int]:
+        """How many runs are queued and running now."""
+        rows = self._execute(
+            "SELECT status, COUNT(*) AS n FROM runs WHERE status IN ('queued', 'running') GROUP BY status"
+        ).fetchall()
+        counts = {"queued": 0, "running": 0}
+        counts.update({r["status"]: r["n"] for r in rows})
+        return counts
+
+    def last_runs(self) -> dict[str, Run]:
+        """Each profile's newest run."""
+        rows = self._execute(
+            "SELECT DISTINCT ON (profile) * FROM runs ORDER BY profile, created_at DESC, seq DESC"
+        ).fetchall()
+        return {r["profile"]: _run(r) for r in rows}
+
     def count_since(self, since: dt.datetime, profile: str | None = None) -> int:
         """Runs accepted since ``since``, for daily limits."""
         if profile:

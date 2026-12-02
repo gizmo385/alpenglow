@@ -683,6 +683,23 @@ def test_runs_api():
     assert client.get("/runs/nope", headers=auth).status_code == 404
 
 
+def test_agents_api():
+    d, _, _ = make(cfg_users=("chris",), egress=("github.com",), verdicts=("Easy", "Needs care", "Hold"), runs_per_day=3)
+    run_id = accept_and_handle(d, parse(event("task.created")))
+    assert TestClient(create_app(d, SECRET)).get("/agents").status_code == 404
+    client = TestClient(create_app(d, SECRET, runs_token="t0k"))
+    assert client.get("/agents").status_code == 401
+    body = client.get("/agents", headers={"Authorization": "Bearer t0k"}).json()
+    assert body["limits"] == {"jobs_per_day": 5, "max_concurrent": 1, "runs_today": 1, "queued": 0, "running": 0}
+    [a] = body["agents"]
+    assert a["name"] == "test" and a["egress"] == ["api.anthropic.com", "github.com"]
+    assert a["limits"]["runs_per_day"] == 3 and a["runs_today"] == 1
+    assert a["triggers"]["vikunja"] == {"projects": [7], "users": ["chris"]}
+    assert a["output"]["vikunja"]["verdicts"][0] == {"name": "Easy", "color": "2e7d32"}
+    assert a["week"] == {"runs": 1, "failed": 0, "cost_usd": 0.05}
+    assert a["last_run"]["id"] == run_id and "result" not in a["last_run"]
+
+
 # ── verdicts and columns ────────────────────────────────────────────────────
 
 VERDICTS = ("Easy", "Needs care", "Hold")

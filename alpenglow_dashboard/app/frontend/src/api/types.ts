@@ -496,3 +496,71 @@ export interface ServiceSecurity {
   canAsk: boolean;
   closed: { title: string; url: string | null }[];
 }
+
+// ── Agents (claude-dispatcher) ──────────────────────────────────────────────
+
+export type RunStatus = "queued" | "running" | "done" | "failed";
+
+/** One run in the dispatcher's run table. `result` only on the detail call. */
+export interface AgentRun {
+  id: string;
+  /** The agent's name. */
+  profile: string;
+  /** What started it, e.g. "vikunja.task.created". */
+  trigger: string;
+  taskId: number | null;
+  title: string;
+  requestedBy: string | null;
+  status: RunStatus;
+  createdAt: string;
+  startedAt: string | null;
+  finishedAt: string | null;
+  turns: number | null;
+  costUsd: number | null;
+  verdict: string | null;
+  result?: string | null;
+}
+
+export interface AgentInfo {
+  name: string;
+  description: string;
+  tools: string[];
+  /** Hosts its egress proxy allows, api.anthropic.com included. */
+  egress: string[];
+  model: string | null;
+  runtime: string | null;
+  customImage: boolean;
+  limits: {
+    maxTurns: number;
+    timeoutMinutes: number;
+    memory: string;
+    cpus: number;
+    runsPerDay: number | null;
+    maxConcurrent: number;
+  };
+  triggers: { vikunja: { projects: number[]; users: string[] } };
+  output: {
+    vikunja: {
+      buckets: { working: string; replied: string };
+      verdicts: { name: string; color: string }[];
+    };
+  };
+  /** The last seven days, today included. */
+  week: { runs: number; failed: number; costUsd: number };
+  runsToday: number;
+  lastRun: AgentRun | null;
+}
+
+export type Agents =
+  | { enabled: false }
+  | {
+      enabled: true;
+      agents: AgentInfo[];
+      limits: { jobsPerDay: number; maxConcurrent: number; runsToday: number; queued: number; running: number };
+      runs: AgentRun[];
+      signozUrl: string;
+    };
+
+export type AgentRunDetail =
+  | { enabled: false }
+  | { enabled: true; run: AgentRun; agent: AgentInfo | null; cardUrl: string | null; logsUrl: string };

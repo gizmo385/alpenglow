@@ -166,8 +166,12 @@ reply. Daily limits and "one job per card" are counted from it. A run left
 queued or running by a restart is marked failed when the dispatcher starts
 again, because its container is gone.
 
-With `RUNS_API_TOKEN` set, it's readable with that token as a bearer token:
+With `RUNS_API_TOKEN` set, it's readable with that token as a bearer token.
+The dashboard's Agents pages use it (`CLAUDE_DISPATCHER_TOKEN` there):
 
+- `GET /agents`: each agent's settings, its runs today and in the last
+  seven days, and its last run; plus the global limits and how many runs are
+  queued and running.
 - `GET /runs?profile=&status=&limit=50`: newest first, without replies.
 - `GET /runs/<id>`: one run, with Claude's reply.
 

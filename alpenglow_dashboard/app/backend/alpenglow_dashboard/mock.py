@@ -640,3 +640,106 @@ def mock_log_lines(sid: str) -> list[str]:
         f"{name} | {ts} scheduled task \"housekeeping\" completed",
         f"{name} | {ts} GET /api/health 200 2ms",
     ]
+
+
+# ── Agents (claude-dispatcher) ───────────────────────────────────────────────
+
+_SECURITY_VERDICTS = [("Not affected", "2e7d32"), ("Waiting on upstream", "5c8fc2"), ("Next upgrade", "f9a825"),
+                      ("Act now", "c62828")]
+_UPGRADE_VERDICTS = [("Easy", "2e7d32"), ("Needs care", "f9a825"), ("Hold", "c62828")]
+
+
+def _mock_agent(name: str, description: str, project: int, egress: list[str], verdicts) -> dict:
+    return {
+        "name": name,
+        "description": description,
+        "tools": ["WebSearch", "WebFetch", "Read", "Grep", "Glob"],
+        "egress": ["api.anthropic.com", *egress],
+        "model": None,
+        "runtime": None,
+        "customImage": False,
+        "limits": {"maxTurns": 30, "timeoutMinutes": 20, "memory": "2g", "cpus": 1.0, "runsPerDay": None,
+                   "maxConcurrent": 1},
+        "triggers": {"vikunja": {"projects": [project], "users": ["chris@acbc.house", "adam@acbc.house"]}},
+        "output": {"vikunja": {"buckets": {"working": "Assessing", "replied": "Done"},
+                               "verdicts": [{"name": v, "color": c} for v, c in verdicts]}},
+    }
+
+
+_MOCK_RUNS = [
+    # id, agent, title, status, minutes ago, took (s), turns, cost, verdict
+    ("4f1c2a9b7e01", "security", "Servo: 46 open security findings", "running", 2, None, None, None, None),
+    ("a83e5d10c2f4", "upgrade", "tandoor: 2.1.3 → 2.1.4", "queued", 1, None, None, None, None),
+    ("dcdeee175c3c", "security", "Servo: 46 open security findings", "done", 55, 212, 14, 0.61, "Waiting on upstream"),
+    ("9b20e4c7a1d3", "upgrade", "jellyfin: 10.11.2 → 10.11.4", "done", 180, 141, 9, 0.38, "Easy"),
+    ("1e7f9a3c5b28", "security", "Immich: 12 open security findings", "done", 300, 260, 18, 0.84, "Next upgrade"),
+    ("6c4d8b2e0f17", "upgrade", "home-assistant: 2026.11.3 → 2026.12.0", "done", 1440, 330, 22, 1.12, "Needs care"),
+    ("e2a9c7f5d3b1", "security", "Caddy: 3 open security findings", "failed", 1500, 1200, None, None, None),
+    ("38b1f6d4a9e2", "security", "Vikunja: 7 open security findings", "done", 2900, 175, 11, 0.47, "Not affected"),
+    ("7d5e3c1b9f40", "upgrade", "caddy: 2.10.2 → 2.11.0", "done", 4300, 205, 13, 0.55, "Hold"),
+]
+
+_MOCK_RESULTS = {
+    "dcdeee175c3c": (
+        "Verdict: Waiting on upstream. The two reachable findings are in OpenSSL 3.0.15 in the base image, and the "
+        "newest Servo image still ships it.\n\n"
+        "- CVE-2026-1102 (OpenSSL, High): affects TLS clients; Servo makes outbound TLS calls to fetch feeds, so it "
+        "is reachable, but needs a malicious server. Fixed in Debian's 3.0.16-1, not yet in any Servo image.\n"
+        "- The other 44 are in perl, ncurses and util-linux in the base image, which Servo never runs. Suggest one "
+        "ignore entry per package in cve-scanner/ignore.yaml.\n"
+        "- Servo is tailnet only, which keeps the exposure low."
+    ),
+    "e2a9c7f5d3b1": "Stopped after 20 minutes.",
+}
+
+
+def _mock_run(row, with_result: bool) -> dict:
+    rid, agent, title, status, ago, took, turns, cost, verdict = row
+    created = datetime.now(timezone.utc).replace(microsecond=0) - timedelta(minutes=ago)
+    started = created + timedelta(seconds=4) if status != "queued" else None
+    finished = started + timedelta(seconds=took) if took is not None and started else None
+    run = {
+        "id": rid, "profile": agent, "trigger": "vikunja.task.created", "taskId": 100 + len(rid) + ago % 97,
+        "title": title, "requestedBy": "chris@acbc.house", "status": status, "createdAt": created.isoformat(),
+        "startedAt": started.isoformat() if started else None, "finishedAt": finished.isoformat() if finished else None,
+        "turns": turns, "costUsd": cost, "verdict": verdict,
+    }
+    if with_result:
+        run["result"] = _MOCK_RESULTS.get(rid) or (f"Verdict: {verdict}. Looks fine." if verdict else None)
+    return run
+
+
+def _mock_agents() -> list[dict]:
+    security = _mock_agent("security", "Assesses one service's open CVE findings. No repository, read-only tools.", 5,
+                           ["github.com", "api.osv.dev", "nvd.nist.gov", "cisa.gov", "api.first.org"],
+                           _SECURITY_VERDICTS)
+    upgrade = _mock_agent("upgrade", "Assesses one image upgrade. No repository, read-only tools.", 2,
+                          ["github.com", "hub.docker.com", "api.osv.dev", "jellyfin.org", "home-assistant.io"],
+                          _UPGRADE_VERDICTS)
+    out = []
+    for a in (security, upgrade):
+        mine = [r for r in _MOCK_RUNS if r[1] == a["name"]]
+        week = [r for r in mine if r[4] < 7 * 1440]
+        a["week"] = {"runs": len(week), "failed": sum(r[3] == "failed" for r in week),
+                     "costUsd": round(sum(r[7] or 0 for r in week), 2)}
+        a["runsToday"] = sum(r[4] < 600 for r in mine)
+        a["lastRun"] = _mock_run(mine[0], with_result=False)
+        out.append(a)
+    return out
+
+
+def agents(agent: str | None = None, status: str | None = None) -> dict:
+    runs = [_mock_run(r, with_result=False) for r in _MOCK_RUNS
+            if (not agent or r[1] == agent) and (not status or r[3] == status)]
+    return {"enabled": True, "agents": _mock_agents(),
+            "limits": {"jobsPerDay": 20, "maxConcurrent": 1, "runsToday": 4, "queued": 1, "running": 1},
+            "runs": runs, "signozUrl": "https://monitoring.example"}
+
+
+def agent_run(run_id: str) -> dict | None:
+    row = next((r for r in _MOCK_RUNS if r[0] == run_id), None)
+    if row is None:
+        return None
+    agent = next(a for a in _mock_agents() if a["name"] == row[1])
+    return {"enabled": True, "run": _mock_run(row, with_result=True), "agent": agent,
+            "cardUrl": f"https://board.example/tasks/{row[0][:3]}", "logsUrl": "https://monitoring.example/logs"}

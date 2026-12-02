@@ -51,6 +51,7 @@ class Dispatcher:
         self.vikunja = vikunja
         self.runner = runner
         self.jobs_per_day = jobs_per_day
+        self.max_concurrent = max_concurrent
         self.store = store
         # Runs wait here, queued, for a free slot: one global, one per profile.
         self.slots = asyncio.Semaphore(max_concurrent)
@@ -163,6 +164,34 @@ def warm_images(images: Images, cfg: Config) -> None:
         log.exception("couldn't build the job images at startup")
 
 
+def agent_json(profile: Profile) -> dict:
+    """An agent's settings as the dashboard shows them."""
+    return {
+        "name": profile.name,
+        "description": profile.description,
+        "tools": list(profile.allowed_tools),
+        "egress": list(profile.all_egress),
+        "model": profile.model,
+        "runtime": profile.runtime,
+        "custom_image": profile.image_dir is not None,
+        "limits": {
+            "max_turns": profile.max_turns,
+            "timeout_minutes": profile.timeout_minutes,
+            "memory": profile.memory,
+            "cpus": profile.cpus,
+            "runs_per_day": profile.runs_per_day,
+            "max_concurrent": profile.max_concurrent,
+        },
+        "triggers": {"vikunja": {"projects": [], "users": list(profile.allowed_users)}},
+        "output": {
+            "vikunja": {
+                "buckets": {"working": profile.working_bucket, "replied": profile.replied_bucket},
+                "verdicts": [{"name": v, "color": verdict_color(profile.verdicts, v)} for v in profile.verdicts],
+            }
+        },
+    }
+
+
 def bearer_ok(expected: str | None, header: str | None) -> bool:
     if not expected or not header or not header.startswith("Bearer "):
         return False
@@ -248,6 +277,31 @@ def create_app(dispatcher: Dispatcher | None = None, secret: str | None = None, 
         if not bearer_ok(state["runs_token"], request.headers.get("Authorization")):
             raise HTTPException(status_code=401)
         return state["dispatcher"]
+
+    @app.get("/agents")
+    async def list_agents(request: Request) -> dict:
+        d = check_runs_auth(request)
+        week = start_of_day() - dt.timedelta(days=6)
+        stats = d.store.stats_since(week)
+        today = d.store.stats_since(start_of_day())
+        last = d.store.last_runs()
+        agents = []
+        for name, profile in d.cfg.profiles.items():
+            a = agent_json(profile)
+            a["triggers"]["vikunja"]["projects"] = sorted(p for p, n in d.cfg.projects.items() if n == name)
+            a["week"] = stats.get(name, {"runs": 0, "failed": 0, "cost_usd": 0.0})
+            a["runs_today"] = today.get(name, {}).get("runs", 0)
+            a["last_run"] = last[name].to_json(with_result=False) if name in last else None
+            agents.append(a)
+        return {
+            "agents": agents,
+            "limits": {
+                "jobs_per_day": d.jobs_per_day,
+                "max_concurrent": d.max_concurrent,
+                "runs_today": sum(s["runs"] for s in today.values()),
+                **d.store.active(),
+            },
+        }
 
     @app.get("/runs")
     async def list_runs(request: Request, profile: str | None = None, status: str | None = None, limit: int = 50) -> dict:
