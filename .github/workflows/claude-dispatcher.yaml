@@ -10,11 +10,22 @@ on:
 jobs:
   test:
     runs-on: ubuntu-latest
+    services:
+      # The run table's tests need a real Postgres.
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_PASSWORD: test
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd pg_isready --health-interval 2s --health-timeout 5s --health-retries 15
     steps:
       - uses: actions/checkout@v4
       - uses: astral-sh/setup-uv@v6
       - name: Dispatcher tests
         working-directory: claude-dispatcher/app
+        env:
+          TEST_DATABASE_URL: postgresql://postgres:test@localhost:5432/postgres
         run: uv run pytest -q
       - uses: actions/setup-node@v4
         with:

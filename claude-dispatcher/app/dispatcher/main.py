@@ -88,10 +88,9 @@ def reply_text(profile: Profile, result: JobResult, run_id: str = "") -> str:
     return f"{text}\n\n— {footer(profile, result, run_id)}"
 
 
-def start_of_day() -> str:
-    """Midnight UTC today, as stored timestamps are written: daily limits count from it."""
-    today = dt.datetime.now(dt.UTC).date()
-    return dt.datetime.combine(today, dt.time(), dt.UTC).isoformat(timespec="seconds")
+def start_of_day() -> dt.datetime:
+    """Midnight UTC today: daily limits count from it."""
+    return dt.datetime.combine(dt.datetime.now(dt.UTC).date(), dt.time(), dt.UTC)
 
 
 class Dispatcher:
@@ -102,13 +101,13 @@ class Dispatcher:
         runner: Runner,
         jobs_per_day: int,
         max_concurrent: int,
-        store: Store | None = None,
+        store: Store,
     ):
         self.cfg = cfg
         self.vikunja = vikunja
         self.runner = runner
         self.jobs_per_day = jobs_per_day
-        self.store = store or Store(":memory:")
+        self.store = store
         # Runs wait here, queued, for a free slot: one global, one per profile.
         self.slots = asyncio.Semaphore(max_concurrent)
         self.profile_slots = {name: asyncio.Semaphore(p.max_concurrent) for name, p in cfg.profiles.items()}
@@ -224,7 +223,9 @@ def create_app(dispatcher: Dispatcher | None = None, secret: str | None = None, 
     async def lifespan(_app: FastAPI):
         if state["dispatcher"] is None:
             cfg = config_mod.load(Path(os.environ.get("PROFILES_PATH", "/config/profiles.yaml")))
-            store = Store(os.environ.get("RUNS_DB", "/data/runs.db"))
+            # Empty means libpq's own PGHOST/PGUSER/PGPASSWORD/PGDATABASE, which is
+            # how compose.yaml sets it (the generated password isn't URL-safe).
+            store = Store(os.environ.get("RUNS_DATABASE_URL", ""))
             if n := store.fail_unfinished():
                 log.warning("marked %d run(s) left unfinished by the last restart as failed", n)
             state["dispatcher"] = Dispatcher(

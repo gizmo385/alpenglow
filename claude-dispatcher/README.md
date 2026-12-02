@@ -67,7 +67,7 @@ since removing a proxy cuts off its job.
 
 ```sh
 cp .env.example .env
-sudo install -d -o claude-jobs -g claude-jobs data   # the run table lives here
+../postgres/create_service_db.sh claude_dispatcher   # the run table lives here
 sudo docker compose up -d --build
 ```
 
@@ -75,6 +75,7 @@ sudo docker compose up -d --build
 - `JOBS_UID` / `JOBS_GID` from `id claude-jobs`.
 - `CLAUDE_CODE_OAUTH_TOKEN` from `claude setup-token`, run anywhere you're
   signed in to Claude.
+- `PGPASSWORD`: the password `create_service_db.sh` printed.
 - `WEBHOOK_SECRET`: any random string, e.g. `openssl rand -hex 32`.
 - `RUNS_API_TOKEN` (optional): turns on the read-only runs API for the
   dashboard. Any random string, e.g. `openssl rand -hex 32`.
@@ -143,7 +144,8 @@ comments in that file for each setting.
 ## Runs
 
 Every job the dispatcher accepts is a row in the run table
-(`data/runs.db`, SQLite): its id, profile, trigger, card, who asked, status
+(`runs`, in the `claude_dispatcher` database on the shared Postgres, so the
+nightly backup covers it): its id, profile, trigger, card, who asked, status
 (queued, running, done or failed), timings, turns, cost, verdict, and Claude's
 reply. Daily limits and "one job per card" are counted from it. A run left
 queued or running by a restart is marked failed when the dispatcher starts
@@ -155,7 +157,7 @@ With `RUNS_API_TOKEN` set, it's readable with that token as a bearer token:
 - `GET /runs/<id>`: one run, with Claude's reply.
 
 ```sh
-sudo sqlite3 data/runs.db "SELECT id, profile, status, title, verdict FROM runs ORDER BY created_at DESC LIMIT 10"
+sudo docker exec -it postgres-postgres-1 psql -U claude_dispatcher claude_dispatcher -c "SELECT id, profile, status, title, verdict FROM runs ORDER BY created_at DESC LIMIT 10"
 ```
 
 ## Telemetry

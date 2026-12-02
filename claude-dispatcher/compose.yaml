@@ -13,14 +13,15 @@ services:
     environment:
       DOCKER_HOST: unix:///run/jobs-docker.sock
       PROFILES_PATH: /config/profiles.yaml
-      # The run table (SQLite). ./data must be owned by claude-jobs; see README.
-      RUNS_DB: /data/runs.db
+      # The run table, on the shared Postgres. PGPASSWORD comes from .env.
+      PGHOST: postgres.postgres
+      PGDATABASE: claude_dispatcher
+      PGUSER: claude_dispatcher
       VIKUNJA_API_URL: http://vikunja:3456/api/v1
       # Where the egress proxy relays job metrics. Unset, jobs send no telemetry.
       OTLP_UPSTREAM: https://otlp.acbc.house
     volumes:
       - ./profiles.yaml:/config/profiles.yaml:ro
-      - ./data:/data
       - /run/user/${JOBS_UID}/docker.sock:/run/jobs-docker.sock
     read_only: true
     cap_drop: [ALL]
@@ -30,7 +31,11 @@ services:
       # nothing else needs to reach it.
       board:
         aliases: [claude-dispatcher]
+      # The shared Postgres, for the run table.
+      postgres:
 
 networks:
   board:
+    external: true
+  postgres:
     external: true
