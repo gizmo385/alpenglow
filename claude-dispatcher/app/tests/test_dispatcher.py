@@ -557,3 +557,32 @@ def test_vikunja_move_and_label():
         ("PUT", "/api/v1/labels", {"title": "Verdict: Hold", "hex_color": "c62828"}),
         ("PUT", "/api/v1/tasks/42/labels", {"label_id": 10}),
     ]
+
+
+def test_a_busy_profile_doesnt_hold_up_others():
+    busy = Profile(name="busy")
+    other = Profile(name="other")
+    cfg = Config(profiles={"busy": busy, "other": other}, projects={7: "busy", 8: "other"})
+    order = []
+
+    class SlowRunner(FakeRunner):
+        def run(self, profile, prompt, run_id="", trigger=""):
+            order.append(profile.name)
+            return self.result
+
+    d = Dispatcher(cfg, FakeVikunja(), SlowRunner(), jobs_per_day=10, max_concurrent=2)
+
+    async def go():
+        await d.profile_slots["busy"].acquire()  # a busy job already running
+        t1 = parse(event("task.created", task_id=1))
+        t2 = parse(event("task.created", project_id=8, task_id=2))
+        p1, _, r1 = d.accept(t1)
+        p2, _, r2 = d.accept(t2)
+        waiting = asyncio.create_task(d.handle(t1, p1, r1))
+        await d.handle(t2, p2, r2)
+        assert order == ["other"] and d.store.get(r1).status == "queued"
+        d.profile_slots["busy"].release()
+        await waiting
+        assert order == ["other", "busy"]
+
+    asyncio.run(go())

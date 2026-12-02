@@ -172,7 +172,10 @@ class Dispatcher:
                 history = [html_to_text(c.get("comment")) for c in comments[-MAX_CONTEXT_COMMENTS:]]
             await self.vikunja.comment(trigger.task_id, f"Working on this ({profile.name} profile, run {run_id}).")
             await self._move(trigger, profile.working_bucket)
-            async with self.slots, self.profile_slots.setdefault(profile.name, asyncio.Semaphore(profile.max_concurrent)):
+            # The profile's slot first: waiting on the global one while holding
+            # it is fine, but the other way round would block other profiles.
+            profile_slot = self.profile_slots.setdefault(profile.name, asyncio.Semaphore(profile.max_concurrent))
+            async with profile_slot, self.slots:
                 self.store.start(run_id)
                 result = await asyncio.to_thread(
                     self.runner.run,
