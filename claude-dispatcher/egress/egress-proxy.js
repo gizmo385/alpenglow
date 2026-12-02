@@ -11,6 +11,12 @@
 // Caddy, so a plain allowlist entry would let a job pick any internal site by
 // Host header; here the job only ever chooses the body.
 //
+// With OTLP_UPSTREAM set it also sends its own allow and deny decisions there
+// as OTLP logs (service.name=claude-egress, job.profile=EGRESS_PROFILE), every
+// few seconds, so they can be read in SigNoz next to the job's own telemetry.
+// Alloy only collects logs from the main Docker daemon, so without this they
+// would stay in `docker logs` on the job daemon.
+//
 // Run by the dispatcher, one per job profile, on the job daemon:
 //   EGRESS_ALLOW=api.anthropic.com,github.com node egress-proxy.js
 
@@ -29,6 +35,12 @@ const OTLP_UPSTREAM = (process.env.OTLP_UPSTREAM || "").replace(/\/$/, "");
 const OTLP_PATHS = ["/v1/metrics", "/v1/logs", "/v1/traces"];
 // Log and span batches carry whole prompts and tool inputs, so they get more room than metrics did.
 const OTLP_MAX_BYTES = 4 * 1024 * 1024;
+const PROFILE = process.env.EGRESS_PROFILE || "";
+// Our own decisions, waiting to be sent as OTLP logs. Bounded so a dead
+// upstream can't grow it without limit; the oldest are dropped first.
+const LOG_FLUSH_MS = 5000;
+const LOG_MAX_PENDING = 1000;
+const pending = [];
 
 function allowed(host) {
   host = host.toLowerCase().replace(/\.$/, "");
@@ -52,7 +64,64 @@ function privateAddress(ip) {
 }
 
 function log(verdict, host, why) {
-  console.log(JSON.stringify({ time: new Date().toISOString(), verdict, host, why }));
+  const record = { time: new Date().toISOString(), verdict, host, why };
+  console.log(JSON.stringify(record));
+  // Relaying telemetry is logged above but not sent on: one record per batch
+  // the job sends would mostly be noise.
+  if (OTLP_UPSTREAM && !(verdict === "allow" && OTLP_PATHS.includes(host))) {
+    pending.push(record);
+    if (pending.length > LOG_MAX_PENDING) pending.shift();
+  }
+}
+
+const str = (v) => ({ stringValue: String(v ?? "") });
+
+// An OTLP/JSON logs request body for our decisions.
+function otlpLogBody(records, profile = PROFILE) {
+  return {
+    resourceLogs: [
+      {
+        resource: {
+          attributes: [
+            { key: "service.name", value: str("claude-egress") },
+            { key: "job.profile", value: str(profile) },
+          ],
+        },
+        scopeLogs: [
+          {
+            scope: { name: "egress-proxy" },
+            logRecords: records.map((r) => ({
+              timeUnixNano: String(BigInt(Date.parse(r.time)) * 1000000n),
+              severityText: r.verdict === "deny" ? "WARN" : "INFO",
+              severityNumber: r.verdict === "deny" ? 13 : 9,
+              body: str(`${r.verdict} ${r.host}${r.why ? ` (${r.why})` : ""}`),
+              attributes: [
+                { key: "egress.verdict", value: str(r.verdict) },
+                { key: "egress.host", value: str(r.host) },
+                { key: "egress.reason", value: str(r.why) },
+              ],
+            })),
+          },
+        ],
+      },
+    ],
+  };
+}
+
+async function flushLogs() {
+  if (!pending.length) return;
+  const batch = pending.splice(0, pending.length);
+  try {
+    const res = await fetch(`${OTLP_UPSTREAM}/v1/logs`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify(otlpLogBody(batch)),
+    });
+    if (!res.ok) console.log(JSON.stringify({ time: new Date().toISOString(), logs: "upstream " + res.status }));
+  } catch (err) {
+    // Not log(): that would queue a record about failing to send records.
+    console.log(JSON.stringify({ time: new Date().toISOString(), logs: "send failed: " + err.message }));
+  }
 }
 
 // Jobs post here directly (NO_PROXY); a client going through HTTP_PROXY would
@@ -131,6 +200,7 @@ server.on("connect", async (req, client, head) => {
 
 if (require.main === module) {
   server.listen(PORT, () => console.log(`egress proxy on :${PORT}, allowing ${ALLOW.join(", ")}`));
+  if (OTLP_UPSTREAM) setInterval(flushLogs, LOG_FLUSH_MS).unref();
 }
 
-module.exports = { allowed, privateAddress, otlpPath };
+module.exports = { allowed, privateAddress, otlpPath, otlpLogBody };

@@ -12,7 +12,17 @@ from fastapi.testclient import TestClient
 
 from dispatcher import config
 from dispatcher.config import Config, Profile
-from dispatcher.jobs import JobResult, Runner, command, container_options, no_result, parse_output
+from docker.errors import NotFound
+
+from dispatcher.jobs import (
+    JobResult,
+    Runner,
+    command,
+    container_options,
+    no_result,
+    parse_output,
+    resource_attributes,
+)
 from dispatcher.main import Dispatcher, build_prompt, create_app, find_verdict, reply_text
 from dispatcher.vikunja import Vikunja, to_html
 from dispatcher.webhook import html_to_text, parse, verify
@@ -112,12 +122,15 @@ def test_container_is_locked_down():
     assert opts["stdin_open"] and "detach" not in opts
 
 
-def test_telemetry_is_opt_in_and_tagged_with_the_profile():
+def test_telemetry_is_opt_in_and_tagged_with_the_run():
     p = Profile(name="test")
     assert "CLAUDE_CODE_ENABLE_TELEMETRY" not in container_options(p, "tok")["environment"]
-    env = container_options(p, "tok", telemetry=True)["environment"]
+    opts = container_options(p, "tok", telemetry=True, run_id="a1b2c3d4e5f6", trigger="vikunja.task.created")
+    env = opts["environment"]
     assert env["CLAUDE_CODE_ENABLE_TELEMETRY"] == "1"
-    assert env["OTEL_RESOURCE_ATTRIBUTES"] == "job.profile=test"
+    assert env["OTEL_RESOURCE_ATTRIBUTES"] == "job.profile=test,job.id=a1b2c3d4e5f6,job.trigger=vikunja.task.created"
+    assert opts["name"] == "claude-job-a1b2c3d4e5f6"
+    assert opts["labels"]["claude-dispatcher.run"] == "a1b2c3d4e5f6"
     assert env["OTEL_EXPORTER_OTLP_ENDPOINT"] == "http://claude-egress-test:3128"
     assert env["NO_PROXY"] == "claude-egress-test"
     assert env["OTEL_METRICS_EXPORTER"] == "otlp"
@@ -125,6 +138,87 @@ def test_telemetry_is_opt_in_and_tagged_with_the_profile():
     assert env["OTEL_LOG_USER_PROMPTS"] == "1" and env["OTEL_LOG_TOOL_DETAILS"] == "1"
     assert env["OTEL_TRACES_EXPORTER"] == "otlp"
     assert env["CLAUDE_CODE_ENHANCED_TELEMETRY_BETA"] == "1"
+
+
+def test_resource_attributes_are_percent_encoded():
+    assert resource_attributes(Profile(name="test"), "abc", "a b,c=d") == "job.profile=test,job.id=abc,job.trigger=a%20b%2Cc%3Dd"
+
+
+class FakeImage:
+    def __init__(self, id):
+        self.id = id
+
+
+class FakeProxy:
+    def __init__(self, labels, status="running"):
+        self.labels, self.status, self.removed = labels, status, False
+
+    def remove(self, force):
+        self.removed = True
+
+
+class EgressContainers:
+    def __init__(self, existing=None, running_jobs=()):
+        self.existing, self.running_jobs = existing, list(running_jobs)
+        self.created: list[dict] = []
+
+    def get(self, name):
+        if self.existing is None:
+            raise NotFound("no proxy")
+        return self.existing
+
+    def list(self, filters):
+        return self.running_jobs
+
+    def create(self, **kwargs):
+        self.created.append(kwargs)
+        return type("C", (), {"start": lambda self: None})()
+
+
+class EgressClient:
+    def __init__(self, containers, image_id="sha256:new"):
+        self.containers = containers
+        net = type("N", (), {"connect": lambda self, c, aliases: None})()
+        self.networks = type("Nets", (), {"get": lambda self, name: net})()
+        self.images = type("Imgs", (), {"get": lambda self, name: FakeImage(image_id)})()
+
+
+def egress_runner(containers, image_id="sha256:new"):
+    return Runner("tok", client=EgressClient(containers, image_id), otlp_upstream="https://otlp.example")
+
+
+def test_egress_proxy_runs_from_its_own_image():
+    c = EgressContainers()
+    egress_runner(c).ensure_egress(Profile(name="test", egress=("github.com",)))
+    created = c.created[0]
+    assert created["image"] == "claude-egress:local" and "entrypoint" not in created
+    assert created["environment"]["EGRESS_ALLOW"] == "api.anthropic.com,github.com"
+    assert created["environment"]["EGRESS_PROFILE"] == "test"
+
+
+def test_a_new_proxy_image_replaces_an_idle_proxy():
+    old = FakeProxy({"claude-dispatcher.allow": "stale"})
+    c = EgressContainers(existing=old)
+    egress_runner(c).ensure_egress(Profile(name="test"))
+    assert old.removed and len(c.created) == 1
+
+
+def test_an_out_of_date_proxy_is_kept_while_a_job_uses_it():
+    old = FakeProxy({"claude-dispatcher.allow": "stale"})
+    c = EgressContainers(existing=old, running_jobs=[object()])
+    egress_runner(c).ensure_egress(Profile(name="test"))
+    assert not old.removed and c.created == []
+
+
+def test_an_up_to_date_proxy_is_left_alone():
+    c = EgressContainers()
+    r = egress_runner(c)
+    r.ensure_egress(Profile(name="test"))
+    digest = c.created[0]["labels"]["claude-dispatcher.allow"]
+    current = FakeProxy({"claude-dispatcher.allow": digest})
+    c2 = EgressContainers(existing=current)
+    egress_runner(c2).ensure_egress(Profile(name="test"))
+    assert not current.removed and c2.created == []
 
 
 def test_parse_output():
@@ -247,9 +341,11 @@ class FakeRunner:
     def __init__(self, result=JobResult("Looks safe.", False, 2, 0.05)):
         self.result = result
         self.prompts: list[str] = []
+        self.runs: list[tuple[str, str]] = []
 
-    def run(self, profile, prompt):
+    def run(self, profile, prompt, run_id="", trigger=""):
         self.prompts.append(prompt)
+        self.runs.append((run_id, trigger))
         return self.result
 
 
@@ -275,8 +371,10 @@ def test_handle_posts_ack_and_reply():
     profile, _ = d.accept(trigger)
     asyncio.run(d.handle(trigger, profile))
     assert [t for t, _ in v.posted] == [42, 42]
-    assert v.posted[0][1].startswith("Working on this")
-    assert v.posted[1][1] == "Looks safe.\n\n— Claude, test profile · 2 turns · $0.05 API-equivalent"
+    run_id, trigger_name = r.runs[0]
+    assert len(run_id) == 12 and trigger_name == "vikunja.task.comment.created"
+    assert v.posted[0][1] == f"Working on this (test profile, run {run_id})."
+    assert v.posted[1][1] == f"Looks safe.\n\n— Claude, test profile · run {run_id} · 2 turns · $0.05 API-equivalent"
     assert "first look: fine" in r.prompts[0] and "and the app?" in r.prompts[0]
     assert d.active == set()
 

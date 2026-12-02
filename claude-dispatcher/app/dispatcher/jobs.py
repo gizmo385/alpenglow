@@ -5,15 +5,19 @@ full control of it isn't root on the host. Each profile gets:
 
 * an internal network ``claude-jobs-<profile>`` with no route out, and
 * an egress proxy ``claude-egress-<profile>`` on that network and on
-  ``claude-egress-out``, allowing HTTPS only to the profile's hosts.
+  ``claude-egress-out``, allowing HTTPS only to the profile's hosts. It runs
+  from its own image (``egress/``), not the job image, and is recreated when
+  its allowlist, the OTLP upstream or that image changes.
 
 A job container joins only its profile's internal network, so the proxy is
 its one way out. It runs as uid 1000 with no capabilities, a read-only root
 filesystem, tmpfs for $HOME and /work, no host mounts and no secrets other
 than the Claude token.
 
-With an OTLP upstream configured, jobs also send Claude Code's metrics, tagged
-``job.profile=<profile>``, through that proxy (see ``egress-proxy.js``).
+Every run has an id. With an OTLP upstream configured, jobs send Claude Code's
+telemetry through that proxy (see ``egress-proxy.js``), tagged
+``job.profile``, ``job.id`` and ``job.trigger``, so one run can be found in
+SigNoz from the id in its card comment.
 """
 
 from __future__ import annotations
@@ -21,8 +25,10 @@ from __future__ import annotations
 import hashlib
 import json
 import logging
+import secrets
 import socket
 from dataclasses import dataclass
+from urllib.parse import quote
 
 import docker
 from docker.errors import NotFound
@@ -35,6 +41,12 @@ log = logging.getLogger("dispatcher.jobs")
 LABEL = "claude-dispatcher"
 OUT_NETWORK = "claude-egress-out"
 PROXY_PORT = 3128
+EGRESS_IMAGE = "claude-egress:local"
+
+
+def new_run_id() -> str:
+    """A short random id for one run, shown in its comment and on its telemetry."""
+    return secrets.token_hex(6)
 
 
 @dataclass(frozen=True)
@@ -70,7 +82,15 @@ def command(profile: Profile) -> list[str]:
     return cmd
 
 
-def telemetry_env(profile: Profile, proxy: str) -> dict[str, str]:
+def resource_attributes(profile: Profile, run_id: str, trigger: str = "") -> str:
+    """OTEL_RESOURCE_ATTRIBUTES: comma-separated key=value, values percent-encoded."""
+    attrs = {"job.profile": profile.name, "job.id": run_id}
+    if trigger:
+        attrs["job.trigger"] = trigger
+    return ",".join(f"{k}={quote(v, safe='')}" for k, v in attrs.items())
+
+
+def telemetry_env(profile: Profile, proxy: str, run_id: str = "", trigger: str = "") -> dict[str, str]:
     return {
         "CLAUDE_CODE_ENABLE_TELEMETRY": "1",
         "OTEL_METRICS_EXPORTER": "otlp",
@@ -85,23 +105,27 @@ def telemetry_env(profile: Profile, proxy: str) -> dict[str, str]:
         "OTEL_TRACES_EXPORTER": "otlp",
         "OTEL_EXPORTER_OTLP_PROTOCOL": "http/protobuf",
         "OTEL_EXPORTER_OTLP_ENDPOINT": proxy,
-        "OTEL_RESOURCE_ATTRIBUTES": f"job.profile={profile.name}",
+        "OTEL_RESOURCE_ATTRIBUTES": resource_attributes(profile, run_id, trigger),
         # Otherwise the exporter asks the proxy to CONNECT to itself.
         "NO_PROXY": proxy_name(profile),
     }
 
 
-def container_options(profile: Profile, token: str, telemetry: bool = False) -> dict:
+def container_options(
+    profile: Profile, token: str, telemetry: bool = False, run_id: str = "", trigger: str = ""
+) -> dict:
     proxy = f"http://{proxy_name(profile)}:{PROXY_PORT}"
+    run_id = run_id or new_run_id()
     return dict(
         image=profile.image,
+        name=f"claude-job-{run_id}",
         user="1000:1000",
         environment={
             "CLAUDE_CODE_OAUTH_TOKEN": token,
             "HTTPS_PROXY": proxy,
             "HTTP_PROXY": proxy,
             "NO_PROXY": "",
-            **(telemetry_env(profile, proxy) if telemetry else {}),
+            **(telemetry_env(profile, proxy, run_id, trigger) if telemetry else {}),
         },
         network=job_network(profile),
         read_only=True,
@@ -116,7 +140,7 @@ def container_options(profile: Profile, token: str, telemetry: bool = False) -> 
         mem_limit=profile.memory,
         nano_cpus=int(profile.cpus * 1e9),
         runtime=profile.runtime,
-        labels={LABEL: "job", f"{LABEL}.profile": profile.name},
+        labels={LABEL: "job", f"{LABEL}.profile": profile.name, f"{LABEL}.run": run_id},
         # The prompt is written to stdin. Created without detach, docker-py
         # also sets StdinOnce, so stdin closes once the prompt is all sent.
         stdin_open=True,
@@ -168,9 +192,16 @@ def parse_output(stdout: str) -> JobResult:
 
 
 class Runner:
-    def __init__(self, token: str, client: docker.DockerClient | None = None, otlp_upstream: str | None = None):
+    def __init__(
+        self,
+        token: str,
+        client: docker.DockerClient | None = None,
+        otlp_upstream: str | None = None,
+        egress_image: str = EGRESS_IMAGE,
+    ):
         self.token = token
         self.otlp_upstream = otlp_upstream
+        self.egress_image = egress_image
         self.client = client or docker.from_env()
 
     # ── egress ───────────────────────────────────────────────────────────
@@ -182,11 +213,26 @@ class Runner:
             log.info("creating network %s (internal=%s)", name, internal)
             return self.client.networks.create(name, driver="bridge", internal=internal, labels={LABEL: "network"})
 
+    def _job_running(self, profile: Profile) -> bool:
+        running = self.client.containers.list(filters={"label": [f"{LABEL}=job", f"{LABEL}.profile={profile.name}"]})
+        return bool(running)
+
     def ensure_egress(self, profile: Profile) -> None:
-        """Make sure the profile's network and proxy exist with its current allowlist."""
+        """Make sure the profile's network and proxy exist with its current
+        allowlist, OTLP upstream and proxy image.
+
+        A proxy that's out of date is replaced, unless a job of this profile is
+        still running through it: removing it would cut that job off, so it's
+        kept until the next run finds the profile idle."""
         allow = ",".join(profile.all_egress)
         upstream = self.otlp_upstream or ""
-        digest = hashlib.sha256(f"{allow}|{upstream}".encode()).hexdigest()[:12]
+        try:
+            image_id = self.client.images.get(self.egress_image).id
+        except NotFound:
+            raise RuntimeError(
+                f"the egress proxy image {self.egress_image} isn't built on the job daemon; run ./rebuild-job-image.sh"
+            ) from None
+        digest = hashlib.sha256(f"{allow}|{upstream}|{image_id}".encode()).hexdigest()[:12]
         jobs_net = self._network(job_network(profile), internal=True)
         self._network(OUT_NETWORK, internal=False)
         name = proxy_name(profile)
@@ -194,15 +240,22 @@ class Runner:
             existing = self.client.containers.get(name)
             if existing.labels.get(f"{LABEL}.allow") == digest and existing.status == "running":
                 return
+            if existing.status == "running" and self._job_running(profile):
+                log.info("%s is out of date but a %s job is using it; replacing it after", name, profile.name)
+                return
             existing.remove(force=True)
         except NotFound:
             pass
         log.info("starting %s allowing %s", name, allow)
         proxy = self.client.containers.create(
-            image=profile.image,
+            image=self.egress_image,
             name=name,
-            entrypoint=["node", "/opt/egress-proxy.js"],
-            environment={"EGRESS_ALLOW": allow, "EGRESS_PORT": str(PROXY_PORT), "OTLP_UPSTREAM": upstream},
+            environment={
+                "EGRESS_ALLOW": allow,
+                "EGRESS_PORT": str(PROXY_PORT),
+                "EGRESS_PROFILE": profile.name,
+                "OTLP_UPSTREAM": upstream,
+            },
             user="1000:1000",
             read_only=True,
             cap_drop=["ALL"],
@@ -218,9 +271,12 @@ class Runner:
 
     # ── jobs ─────────────────────────────────────────────────────────────
 
-    def run(self, profile: Profile, prompt: str) -> JobResult:
+    def run(self, profile: Profile, prompt: str, run_id: str = "", trigger: str = "") -> JobResult:
+        run_id = run_id or new_run_id()
         self.ensure_egress(profile)
-        options = container_options(profile, self.token, telemetry=bool(self.otlp_upstream))
+        options = container_options(
+            profile, self.token, telemetry=bool(self.otlp_upstream), run_id=run_id, trigger=trigger
+        )
         container = self.client.containers.create(command=command(profile), **options)
         try:
             self._start_with_stdin(container, prompt.encode())
@@ -239,8 +295,8 @@ class Runner:
                 except NotFound:
                     oom = False
                 code = status.get("StatusCode") if isinstance(status, dict) else None
-                log.warning("job for %s returned no result (exit %s, oom=%s): %s",
-                            profile.name, code, oom, tail(stderr, 5))
+                log.warning("run %s (%s) returned no result (exit %s, oom=%s): %s",
+                            run_id, profile.name, code, oom, tail(stderr, 5))
                 result = no_result(stdout, stderr, code, oom)
             return result
         finally:

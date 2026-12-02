@@ -19,7 +19,7 @@ Vikunja ──webhook──▶ dispatcher ──job daemon (rootless)──▶ c
 | No secrets | Nothing from the host is mounted. The only secret a job gets is the Claude token. |
 | Container | uid 1000, `cap_drop: ALL`, `no-new-privileges`, read-only root, tmpfs for `$HOME` and `/work`, memory/CPU/PID limits, time limit. Optional gVisor (`runtime: runsc` in a profile). |
 | Network | Each profile has an internal network with no route out. Its egress proxy allows HTTPS only to `api.anthropic.com` plus the profile's `egress` hosts, and refuses any name that resolves to a LAN, loopback or Tailnet address. |
-| Telemetry | With `OTLP_UPSTREAM` set, the egress proxy relays `POST /v1/metrics`, `/v1/logs` and `/v1/traces` (up to 4 MiB each) to that one URL and nothing else, so this opens no path to the internet. Logs and spans include full prompts (card text), tool inputs and tool results, so anyone who can read SigNoz can read what jobs saw and did, and the OTLP endpoint has no auth on the tailnet. A job could still forge its own telemetry, which at worst skews a dashboard or pollutes the logs. |
+| Telemetry | Every run has an id, shown in its card comments and on its telemetry. With `OTLP_UPSTREAM` set, the egress proxy relays `POST /v1/metrics`, `/v1/logs` and `/v1/traces` (up to 4 MiB each) to that one URL and nothing else, so this opens no path to the internet. Logs and spans include full prompts (card text), tool inputs and tool results, so anyone who can read SigNoz can read what jobs saw and did, and the OTLP endpoint has no auth on the tailnet. A job could still forge its own telemetry, which at worst skews a dashboard or pollutes the logs. The proxy also sends its own allow and deny decisions there as logs. |
 | Who can start jobs | Webhooks must carry Vikunja's HMAC signature. A card's **project** picks its profile in `profiles.yaml`; a card can't choose. `allowed_users` limits who can start jobs per profile. |
 | Runaway use | `JOBS_PER_DAY` and `MAX_CONCURRENT_JOBS` in `.env`; one job per card at a time. |
 | Untrusted output | Claude's reply is posted as escaped text, never HTML, and a reply can't start with `@claude`, so it can't trigger another job. |
@@ -46,18 +46,22 @@ ls -l /run/user/$(id -u claude-jobs)/docker.sock   # should exist
 Optional gVisor: install `runsc` and register it with the rootless daemon,
 then set `runtime: runsc` in `profiles.yaml`.
 
-### 2. Build the job image on that daemon
+### 2. Build the job and egress proxy images on that daemon
 
 ```sh
-JOBS_DOCKER="unix:///run/user/$(id -u claude-jobs)/docker.sock"
-tar -C job -c . | sudo -u claude-jobs env DOCKER_HOST=$JOBS_DOCKER docker build -t claude-job:local -
+./rebuild-job-image.sh
 ```
 
-After changing `job/` (for example to bump `CLAUDE_CODE_VERSION` or edit
-`egress-proxy.js`), run `./rebuild-job-image.sh`. It rebuilds the image and
-removes the `claude-egress-*` containers, which run from this image too and
-are otherwise only recreated when their allowlist or `OTLP_UPSTREAM` changes.
-It won't remove them while a job is running.
+It builds `claude-job:local` from `job/` (Claude Code, which jobs run) and
+`claude-egress:local` from `egress/` (the proxy in front of them). They're
+separate so that updating Claude Code never touches the proxy.
+
+Run it again after changing either folder, for example to bump
+`CLAUDE_CODE_VERSION` or edit `egress-proxy.js`. Nothing else is needed: the
+next job uses the new job image, and the dispatcher replaces each profile's
+`claude-egress-<profile>` proxy when the proxy image, the allowlist or
+`OTLP_UPSTREAM` changes. It waits until no job of that profile is running,
+since removing a proxy cuts off its job.
 
 ### 3. Configure and start the dispatcher
 
@@ -107,8 +111,9 @@ answer.
   "bad or missing signature" means the webhook secret doesn't match, and
   "has no profile" means the project isn't mapped.
 - **The job can't reach a site:** the egress proxy logs each allow and deny.
-  `sudo -u claude-jobs env DOCKER_HOST=$JOBS_DOCKER docker logs claude-egress-<profile>`
-  (`JOBS_DOCKER` as in step 2).
+  With `OTLP_UPSTREAM` set they're in SigNoz's Logs explorer
+  (`service.name = claude-egress`, `job.profile = <profile>`). Otherwise:
+  `sudo -u claude-jobs env DOCKER_HOST=unix:///run/user/$(id -u claude-jobs)/docker.sock docker logs claude-egress-<profile>`.
 - **"The job failed: Claude didn't return a result":** Claude exited without
   printing its JSON result. The comment gives the exit code, says if the job
   ran out of memory, and quotes the end of Claude's stderr. The prompt goes
@@ -136,11 +141,14 @@ comments in that file for each setting.
 
 Jobs send Claude Code's metrics to SigNoz, where they land alongside the
 personal machines' on the "Claude Code Metrics" dashboard. Each one carries
-`job.profile=<profile>`, so `job.profile EXISTS` picks out dispatcher jobs.
+`job.profile=<profile>`, `job.id=<run id>` and `job.trigger` (for example
+`vikunja.task.created`), so `job.profile EXISTS` picks out dispatcher jobs and
+`job.id = <id>` one run. The run id is in the card's "Working on this" comment
+and in the reply's footer.
 Jobs also send Claude Code's events as OTLP logs: each prompt (with its full
 text), API request, tool decision and tool result (with its inputs), and API
 error. In SigNoz's Logs explorer, filter on `job.profile EXISTS` to see them,
-and on `session.id` to follow one job.
+and on `job.id` to follow one run.
 Each prompt also exports a trace (beta) linking it to its API calls and tool
 runs: SigNoz's Traces tab, `service.name = claude-code`, `job.profile EXISTS`.
 A job killed at its time limit may not get to flush its last metrics or logs.
@@ -157,4 +165,5 @@ A job killed at its time limit may not get to flush its last metrics or logs.
 
 ```sh
 cd app && uv run pytest
+(cd egress && node --test)
 ```

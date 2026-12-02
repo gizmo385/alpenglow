@@ -1,4 +1,5 @@
-# The image every Claude job runs in, plus the egress proxy in front of it.
+# The image every Claude job runs in. The egress proxy in front of it has its
+# own image (../egress/).
 # Built on the *job* daemon (rootless), not the main one: see ../README.md.
 FROM node:24-slim
 
@@ -6,8 +7,6 @@ FROM node:24-slim
 ARG CLAUDE_CODE_VERSION=2.1.309
 RUN npm install -g "@anthropic-ai/claude-code@${CLAUDE_CODE_VERSION}" \
     && npm cache clean --force
-
-COPY egress-proxy.js /opt/egress-proxy.js
 
 # The node user (uid 1000). Jobs run with a read-only root filesystem and
 # tmpfs for $HOME and /work.

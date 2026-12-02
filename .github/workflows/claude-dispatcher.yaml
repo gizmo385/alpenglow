@@ -19,6 +19,6 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 24
-      - name: Egress proxy allowlist
-        working-directory: claude-dispatcher/job
+      - name: Egress proxy tests
+        working-directory: claude-dispatcher/egress
         run: node --test
