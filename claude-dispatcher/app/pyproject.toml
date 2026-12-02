@@ -9,6 +9,7 @@ dependencies = [
     "httpx>=0.28",
     "pyyaml>=6.0",
     "docker>=7.1",
+    "psycopg[binary]>=3.2",
 ]
 
 [dependency-groups]

@@ -21,7 +21,7 @@ Vikunja ──webhook──▶ dispatcher ──job daemon (rootless)──▶ c
 | Network | Each profile has an internal network with no route out. Its egress proxy allows HTTPS only to `api.anthropic.com` plus the profile's `egress` hosts, and refuses any name that resolves to a LAN, loopback or Tailnet address. |
 | Telemetry | Every run has an id, shown in its card comments and on its telemetry. With `OTLP_UPSTREAM` set, the egress proxy relays `POST /v1/metrics`, `/v1/logs` and `/v1/traces` (up to 4 MiB each) to that one URL and nothing else, so this opens no path to the internet. Logs and spans include full prompts (card text), tool inputs and tool results, so anyone who can read SigNoz can read what jobs saw and did, and the OTLP endpoint has no auth on the tailnet. A job could still forge its own telemetry, which at worst skews a dashboard or pollutes the logs. The proxy also sends its own allow and deny decisions there as logs. |
 | Who can start jobs | Webhooks must carry Vikunja's HMAC signature. A card's **project** picks its profile in `profiles.yaml`; a card can't choose. `allowed_users` limits who can start jobs per profile. |
-| Runaway use | `JOBS_PER_DAY` and `MAX_CONCURRENT_JOBS` in `.env`; one job per card at a time. |
+| Runaway use | `JOBS_PER_DAY` and `MAX_CONCURRENT_JOBS` in `.env`, and optionally `runs_per_day` and `max_concurrent` per profile; one job per card at a time. They're counted from the run table, so a restart doesn't reset them. |
 | Untrusted output | Claude's reply is posted as escaped text, never HTML, and a reply can't start with `@claude`, so it can't trigger another job. |
 
 The job can read its own Claude token. The egress allowlist is what stops a
@@ -67,6 +67,7 @@ since removing a proxy cuts off its job.
 
 ```sh
 cp .env.example .env
+../postgres/create_service_db.sh claude_dispatcher   # the run table lives here
 sudo docker compose up -d --build
 ```
 
@@ -74,7 +75,10 @@ sudo docker compose up -d --build
 - `JOBS_UID` / `JOBS_GID` from `id claude-jobs`.
 - `CLAUDE_CODE_OAUTH_TOKEN` from `claude setup-token`, run anywhere you're
   signed in to Claude.
+- `PGPASSWORD`: the password `create_service_db.sh` printed.
 - `WEBHOOK_SECRET`: any random string, e.g. `openssl rand -hex 32`.
+- `RUNS_API_TOKEN` (optional): turns on the read-only runs API for the
+  dashboard. Any random string, e.g. `openssl rand -hex 32`.
 - `VIKUNJA_API_TOKEN`: in Vikunja, **Settings → API Tokens**. Vikunja
   doesn't let you change a token's permissions later, so tick all of these
   when you create it:
@@ -136,6 +140,25 @@ A profile can also move cards and label verdicts:
 profile, widening `egress` or `allowed_tools`, or mapping a new project are
 all changes to what Claude can do, so they go through review in git. See the
 comments in that file for each setting.
+
+## Runs
+
+Every job the dispatcher accepts is a row in the run table
+(`runs`, in the `claude_dispatcher` database on the shared Postgres, so the
+nightly backup covers it): its id, profile, trigger, card, who asked, status
+(queued, running, done or failed), timings, turns, cost, verdict, and Claude's
+reply. Daily limits and "one job per card" are counted from it. A run left
+queued or running by a restart is marked failed when the dispatcher starts
+again, because its container is gone.
+
+With `RUNS_API_TOKEN` set, it's readable with that token as a bearer token:
+
+- `GET /runs?profile=&status=&limit=50`: newest first, without replies.
+- `GET /runs/<id>`: one run, with Claude's reply.
+
+```sh
+sudo docker exec -it postgres-postgres-1 psql -U claude_dispatcher claude_dispatcher -c "SELECT id, profile, status, title, verdict FROM runs ORDER BY created_at DESC LIMIT 10"
+```
 
 ## Telemetry
 

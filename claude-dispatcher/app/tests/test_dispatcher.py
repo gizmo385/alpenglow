@@ -1,9 +1,11 @@
 from __future__ import annotations
 
 import asyncio
+import dataclasses
 import hashlib
 import hmac
 import json
+import os
 import textwrap
 from pathlib import Path
 
@@ -24,6 +26,7 @@ from dispatcher.jobs import (
     resource_attributes,
 )
 from dispatcher.main import Dispatcher, build_prompt, create_app, find_verdict, reply_text
+from dispatcher.store import Run, Store, now
 from dispatcher.vikunja import Vikunja, to_html
 from dispatcher.webhook import html_to_text, parse, verify
 
@@ -34,14 +37,54 @@ def sign(body: bytes) -> str:
     return hmac.new(SECRET.encode(), body, hashlib.sha256).hexdigest()
 
 
-def event(name: str, project_id: int = 7, username: str = "chris", comment: str | None = None) -> dict:
+def event(name: str, project_id: int = 7, username: str = "chris", comment: str | None = None, task_id: int = 42) -> dict:
     data = {
-        "task": {"id": 42, "project_id": project_id, "title": "Check Immich", "description": "<p>Is <b>v2.3</b> safe?</p>"},
+        "task": {"id": task_id, "project_id": project_id, "title": "Check Immich", "description": "<p>Is <b>v2.3</b> safe?</p>"},
         "doer": {"username": username},
     }
     if comment is not None:
         data["comment"] = {"comment": comment}
     return {"event_name": name, "time": "2026-11-02T00:00:00Z", "data": data}
+
+
+# ── run store ───────────────────────────────────────────────────────────────
+# The run table needs a real Postgres: TEST_DATABASE_URL (CI starts one).
+# Tests that use it are skipped without it; each starts with an empty table.
+
+DATABASE_URL = os.environ.get("TEST_DATABASE_URL", "")
+_store: Store | None = None
+
+
+def db() -> Store:
+    global _store
+    if not DATABASE_URL:
+        pytest.skip("TEST_DATABASE_URL isn't set")
+    if _store is None:
+        _store = Store(DATABASE_URL)
+    _store._execute("TRUNCATE runs")
+    return _store
+
+
+def test_one_active_run_per_card():
+    store = db()
+    run = Run(id="a", profile="p", trigger="t", task_id=1, title="", requested_by=None, status="queued", created_at=now())
+    assert store.try_create(run)
+    assert not store.try_create(dataclasses.replace(run, id="b"))
+    store.finish("a", failed=False, result="ok")
+    assert store.try_create(dataclasses.replace(run, id="b"))
+    # Runs not tied to a card don't block each other.
+    assert store.try_create(dataclasses.replace(run, id="c", task_id=None))
+    assert store.try_create(dataclasses.replace(run, id="d", task_id=None))
+
+
+def test_results_are_capped_and_times_are_iso():
+    store = db()
+    run = Run(id="a", profile="p", trigger="t", task_id=None, title="", requested_by=None, status="queued", created_at=now())
+    store.try_create(run)
+    store.finish("a", failed=True, result="x" * 30_000)
+    got = store.get("a")
+    assert len(got.result) == 20_000 and got.status == "failed"
+    assert got.to_json()["finished_at"].endswith("+00:00")
 
 
 # ── config ──────────────────────────────────────────────────────────────────
@@ -349,34 +392,58 @@ class FakeRunner:
         return self.result
 
 
-def make(cfg_users=(), per_day=5):
-    cfg = Config(profiles={"test": Profile(name="test", allowed_users=cfg_users)}, projects={7: "test"})
+def make(cfg_users=(), per_day=5, store=None, **profile_kw):
+    cfg = Config(profiles={"test": Profile(name="test", allowed_users=cfg_users, **profile_kw)}, projects={7: "test"})
     v, r = FakeVikunja(), FakeRunner()
-    return Dispatcher(cfg, v, r, jobs_per_day=per_day, max_concurrent=1), v, r
+    return Dispatcher(cfg, v, r, jobs_per_day=per_day, max_concurrent=1, store=store or db()), v, r
+
+
+def accept_and_handle(d, trigger):
+    profile, _, run_id = d.accept(trigger)
+    asyncio.run(d.handle(trigger, profile, run_id))
+    return run_id
 
 
 def test_accept_rules():
-    d, _, _ = make(cfg_users=("chris",), per_day=1)
+    d, _, _ = make(cfg_users=("chris",), per_day=2)
     assert d.accept(parse(event("task.created", project_id=99)))[0] is None
     assert d.accept(parse(event("task.created", username="mallory")))[0] is None
-    assert d.accept(parse(event("task.created")))[0] is not None
+    profile, why, run_id = d.accept(parse(event("task.created")))
+    assert profile is not None and run_id in why
     assert "already" in d.accept(parse(event("task.created")))[1]
-    d.active.clear()
-    assert "daily limit" in d.accept(parse(event("task.created")))[1]
+    d.store.finish(run_id, failed=False, result="ok")
+    assert d.accept(parse(event("task.created")))[0] is not None
+    d.store.finish(d.store.list()[0].id, failed=False, result="ok")
+    assert "daily limit of 2 jobs" in d.accept(parse(event("task.created")))[1]
+
+
+def test_per_profile_daily_limit():
+    d, _, _ = make(runs_per_day=1)
+    assert d.accept(parse(event("task.created", task_id=1)))[0] is not None
+    assert "daily limit of 1 test jobs" in d.accept(parse(event("task.created", task_id=2)))[1]
+
+
+def test_limits_survive_a_restart():
+    d, _, _ = make(per_day=1)
+    run_id = accept_and_handle(d, parse(event("task.created")))
+    again, _, _ = make(per_day=1, store=Store(DATABASE_URL))
+    assert "daily limit" in again.accept(parse(event("task.created", task_id=43)))[1]
+    assert again.store.get(run_id).status == "done"
 
 
 def test_handle_posts_ack_and_reply():
     d, v, r = make()
     trigger = parse(event("task.comment.created", comment="@claude and the app?"))
-    profile, _ = d.accept(trigger)
-    asyncio.run(d.handle(trigger, profile))
+    accept_and_handle(d, trigger)
     assert [t for t, _ in v.posted] == [42, 42]
     run_id, trigger_name = r.runs[0]
     assert len(run_id) == 12 and trigger_name == "vikunja.task.comment.created"
     assert v.posted[0][1] == f"Working on this (test profile, run {run_id})."
     assert v.posted[1][1] == f"Looks safe.\n\n— Claude, test profile · run {run_id} · 2 turns · $0.05 API-equivalent"
     assert "first look: fine" in r.prompts[0] and "and the app?" in r.prompts[0]
-    assert d.active == set()
+    run = d.store.get(run_id)
+    assert run.status == "done" and run.trigger == "vikunja.task.comment.created" and run.task_id == 42
+    assert run.turns == 2 and run.cost_usd == 0.05 and run.result == "Looks safe." and run.started_at and run.finished_at
 
 
 def test_reply_never_starts_with_trigger():
@@ -401,6 +468,44 @@ def test_webhook_endpoint():
     assert client.post("/webhooks/vikunja", content=body, headers={"X-Vikunja-Signature": sign(body)}).status_code == 202
     other = json.dumps(event("task.created", project_id=99)).encode()
     assert client.post("/webhooks/vikunja", content=other, headers={"X-Vikunja-Signature": sign(other)}).status_code == 204
+
+
+def test_a_runner_crash_fails_the_run():
+    d, v, r = make()
+
+    def boom(*a, **k):
+        raise RuntimeError("job daemon unreachable")
+
+    r.run = boom
+    accept_and_handle(d, parse(event("task.created")))
+    run = d.store.list()[0]
+    assert run.status == "failed" and "job daemon unreachable" in run.result
+    assert v.posted[-1][1].startswith("The dispatcher hit an error")
+    # The card is free for a new run.
+    assert d.accept(parse(event("task.created")))[0] is not None
+
+
+def test_unfinished_runs_are_failed_on_start():
+    d, _, _ = make()
+    _, _, run_id = d.accept(parse(event("task.created")))
+    assert Store(DATABASE_URL).fail_unfinished() == 1
+    assert d.store.get(run_id).status == "failed"
+
+
+def test_runs_api():
+    d, _, _ = make()
+    run_id = accept_and_handle(d, parse(event("task.created")))
+    assert TestClient(create_app(d, SECRET)).get("/runs").status_code == 404  # off without a token
+    client = TestClient(create_app(d, SECRET, runs_token="t0k"))
+    assert client.get("/runs").status_code == 401
+    assert client.get("/runs", headers={"Authorization": "Bearer nope"}).status_code == 401
+    auth = {"Authorization": "Bearer t0k"}
+    runs = client.get("/runs", headers=auth).json()["runs"]
+    assert [r["id"] for r in runs] == [run_id] and "result" not in runs[0]
+    assert client.get("/runs?status=queued", headers=auth).json()["runs"] == []
+    one = client.get(f"/runs/{run_id}", headers=auth).json()
+    assert one["result"] == "Looks safe." and one["profile"] == "test" and one["requested_by"] == "chris"
+    assert client.get("/runs/nope", headers=auth).status_code == 404
 
 
 # ── verdicts and columns ────────────────────────────────────────────────────
@@ -437,21 +542,23 @@ def test_handle_moves_card_and_labels_verdict():
     profile = Profile(name="upgrade", working_bucket="Assessing", replied_bucket="Needs decision", verdicts=VERDICTS)
     cfg = Config(profiles={"upgrade": profile}, projects={7: "upgrade"})
     v = FakeVikunja()
-    d = Dispatcher(cfg, v, FakeRunner(JobResult("Verdict: Needs care\n- new env var", False)), jobs_per_day=5, max_concurrent=1)
+    d = Dispatcher(cfg, v, FakeRunner(JobResult("Verdict: Needs care\n- new env var", False)), jobs_per_day=5, max_concurrent=1, store=db())
     trigger = parse(event("task.created"))
-    asyncio.run(d.handle(trigger, d.accept(trigger)[0]))
+    accept_and_handle(d, trigger)
     assert v.moves == [(7, 42, "Assessing"), (7, 42, "Needs decision")]
     assert v.labels == [(42, "Verdict: Needs care", "Verdict: ", "f9a825")]
+    assert d.store.list()[0].verdict == "Needs care"
 
 
 def test_handle_skips_label_on_error_and_without_config():
     v = FakeVikunja()
     profile = Profile(name="upgrade", verdicts=VERDICTS)
     d = Dispatcher(Config(profiles={"upgrade": profile}, projects={7: "upgrade"}), v,
-                   FakeRunner(JobResult("Verdict: Easy", True)), jobs_per_day=5, max_concurrent=1)
+                   FakeRunner(JobResult("Verdict: Easy", True)), jobs_per_day=5, max_concurrent=1, store=db())
     trigger = parse(event("task.created"))
-    asyncio.run(d.handle(trigger, d.accept(trigger)[0]))
+    accept_and_handle(d, trigger)
     assert v.labels == [] and v.moves == []
+    assert d.store.list()[0].status == "failed"
 
 
 def test_vikunja_move_and_label():
@@ -490,3 +597,32 @@ def test_vikunja_move_and_label():
         ("PUT", "/api/v1/labels", {"title": "Verdict: Hold", "hex_color": "c62828"}),
         ("PUT", "/api/v1/tasks/42/labels", {"label_id": 10}),
     ]
+
+
+def test_a_busy_profile_doesnt_hold_up_others():
+    busy = Profile(name="busy")
+    other = Profile(name="other")
+    cfg = Config(profiles={"busy": busy, "other": other}, projects={7: "busy", 8: "other"})
+    order = []
+
+    class SlowRunner(FakeRunner):
+        def run(self, profile, prompt, run_id="", trigger=""):
+            order.append(profile.name)
+            return self.result
+
+    d = Dispatcher(cfg, FakeVikunja(), SlowRunner(), jobs_per_day=10, max_concurrent=2, store=db())
+
+    async def go():
+        await d.profile_slots["busy"].acquire()  # a busy job already running
+        t1 = parse(event("task.created", task_id=1))
+        t2 = parse(event("task.created", project_id=8, task_id=2))
+        p1, _, r1 = d.accept(t1)
+        p2, _, r2 = d.accept(t2)
+        waiting = asyncio.create_task(d.handle(t1, p1, r1))
+        await d.handle(t2, p2, r2)
+        assert order == ["other"] and d.store.get(r1).status == "queued"
+        d.profile_slots["busy"].release()
+        await waiting
+        assert order == ["other", "busy"]
+
+    asyncio.run(go())

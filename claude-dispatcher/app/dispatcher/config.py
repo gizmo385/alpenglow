@@ -38,6 +38,10 @@ class Profile:
     # Verdicts Claude's reply may start with ("Verdict: Easy"). Each one found
     # becomes a "Verdict: <name>" label on the card, replacing older ones.
     verdicts: tuple[str, ...] = ()
+    # Limits for this profile, on top of the global JOBS_PER_DAY and
+    # MAX_CONCURRENT_JOBS. runs_per_day counts from midnight UTC.
+    runs_per_day: int | None = None
+    max_concurrent: int = 1
 
     @property
     def all_egress(self) -> tuple[str, ...]:
@@ -89,6 +93,8 @@ def load(path: Path) -> Config:
                 working_bucket=str((merged.get("buckets") or {}).get("working", "")),
                 replied_bucket=str((merged.get("buckets") or {}).get("replied", "")),
                 verdicts=_tuple(merged.get("verdicts")),
+                runs_per_day=int(merged["runs_per_day"]) if merged.get("runs_per_day") is not None else None,
+                max_concurrent=int(merged.get("max_concurrent", Profile.max_concurrent)),
             )
         except (TypeError, ValueError) as err:
             raise ConfigError(f"profile {name}: {err}") from err

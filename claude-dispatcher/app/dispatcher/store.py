@@ -1,0 +1,189 @@
+"""The run table: every job the dispatcher accepts, in Postgres.
+
+It's the record of what ran, who asked, and how it went, and it's what the
+limits are counted from, so they survive a restart. The dashboard reads it
+through ``GET /runs``. It lives in its own database on the shared Postgres
+(``postgres/create_service_db.sh claude_dispatcher``), so the nightly
+``pg_dumpall`` backs it up with everything else.
+
+A run goes queued → running → done or failed. A run that was still queued or
+running when the dispatcher stopped is marked failed on the next start: its
+container died with the dispatcher's connection to it, and nothing will
+finish it.
+"""
+
+from __future__ import annotations
+
+import datetime as dt
+import logging
+import threading
+from dataclasses import asdict, dataclass
+
+import psycopg
+from psycopg.rows import dict_row
+
+log = logging.getLogger("dispatcher.store")
+
+RESULT_MAX_CHARS = 20_000
+
+SCHEMA = """
+CREATE TABLE IF NOT EXISTS runs (
+    seq          BIGSERIAL UNIQUE,
+    id           TEXT PRIMARY KEY,
+    profile      TEXT NOT NULL,
+    trigger      TEXT NOT NULL,
+    task_id      BIGINT,
+    title        TEXT NOT NULL DEFAULT '',
+    requested_by TEXT,
+    status       TEXT NOT NULL CHECK (status IN ('queued', 'running', 'done', 'failed')),
+    created_at   TIMESTAMPTZ NOT NULL,
+    started_at   TIMESTAMPTZ,
+    finished_at  TIMESTAMPTZ,
+    turns        INTEGER,
+    cost_usd     DOUBLE PRECISION,
+    verdict      TEXT,
+    result       TEXT
+);
+CREATE INDEX IF NOT EXISTS runs_created ON runs (created_at);
+-- One active run per card: a second webhook for a busy card can't insert.
+CREATE UNIQUE INDEX IF NOT EXISTS runs_one_active_per_task
+    ON runs (task_id) WHERE status IN ('queued', 'running');
+"""
+
+COLUMNS = (
+    "id", "profile", "trigger", "task_id", "title", "requested_by", "status", "created_at",
+    "started_at", "finished_at", "turns", "cost_usd", "verdict", "result",
+)
+
+
+def now() -> dt.datetime:
+    return dt.datetime.now(dt.UTC).replace(microsecond=0)
+
+
+def _iso(v):
+    return v.isoformat() if isinstance(v, dt.datetime) else v
+
+
+@dataclass(frozen=True)
+class Run:
+    id: str
+    profile: str
+    trigger: str
+    task_id: int | None
+    title: str
+    requested_by: str | None
+    status: str
+    created_at: dt.datetime
+    started_at: dt.datetime | None = None
+    finished_at: dt.datetime | None = None
+    turns: int | None = None
+    cost_usd: float | None = None
+    verdict: str | None = None
+    result: str | None = None
+
+    def to_json(self, with_result: bool = True) -> dict:
+        d = {k: _iso(v) for k, v in asdict(self).items()}
+        if not with_result:
+            d.pop("result")
+        return d
+
+
+def _run(row: dict) -> Run:
+    return Run(**{k: row[k] for k in COLUMNS})
+
+
+class Store:
+    def __init__(self, dsn: str):
+        self.dsn = dsn
+        # One connection shared by the event loop and the job threads, so
+        # every use takes the lock. Postgres restarts are survived by
+        # reconnecting once on a broken connection.
+        self.lock = threading.Lock()
+        self.conn = self._connect()
+        with self.lock:
+            self.conn.execute(SCHEMA)
+
+    def _connect(self) -> psycopg.Connection:
+        return psycopg.connect(self.dsn, autocommit=True, row_factory=dict_row)
+
+    def _execute(self, sql: str, args: tuple = ()) -> psycopg.Cursor:
+        with self.lock:
+            try:
+                return self.conn.execute(sql, args)
+            except psycopg.OperationalError:
+                if not self.conn.closed:
+                    raise
+                log.warning("lost the Postgres connection; reconnecting")
+                self.conn = self._connect()
+                return self.conn.execute(sql, args)
+
+    # ── lifecycle ─────────────────────────────────────────────────────────
+
+    def fail_unfinished(self) -> int:
+        """Mark runs left queued or running by a previous process as failed."""
+        return self._execute(
+            "UPDATE runs SET status = 'failed', finished_at = %s, "
+            "result = 'The dispatcher restarted before this run finished.' "
+            "WHERE status IN ('queued', 'running')",
+            (now(),),
+        ).rowcount
+
+    def try_create(self, run: Run) -> bool:
+        """Insert a queued run, unless its card already has an active one."""
+        d = asdict(run)
+        cols = ", ".join(d)
+        marks = ", ".join(["%s"] * len(d))
+        cur = self._execute(
+            f"INSERT INTO runs ({cols}) VALUES ({marks}) ON CONFLICT DO NOTHING", tuple(d.values())
+        )
+        return cur.rowcount == 1
+
+    def start(self, run_id: str) -> None:
+        self._execute("UPDATE runs SET status = 'running', started_at = %s WHERE id = %s", (now(), run_id))
+
+    def finish(
+        self,
+        run_id: str,
+        *,
+        failed: bool,
+        result: str,
+        turns: int | None = None,
+        cost_usd: float | None = None,
+        verdict: str | None = None,
+    ) -> None:
+        self._execute(
+            "UPDATE runs SET status = %s, finished_at = %s, result = %s, turns = %s, cost_usd = %s, verdict = %s "
+            "WHERE id = %s",
+            ("failed" if failed else "done", now(), result[:RESULT_MAX_CHARS], turns, cost_usd, verdict, run_id),
+        )
+
+    # ── reads ─────────────────────────────────────────────────────────────
+
+    def get(self, run_id: str) -> Run | None:
+        row = self._execute("SELECT * FROM runs WHERE id = %s", (run_id,)).fetchone()
+        return _run(row) if row else None
+
+    def list(self, *, profile: str | None = None, status: str | None = None, limit: int = 50) -> list[Run]:
+        where, args = [], []
+        if profile:
+            where.append("profile = %s")
+            args.append(profile)
+        if status:
+            where.append("status = %s")
+            args.append(status)
+        sql = "SELECT * FROM runs"
+        if where:
+            sql += " WHERE " + " AND ".join(where)
+        sql += " ORDER BY created_at DESC, seq DESC LIMIT %s"
+        args.append(max(1, min(limit, 500)))
+        return [_run(r) for r in self._execute(sql, tuple(args)).fetchall()]
+
+    def count_since(self, since: dt.datetime, profile: str | None = None) -> int:
+        """Runs accepted since ``since``, for daily limits."""
+        if profile:
+            row = self._execute(
+                "SELECT COUNT(*) AS n FROM runs WHERE created_at >= %s AND profile = %s", (since, profile)
+            ).fetchone()
+        else:
+            row = self._execute("SELECT COUNT(*) AS n FROM runs WHERE created_at >= %s", (since,)).fetchone()
+        return int(row["n"])
