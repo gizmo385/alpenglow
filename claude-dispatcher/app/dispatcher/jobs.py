@@ -59,7 +59,9 @@ PROXY_PORT = 3128
 BROKER_MOUNT = "/brokers"
 # Built-in tools that can write, run commands or send requests. Any an agent
 # doesn't list is disallowed outright, not just left unapproved.
-RISKY_TOOLS = ("Bash", "Edit", "Write", "MultiEdit", "NotebookEdit", "WebFetch", "WebSearch", "Task")
+# Re-check this list when job/Dockerfile's CLAUDE_CODE_VERSION changes
+# (test_risky_tools_checked_for_this_claude_code_version).
+RISKY_TOOLS = ("Bash", "Edit", "Write", "MultiEdit", "NotebookEdit", "WebFetch", "WebSearch", "Task", "Agent")
 
 
 def new_run_id() -> str:
@@ -371,17 +373,18 @@ class Runner:
         as it happens, with the milliseconds since the job started. ``files``
         is a tar unpacked into /work before Claude starts."""
         run_id = run_id or new_run_id()
-        broker_token = None
-        if profile.brokers.names:
-            if not self.broker_secret or not self.broker_dir:
-                return JobResult(text=f"{profile.name} has brokers, but BROKER_SECRET or BROKER_SOCKET_DIR isn't set.",
-                                 is_error=True)
-            # Lives as long as the run may, plus slack; the brokers also check
-            # the run table, so it stops working when the run finishes.
-            broker_token = tokens.mint(self.broker_secret, run_id, profile.name, profile.brokers.digest(),
-                                       profile.timeout_minutes * 60 + 300)
+        if profile.brokers.names and (not self.broker_secret or not self.broker_dir):
+            return JobResult(text=f"{profile.name} has brokers, but BROKER_SECRET or BROKER_SOCKET_DIR isn't set.",
+                             is_error=True)
         image = self.images.job_image(profile.image_dir, profile.name)
         self.ensure_egress(profile)
+        broker_token = None
+        if profile.brokers.names:
+            # Minted after any image build, and lives as long as the run may
+            # plus slack; the brokers also check the run table, so it stops
+            # working when the run finishes.
+            broker_token = tokens.mint(self.broker_secret, run_id, profile.name, profile.brokers.digest(),
+                                       profile.timeout_minutes * 60 + 300)
         options = container_options(
             profile, self.token, image, telemetry=bool(self.otlp_upstream), run_id=run_id, trigger=trigger
         )

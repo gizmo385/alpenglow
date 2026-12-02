@@ -26,7 +26,7 @@ import time
 import httpx
 
 from ..config import Profile, SignozGrant
-from .policy import DENIED_SERVICES, WILDCARDS, permitted
+from .policy import DENIED_SERVICES, WILDCARDS, filter_ok, permitted
 
 log = logging.getLogger("brokers.signoz")
 
@@ -122,6 +122,9 @@ def tools(Tool, ToolError) -> list:  # noqa: N803 - the server's classes, passed
         if user:
             if not balanced(user) or len(user) > 1000:
                 raise ToolError("filter: its brackets and quotes must balance (and stay under 1000 characters)")
+            if not filter_ok(user):
+                raise ToolError("filter: no REGEXP or LIKE, and no matching on credential words (password, token, "
+                                "secret, key=, authorization, cookie); use CONTAINS on other text")
             clauses.append(user)
         return " AND ".join(f"({c})" for c in clauses)
 

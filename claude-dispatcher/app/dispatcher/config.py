@@ -228,6 +228,24 @@ def _read_yaml(path: Path) -> dict:
     return raw or {}
 
 
+# Tools a broker agent may not have: each is a way to send what it has read
+# somewhere, or to act on it.
+BROKER_AGENT_REFUSED_TOOLS = {"WebFetch", "WebSearch", "Bash", "Write", "Edit", "MultiEdit", "NotebookEdit"}
+
+
+def _check_broker_agent(profile: Profile, projects: tuple[int, ...]) -> None:
+    """An agent with brokers reads text anyone can write, so it's assumed to
+    be prompt-injected: it must have no way to send what it reads anywhere
+    but its answer on the run page."""
+    if profile.egress:
+        raise ValueError("an agent with brokers can't have egress hosts: they'd be a way to send out what it reads")
+    if bad := sorted(BROKER_AGENT_REFUSED_TOOLS & set(profile.allowed_tools)):
+        raise ValueError(f"an agent with brokers can't have {', '.join(bad)}")
+    if projects or profile.allowed_users:
+        raise ValueError("an agent with brokers can't have a Vikunja trigger: card comments would steer it, "
+                         "and its reply would land on a card")
+
+
 def load_agent(folder: Path, defaults: dict) -> tuple[Profile, tuple[int, ...]]:
     """One agent and the Vikunja projects that start it."""
     name = folder.name
@@ -270,6 +288,8 @@ def load_agent(folder: Path, defaults: dict) -> tuple[Profile, tuple[int, ...]]:
         brokers=_brokers(raw.get("brokers")),
     )
     projects = tuple(int(p) for p in _tuple(vikunja_in.get("projects")))
+    if profile.brokers.names:
+        _check_broker_agent(profile, projects)
     return profile, projects
 
 

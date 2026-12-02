@@ -23,12 +23,13 @@ from dataclasses import dataclass, field
 # from the personal machines and from dispatcher jobs, the dispatcher, the
 # egress proxies and the brokers themselves, Keycloak and the oauth2-proxies,
 # sudo and sshd from the host journal, and Postgres.
-DENIED_SERVICES = (
-    "claude-*", "keycloak*", "*oauth2-proxy*", "sudo", "sshd", "postgres*", "docker-proxy*",
-)
 DENIED_CONTAINERS = (
     "claude-*", "keycloak*", "*oauth2-proxy*", "postgres*", "docker-proxy*", "*socket-proxy*", "crowdsec*",
 )
+# Every container's logs are also in SigNoz under its name, so the services
+# list is the containers list plus the host journal's units that record who
+# logged in or became root (sshd-session is OpenSSH 9.8+'s name for logins).
+DENIED_SERVICES = DENIED_CONTAINERS + ("sudo*", "sshd*", "su", "systemd-logind", "polkit*")
 
 WILDCARDS = set("*?[")
 
@@ -42,11 +43,12 @@ def permitted(name: str, grant: tuple[str, ...], denied: tuple[str, ...]) -> boo
     """Whether ``name`` is covered by a grant. A grant entry without
     wildcards names one thing and may name a denied one; a pattern never
     covers what ``denied`` lists."""
+    lowered = name.lower()
     for entry in grant:
         if not WILDCARDS & set(entry):
             if entry == name:
                 return True
-        elif fnmatch.fnmatchcase(name, entry) and not any(fnmatch.fnmatchcase(name, d) for d in denied):
+        elif fnmatch.fnmatchcase(name, entry) and not any(fnmatch.fnmatchcase(lowered, d) for d in denied):
             return True
     return False
 
@@ -55,20 +57,37 @@ def permitted(name: str, grant: tuple[str, ...], denied: tuple[str, ...]) -> boo
 
 _R = "[redacted]"
 _SECRET_PATTERNS: list[tuple[re.Pattern, str]] = [
-    (re.compile(r"(?i)\b(bearer|basic)\s+[A-Za-z0-9._~+/=-]{12,}"), r"\1 " + _R),
+    (re.compile(r"-----BEGIN [A-Z ]*PRIVATE KEY-----.*?(?:-----END [A-Z ]*PRIVATE KEY-----|$)", re.S), _R),
+    (re.compile(r"(?i)\b(authorization|proxy-authorization)(\s*[:=]\s*)[^\r\n]+"), r"\1\2" + _R),
+    (re.compile(r"(?i)\b(set-cookie|cookie)(\s*[:=]\s*)[^\r\n]+"), r"\1\2" + _R),
+    (re.compile(r"(?i)\b(bearer|basic|token|digest)\s+[A-Za-z0-9._~+/=-]{12,}"), r"\1 " + _R),
+    (re.compile(r"([a-z][a-z0-9+.-]*://[^/\s:@]*:)[^@\s/]+@"), r"\1" + _R + "@"),  # scheme://user:pass@
     (re.compile(r"\beyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}"), _R),  # JWTs
     (re.compile(r"\bsk-ant-[A-Za-z0-9_-]{10,}"), _R),
     (re.compile(r"\b(?:ghp|gho|ghu|ghs|ghr)_[A-Za-z0-9]{20,}"), _R),
     (re.compile(r"\bgithub_pat_[A-Za-z0-9_]{20,}"), _R),
     (re.compile(r"\bxox[abprs]-[A-Za-z0-9-]{10,}"), _R),
+    (re.compile(r"\b(?:AKIA|ASIA)[A-Z0-9]{16}\b"), _R),
     (re.compile(r"https://discord(?:app)?\.com/api/webhooks/[^\s\"'<>]+"), _R),
+    (re.compile(r"(?i)(/(?:api/)?webhooks?/)[A-Za-z0-9_-]{16,}"), r"\1" + _R),
     (re.compile(r"(?i)([?&](?:token|secret|key|code|password|authsecret|access_token|id_token|sig|signature)=)"
                 r"[^&\s\"'<>]+"), r"\1" + _R),
     (re.compile(r"(?i)\b(password|passwd|pwd|secret|token|api[_-]?key|access[_-]?key|authsecret|client[_-]?secret)"
                 r"(\"?\s*[:=]\s*\"?)[^\s\"'&,;}]{4,}"), r"\1\2" + _R),
-    (re.compile(r"\b[A-Fa-f0-9]{40,}\b"), _R),
-    (re.compile(r"(?<![A-Za-z0-9+/])[A-Za-z0-9+/]{48,}={0,2}"), _R),
+    (re.compile(r"\b[A-Fa-f0-9]{32,}\b"), _R),
+    (re.compile(r"(?<![A-Za-z0-9+/_-])[A-Za-z0-9+/_-]{40,}={0,2}"), _R),
 ]
+
+# Words a filter may not contain: matching on them would let the caller read
+# around the redaction one guess at a time (body REGEXP 'password=[0-7]').
+FILTER_REFUSED = re.compile(
+    r"(?i)password|passwd|secret|token|api[_-]?key|authorization|cookie|bearer|private key|"
+    r"\bkey\s*=|\bREGEXP\b|\bLIKE\b|\bILIKE\b|\bMATCH"
+)
+
+
+def filter_ok(text: str) -> bool:
+    return not FILTER_REFUSED.search(text)
 
 
 def redact(text: str) -> str:

@@ -44,7 +44,7 @@ def test_tokens_round_trip_and_refuse_tampering():
 def load_brokers(tmp_path, text: str) -> Brokers:
     folder = tmp_path / "a"
     folder.mkdir(exist_ok=True)
-    (folder / "agent.yaml").write_text(text)
+    (folder / "agent.yaml").write_text("tools: [Read, Grep, Glob]\n" + text)
     return config.load_agent(folder, {})[0].brokers
 
 
@@ -71,10 +71,33 @@ def test_broker_grants_in_agent_yaml(tmp_path):
             load_brokers(tmp_path, bad)
 
 
+def test_broker_agents_cant_send_what_they_read(tmp_path):
+    """An agent with brokers is assumed prompt-injected: no egress, no tools
+    that write or fetch, and no Vikunja trigger. Checked at load."""
+    folder = tmp_path / "a"
+    folder.mkdir()
+    grant = "brokers:\n  docker: {containers: ['*']}\n"
+    for extra, why in [
+        ("tools: [Read]\negress: [example.com]\n", "egress"),
+        ("tools: [Read, WebFetch]\n", "WebFetch"),
+        ("tools: [Read, Bash]\n", "Bash"),
+        ("tools: [Read, Write]\n", "Write"),
+        ("", "WebSearch"),  # the default tools include it
+        ("tools: [Read]\ntriggers:\n  vikunja: {projects: [3]}\n", "Vikunja"),
+    ]:
+        (folder / "agent.yaml").write_text(extra + grant)
+        with pytest.raises(ValueError, match=why):
+            config.load_agent(folder, {})
+    (folder / "agent.yaml").write_text("tools: [Read, Grep, Glob]\n" + grant)
+    assert config.load_agent(folder, {})[0].brokers.docker is not None
+
+
 def test_star_never_covers_sensitive_names():
     d = policy.DENIED_SERVICES
     assert policy.permitted("immich", ("*",), d)
-    for name in ["claude-code", "claude-egress", "keycloak", "signoz-oauth2-proxy", "sudo", "sshd", "postgres"]:
+    for name in ["claude-code", "claude-egress", "keycloak", "signoz-oauth2-proxy", "sudo", "sshd", "postgres",
+                 "sshd-session", "su", "systemd-logind", "polkitd", "crowdsec", "beszel-socket-proxy",
+                 "Claude-Code", "KEYCLOAK"]:
         assert not policy.permitted(name, ("*",), d), name
         assert policy.permitted(name, (name,), d)  # named one by one
     assert not policy.permitted("keycloak", ("k*",), d)
@@ -83,13 +106,42 @@ def test_star_never_covers_sensitive_names():
 
 def test_redaction():
     text = policy.redact(
-        "GET /f?authsecret=gHRVMlDX&page=2 Authorization: Bearer abcdefghijklmnopqrst "
-        "password=hunter22 key: sk-ant-api03-abcdefghijkl ghp_abcdefghijklmnopqrstuvwxyz0123 "
-        "eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiIxMjM0NTYifQ.c2lnbmF0dXJlc2ln ok"
+        "GET /f?authsecret=gHRVMlDX&page=2 password=hunter22 key: sk-ant-api03-abcdefghijkl "
+        "ghp_abcdefghijklmnopqrstuvwxyz0123 eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiIxMjM0NTYifQ.c2lnbmF0dXJlc2ln ok"
     )
-    for secret in ["gHRVMlDX", "abcdefghijklmnopqrst", "hunter22", "sk-ant", "ghp_", "eyJhbGci"]:
+    for secret in ["gHRVMlDX", "hunter22", "sk-ant", "ghp_", "eyJhbGci"]:
         assert secret not in text, secret
-    assert "page=2" in text and text.endswith("ok") and "Bearer [redacted]" in text
+    assert "page=2" in text and text.endswith("ok")
+    cases = {
+        "Authorization: Bearer abcdefghijklmnopqrst": "abcdefghijklmnop",
+        "authorization: Token hunter2hunter2": "hunter2hunter2",
+        "Proxy-Authorization: Basic dXNlcjpwYXNz": "dXNlcjpwYXNz",
+        "Cookie: session=s3ss10nv4lue; theme=dark": "s3ss10nv4lue",
+        "set-cookie: auth=abc123def456; Path=/": "abc123def456",
+        "connecting to postgresql://immich:pg-pass-1@db:5432/immich": "pg-pass-1",
+        "redis://default:r3d1spw@redis:6379": "r3d1spw",
+        "request id 0123456789abcdef0123456789abcdef done": "0123456789abcdef0123456789abcdef",
+        "POST /api/webhook/Ab3dEf6hIj9kLm2nOp5q": "Ab3dEf6hIj9kLm2nOp5q",
+        "-----BEGIN OPENSSH PRIVATE KEY-----\nb3BlbnNzaC1rZXk\n-----END OPENSSH PRIVATE KEY-----": "b3BlbnNzaC1rZXk",
+        "aws AKIAABCDEFGHIJKLMNOP used": "AKIAABCDEFGHIJKLMNOP",
+        "secret tail aB3_dE6-gH9_jK2-mN5_pQ8-sT1_vW4-yZ7_bC0-eF3": "aB3_dE6-gH9_jK2",
+        "client_secret: \"Zx9Yw8Vu7Ts6\"": "Zx9Yw8Vu7Ts6",
+    }
+    for line, secret in cases.items():
+        assert secret not in policy.redact(line), line
+    # The scheme and the line before it survive.
+    assert policy.redact("Authorization: Bearer abcdefghijklmnopqrst") == "Authorization: [redacted]"
+    assert policy.redact("postgresql://immich:pw@db/x") == "postgresql://immich:[redacted]@db/x"
+    assert policy.redact("GET /healthz 200 12ms") == "GET /healthz 200 12ms"
+
+
+def test_filters_cant_read_around_redaction():
+    for bad in ["body CONTAINS 'password'", "body REGEXP 'x'", "body LIKE '%a%'", "attr ILIKE 'x'",
+                "body CONTAINS 'Bearer'", "body CONTAINS 'key=abc'", "body CONTAINS 'api_key'",
+                "body CONTAINS 'Cookie'", "body CONTAINS 'TOKEN'"]:
+        assert not policy.filter_ok(bad), bad
+    for ok in ["body CONTAINS 'timeout'", "severity_text = 'WARN'", "body CONTAINS 'monkey'"]:
+        assert policy.filter_ok(ok), ok
 
 
 def test_budgets():
@@ -256,6 +308,8 @@ def test_docker_inspect_by_exact_name_without_env(docker_calls):
 def test_docker_logs_are_capped(docker_calls):
     with client() as c:
         text, err = call(c, "docker", "logs", {"container": "vikunja", "lines": 500, "contains": "error"})
+        refused, refused_err = call(c, "docker", "logs", {"container": "vikunja", "contains": "token="})
+    assert refused_err and "credential" in refused
     assert not err
     assert docker_calls[-1][1]["tail"] == "5"  # the grant's log_lines, not the 500 asked for
     assert "line 1 ERROR" in text and "line 2 ok" not in text
@@ -321,6 +375,9 @@ def test_signoz_service_limit(signoz_calls):
         for bad in ["x) OR (true", "body = 'a", "((x)", "x)) OR ((1=1"]:
             text, err = call(c, "signoz", "logs", {"service": "immich", "filter": bad})
             assert err and "balance" in text, bad
+        # A filter can't match on credential words.
+        text, err = call(c, "signoz", "logs", {"service": "immich", "filter": "body CONTAINS 'password='"})
+        assert err and "credential" in text
         # The window is capped by the grant.
         assert call(c, "signoz", "logs", {"service": "immich", "minutes": 25 * 60})[1]
 
@@ -355,6 +412,7 @@ def test_job_gets_the_brokers_as_mcp_servers():
     assert "--strict-mcp-config" in cmd
     disallowed = cmd[cmd.index("--disallowedTools") + 1].split(",")
     assert "Bash" in disallowed and "WebFetch" in disallowed and "Read" not in disallowed
+    assert "Agent" in disallowed
     plain = command(PLAIN)
     assert "--mcp-config" not in plain
     opts = container_options(OPS, "t", "img")
@@ -373,3 +431,16 @@ def test_a_broker_agent_without_a_secret_fails_cleanly():
     r = Runner("tok", images=None, client=object())
     result = r.run(OPS, "hi", run_id="r1")
     assert result.is_error and "BROKER_SECRET" in result.text
+
+
+def test_risky_tools_were_checked_against_this_claude_code_version():
+    """RISKY_TOOLS was checked against this Claude Code's tool names. When
+    the version changes, check its tool list for new tools that can write,
+    fetch or run things, add them, then update this pin."""
+    from pathlib import Path
+
+    from dispatcher.jobs import RISKY_TOOLS
+
+    dockerfile = Path(__file__).resolve().parents[2] / "job" / "Dockerfile"
+    assert "ARG CLAUDE_CODE_VERSION=2.1.309\n" in dockerfile.read_text()
+    assert {"Bash", "WebFetch", "WebSearch", "Write", "Edit", "Agent"} <= set(RISKY_TOOLS)

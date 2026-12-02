@@ -79,7 +79,10 @@ which have to be named one by one.
 An agent with brokers reads text anyone can write (access logs, SSH usernames,
 another service's output), so build it as if it's always prompt-injected:
 give it no web tools, no `egress` and no write broker, so its answer is its
-only way to say anything. `ops` is the example.
+only way to say anything. The dispatcher enforces this when it loads the agent:
+`tools` must be set (the default includes WebSearch) and may not include
+WebFetch, WebSearch, Bash, Write or Edit, and there can't be `egress` or a
+Vikunja trigger. `ops` is the example.
 
 ## Repo inputs
 

@@ -105,6 +105,8 @@ def handle_rpc(state: State, broker: str, profile: Profile, run_id: str, msg: di
             return _rpc_error(rid, -32602, f"no tool {name!r}")
         usage, why = state.budgets.begin(run_id)
         if usage is None:
+            log.warning(json.dumps({"run": run_id, "agent": profile.name, "broker": broker, "tool": name,
+                                    "args": args, "refused": why}, default=str))
             return _rpc_result(rid, {"content": [{"type": "text", "text": why}], "isError": True})
         try:
             text, is_error = tool.run(profile, args), False
@@ -113,8 +115,9 @@ def handle_rpc(state: State, broker: str, profile: Profile, run_id: str, msg: di
         except Exception:
             log.exception("broker %s tool %s failed", broker, name)
             text, is_error = "The broker hit an error; it's in the brokers' logs.", True
+        text = policy.redact(text)
         if not is_error:
-            text = policy.UNTRUSTED_NOTE + policy.redact(text)
+            text = policy.UNTRUSTED_NOTE + text
         text = state.budgets.end(usage, text)
         log.info(json.dumps({"run": run_id, "agent": profile.name, "broker": broker, "tool": name,
                              "args": args, "error": is_error, "chars": len(text)}, default=str))

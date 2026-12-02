@@ -169,12 +169,17 @@ How a job reaches them, and what stops it doing more:
   caps the time window. The Docker broker looks containers up by exact name
   (Docker would take an ID prefix), never returns environment variables, and
   caps log output. No exec, restart or create.
-- Every result is redacted (tokens, passwords, keys in URLs), labelled as
-  untrusted text, and counted against a per-run budget (60 calls, 400,000
-  characters, one call at a time). Each call is logged by the brokers with its
-  run and arguments.
-- Agents with brokers have no web tools or egress (see `agents/ops/`), and their
-  answers show links as plain text, so a reply can't carry data out in a link.
+- Every result is redacted (tokens, passwords, cookies, Authorization headers,
+  keys in URLs, private keys, long hex and base64 strings, so trace IDs show as
+  `[redacted]` too), labelled as untrusted text, and counted against a per-run
+  budget (60 calls, 400,000 characters, one call at a time; restarting the
+  brokers resets it). Filters can't use REGEXP or LIKE or match on credential
+  words, so a run can't guess a redacted value one character at a time. Each
+  call is logged by the brokers with its run and arguments.
+- The dispatcher refuses to load an agent with brokers that has egress hosts,
+  a tool that writes or fetches (WebFetch, WebSearch, Bash, Write, Edit), or a
+  Vikunja trigger, and its jobs can't start subagents. Their answers show links
+  as plain text, so a reply can't carry data out in a link.
 
 What it doesn't stop: a granted service can log a secret the redaction misses,
 and a job can forge telemetry under another service's name, which an agent with
