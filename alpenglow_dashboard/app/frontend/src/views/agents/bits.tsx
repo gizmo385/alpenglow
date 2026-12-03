@@ -24,7 +24,13 @@ const AGENT_ICONS: Record<string, PhosphorIcon> = {
   upgrade: ArrowsClockwiseIcon,
 };
 
-export function AgentIcon({ name, size = 18 }: { name: string; size?: number }) {
+export function AgentIcon({
+  name,
+  size = 18,
+}: {
+  name: string;
+  size?: number;
+}) {
   const I = AGENT_ICONS[name] ?? RobotIcon;
   return (
     <span className={styles.agentIcon}>
@@ -35,21 +41,28 @@ export function AgentIcon({ name, size = 18 }: { name: string; size?: number }) 
 
 /** "security" → "Security". Agent names are folder names under agents/. */
 export function agentTitle(name: string): string {
-  return name ? name[0].toUpperCase() + name.slice(1).replace(/[-_]/g, " ") : name;
+  return name
+    ? name[0].toUpperCase() + name.slice(1).replace(/[-_]/g, " ")
+    : name;
 }
 
 /** "vikunja.task.created" → how it started, for a run row. */
 export function triggerOf(run: AgentRun): { kind: TriggerKind; label: string } {
   if (run.trigger.startsWith("vikunja.")) {
     const who = run.requestedBy ? run.requestedBy.split("@")[0] : null;
-    const what = run.trigger === "vikunja.task.comment.created" ? "Follow-up" : "New card";
+    const what =
+      run.trigger === "vikunja.task.comment.created" ? "Follow-up" : "New card";
     return { kind: "card", label: who ? `${what} · ${who}` : what };
   }
   if (run.trigger === "dashboard") {
     const who = run.requestedBy ? run.requestedBy.split("@")[0] : null;
-    return { kind: "button", label: who ? `Run button · ${who}` : "Run button" };
+    return {
+      kind: "button",
+      label: who ? `Run button · ${who}` : "Run button",
+    };
   }
-  if (run.trigger.startsWith("cron")) return { kind: "cron", label: "Schedule" };
+  if (run.trigger.startsWith("cron"))
+    return { kind: "cron", label: "Schedule" };
   return { kind: "button", label: run.trigger };
 }
 
@@ -72,7 +85,10 @@ export function Trigger({ kind, label }: { kind: TriggerKind; label: string }) {
   );
 }
 
-const STATUS: Record<RunStatus, { label: string; cls: string; I: PhosphorIcon }> = {
+const STATUS: Record<
+  RunStatus,
+  { label: string; cls: string; I: PhosphorIcon }
+> = {
   running: { label: "Running", cls: styles.stRunning, I: SpinnerIcon },
   queued: { label: "Queued", cls: styles.stQueued, I: HourglassMediumIcon },
   done: { label: "Done", cls: styles.stDone, I: CheckCircleIcon },
@@ -83,7 +99,11 @@ export function RunStatusPill({ status }: { status: RunStatus }) {
   const s = STATUS[status];
   return (
     <span className={`${styles.status} ${s.cls}`}>
-      <s.I size={13} weight={status === "running" ? "bold" : "fill"} className={status === "running" ? styles.spin : ""} />
+      <s.I
+        size={13}
+        weight={status === "running" ? "bold" : "fill"}
+        className={status === "running" ? styles.spin : ""}
+      />
       {s.label}
     </span>
   );
@@ -91,22 +111,42 @@ export function RunStatusPill({ status }: { status: RunStatus }) {
 
 /** The run's verdict as a coloured dot and its name, coloured like its
  *  Vikunja label. */
-export function Verdict({ run, agent }: { run: AgentRun; agent: AgentInfo | null | undefined }) {
+export function Verdict({
+  run,
+  agent,
+}: {
+  run: AgentRun;
+  agent: AgentInfo | null | undefined;
+}) {
   if (!run.verdict) return null;
-  const color = agent?.output.vikunja.verdicts.find((v) => v.name === run.verdict)?.color;
+  const color = agent?.output.vikunja.verdicts.find(
+    (v) => v.name === run.verdict,
+  )?.color;
   return (
     <span className={styles.verdict}>
-      <span className={styles.verdictDot} style={{ background: color ? `#${color}` : "var(--color-neutral-500)" }} />{" "}
+      <span
+        className={styles.verdictDot}
+        style={{ background: color ? `#${color}` : "var(--color-neutral-500)" }}
+      />{" "}
       {run.verdict}
     </span>
   );
 }
 
 /** How long a run took, or has been going: "3m 32s". */
-export function took(run: AgentRun, now = Date.now()): string {
-  if (!run.startedAt) return "—";
+/** How long a run took (or has been running), in seconds; null if not started. */
+export function tookSecs(run: AgentRun, now = Date.now()): number | null {
+  if (!run.startedAt) return null;
   const end = run.finishedAt ? Date.parse(run.finishedAt) : now;
-  const secs = Math.max(0, Math.round((end - Date.parse(run.startedAt)) / 1000));
+  return Math.max(0, Math.round((end - Date.parse(run.startedAt)) / 1000));
+}
+
+export function took(run: AgentRun, now = Date.now()): string {
+  const secs = tookSecs(run, now);
+  return secs == null ? "—" : duration(secs);
+}
+
+export function duration(secs: number): string {
   if (secs < 60) return `${secs}s`;
   const m = Math.floor(secs / 60);
   if (m < 60) return `${m}m ${secs % 60}s`;
