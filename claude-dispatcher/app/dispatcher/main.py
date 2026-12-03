@@ -54,6 +54,36 @@ def build_reply_prompt(request: str, requested_by: str | None) -> str:
     return f"{requested_by or 'They'} replied:\n\n{request}"
 
 
+RECAP_ANSWER_CHARS = 4_000
+RECAP_MAX_CHARS = 24_000
+
+
+def build_recap(runs: list[Run], current_run_id: str) -> str:
+    """The conversation so far, for a session run that can't resume it (the
+    earlier runs' workspace wasn't saved, or expired). Newest turns win when
+    it's too long."""
+    turns = []
+    for r in runs:
+        if r.id == current_run_id or not r.request:
+            continue
+        answer = (r.result or "(no answer was recorded)").strip()
+        if len(answer) > RECAP_ANSWER_CHARS:
+            answer = answer[:RECAP_ANSWER_CHARS] + " [...]"
+        turns.append(f"{r.requested_by or 'They'} asked:\n{r.request.strip()}\n\nYou answered:\n{answer}")
+    kept: list[str] = []
+    size = 0
+    for t in reversed(turns):
+        if size + len(t) > RECAP_MAX_CHARS:
+            break
+        kept.insert(0, t)
+        size += len(t)
+    if not kept:
+        return ""
+    return ("This continues an earlier conversation, but its workspace couldn't be restored, so anything you "
+            "changed or wrote before is gone and you're starting from a fresh copy. Here's what was said:\n\n"
+            + "\n\n---\n\n".join(kept) + "\n\n---\n\nThe new message follows.\n\n")
+
+
 def build_manual_prompt(profile: Profile, request: str, requested_by: str | None) -> str:
     """The prompt for a run started by hand from the dashboard: no card, and
     the answer is read on the run's page."""
@@ -163,11 +193,15 @@ class Dispatcher:
                     io = SessionIO(resume=sess.claude_session, state=state)
                 else:
                     io = SessionIO()
+                    # Nothing to resume: start over, with what was said so
+                    # far if this isn't the first message.
+                    recap = build_recap(self.store.session_runs(session_id), run_id)
+                    if first_prompt:
+                        prompt = first_prompt
                     if sess and sess.claude_session:
                         prompt = (f"(This session's saved workspace has expired, after {self.sessions.keep_days} "
-                                  "days, so this starts over.)\n\n" + (first_prompt or prompt))
-                    elif first_prompt:
-                        prompt = first_prompt
+                                  "days.)\n\n" + prompt)
+                    prompt = recap + prompt
             if io is not None and io.resume is not None:
                 # The repo copy in the workspace is the one the session's first run got.
                 first_repo = next((r.repo for r in self.store.session_runs(session_id) if r.repo), None)
@@ -204,7 +238,7 @@ class Dispatcher:
             result = dataclasses.replace(
                 result,
                 text=result.text + f"\n\n(This run's workspace wasn't kept: {result.state_note}. "
-                                   "A reply continues from the run before it.)",
+                                   "A reply continues from the run before it, or from what was said if none was kept.)",
             )
         return result
 
