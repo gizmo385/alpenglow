@@ -1,0 +1,42 @@
+#!/bin/bash
+# Create the claude_brokers database role: it may log in to claude_dispatcher
+# and read the id, status and profile of runs, and nothing else. The brokers
+# use it to check that a token's run is still running (README "Brokers").
+#
+# Run once, after the dispatcher has started (it creates the runs table), and
+# put the printed password in brokers.env as PGPASSWORD.
+#
+# Usage: ./create_brokers_role.sh
+
+set -euo pipefail
+
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+source "${SCRIPT_DIR}/../postgres/.env"
+
+CONTAINER_NAME=$(sudo docker ps --filter "name=postgres-postgres" --format '{{.Names}}' | head -n 1)
+if [[ -z "$CONTAINER_NAME" ]]; then
+    echo "Error: No running postgres container found matching 'postgres-postgres'."
+    exit 1
+fi
+
+PASSWORD=$(openssl rand -hex 32)
+
+sudo docker exec -i "$CONTAINER_NAME" psql -v ON_ERROR_STOP=1 -U "$POSTGRES_USER" -d claude_dispatcher <<SQL
+DO \$\$
+BEGIN
+    IF NOT EXISTS (SELECT FROM pg_roles WHERE rolname = 'claude_brokers') THEN
+        CREATE ROLE claude_brokers WITH LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOINHERIT CONNECTION LIMIT 5;
+    END IF;
+END
+\$\$;
+ALTER ROLE claude_brokers WITH PASSWORD '${PASSWORD}';
+REVOKE ALL ON DATABASE claude_dispatcher FROM claude_brokers;
+GRANT CONNECT ON DATABASE claude_dispatcher TO claude_brokers;
+GRANT USAGE ON SCHEMA public TO claude_brokers;
+REVOKE ALL ON ALL TABLES IN SCHEMA public FROM claude_brokers;
+GRANT SELECT (id, status, profile) ON runs TO claude_brokers;
+SQL
+
+echo ""
+echo "Put this in brokers.env:"
+echo "PGPASSWORD=${PASSWORD}"

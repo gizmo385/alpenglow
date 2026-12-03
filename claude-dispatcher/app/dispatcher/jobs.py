@@ -17,6 +17,10 @@ filesystem, tmpfs for $HOME and /work, no host mounts and no secrets other
 than the Claude token. An agent with a repo input gets a snapshot of it in
 /work/repo, sent ahead of the prompt on stdin (see ``repos.py``).
 
+An agent with ``brokers:`` gets them as MCP servers behind its egress proxy,
+which alone mounts the brokers' socket (``brokers/``). Each run gets its own
+token for them, valid for that run only.
+
 Every run has an id. With an OTLP upstream configured, jobs send Claude Code's
 telemetry through that proxy (see ``egress-proxy.js``), tagged
 ``job.profile``, ``job.id`` and ``job.trigger``, so one run can be found in
@@ -42,6 +46,7 @@ from docker.errors import NotFound
 from requests.exceptions import ConnectionError as RequestsConnectionError
 from requests.exceptions import ReadTimeout
 
+from .brokers import tokens
 from .config import Profile
 from .images import Images
 from .steps import Step, steps_from_line
@@ -51,6 +56,12 @@ log = logging.getLogger("dispatcher.jobs")
 LABEL = "claude-dispatcher"
 OUT_NETWORK = "claude-egress-out"
 PROXY_PORT = 3128
+BROKER_MOUNT = "/brokers"
+# Built-in tools that can write, run commands or send requests. Any an agent
+# doesn't list is disallowed outright, not just left unapproved.
+# Re-check this list when job/Dockerfile's CLAUDE_CODE_VERSION changes
+# (test_risky_tools_checked_for_this_claude_code_version).
+RISKY_TOOLS = ("Bash", "Edit", "Write", "MultiEdit", "NotebookEdit", "WebFetch", "WebSearch", "Task", "Agent")
 
 
 def new_run_id() -> str:
@@ -74,10 +85,26 @@ def proxy_name(profile: Profile) -> str:
     return f"claude-egress-{profile.name}"
 
 
-def command(profile: Profile) -> list[str]:
+def mcp_config(profile: Profile, token: str) -> dict:
+    """The agent's brokers as HTTP MCP servers, reached through its proxy."""
+    base = f"http://{proxy_name(profile)}:{PROXY_PORT}"
+    return {
+        "mcpServers": {
+            name: {"type": "http", "url": f"{base}/broker/{name}/mcp", "headers": {"Authorization": f"Bearer {token}"}}
+            for name in profile.brokers.names
+        }
+    }
+
+
+def command(profile: Profile, broker_token: str | None = None) -> list[str]:
     """Claude's arguments. The prompt goes in on stdin (see ``Runner.run``):
     Linux refuses to start a program with any one argument over 128 KiB, and
     a card listing hundreds of findings is bigger than that."""
+    allowed = list(profile.allowed_tools)
+    if broker_token:
+        # Each granted tool by name, so Claude Code refuses the rest too.
+        allowed += [f"mcp__{name}__{tool}" for name in profile.brokers.names
+                    for tool in getattr(profile.brokers, name).allow]
     cmd = [
         "-p",
         # One JSON event per line as it works, ending with the result event:
@@ -85,8 +112,12 @@ def command(profile: Profile) -> list[str]:
         "--output-format", "stream-json",
         "--verbose",
         "--max-turns", str(profile.max_turns),
-        "--allowedTools", ",".join(profile.allowed_tools),
+        "--allowedTools", ",".join(allowed),
     ]
+    if disallowed := [t for t in RISKY_TOOLS if t not in profile.allowed_tools]:
+        cmd += ["--disallowedTools", ",".join(disallowed)]
+    if broker_token:
+        cmd += ["--mcp-config", json.dumps(mcp_config(profile, broker_token)), "--strict-mcp-config"]
     if profile.model:
         cmd += ["--model", profile.model]
     if profile.instructions:
@@ -144,7 +175,8 @@ def container_options(
             "CLAUDE_CODE_OAUTH_TOKEN": token,
             "HTTPS_PROXY": proxy,
             "HTTP_PROXY": proxy,
-            "NO_PROXY": "",
+            # The proxy itself is reached directly: telemetry and brokers.
+            "NO_PROXY": proxy_name(profile),
             **(telemetry_env(profile, proxy, run_id, trigger) if telemetry else {}),
         },
         network=job_network(profile),
@@ -231,9 +263,15 @@ class Runner:
         images: Images,
         client: docker.DockerClient | None = None,
         otlp_upstream: str | None = None,
+        broker_secret: str = "",
+        broker_dir: str = "",
     ):
         self.token = token
         self.otlp_upstream = otlp_upstream
+        # BROKER_SECRET, and the brokers' socket folder on the host, which
+        # proxies of agents with brokers mount read-only.
+        self.broker_secret = broker_secret
+        self.broker_dir = broker_dir
         self.client = client or docker.from_env()
         self.images = images
 
@@ -260,7 +298,8 @@ class Runner:
         allow = ",".join(profile.all_egress)
         upstream = self.otlp_upstream or ""
         image = self.images.egress_image()  # tagged by a hash of egress/
-        digest = hashlib.sha256(f"{allow}|{upstream}|{image}".encode()).hexdigest()[:12]
+        brokers = self._broker_proxy_env(profile)
+        digest = hashlib.sha256(f"{allow}|{upstream}|{image}|{sorted(brokers.items())}".encode()).hexdigest()[:12]
         jobs_net = self._network(job_network(profile), internal=True)
         self._network(OUT_NETWORK, internal=False)
         name = proxy_name(profile)
@@ -283,7 +322,9 @@ class Runner:
                 "EGRESS_PORT": str(PROXY_PORT),
                 "EGRESS_PROFILE": profile.name,
                 "OTLP_UPSTREAM": upstream,
+                **brokers,
             },
+            volumes={self.broker_dir: {"bind": BROKER_MOUNT, "mode": "ro"}} if brokers else None,
             user="1000:1000",
             read_only=True,
             cap_drop=["ALL"],
@@ -296,6 +337,28 @@ class Runner:
         )
         jobs_net.connect(proxy, aliases=[name])
         proxy.start()
+
+    def remove_orphans(self) -> int:
+        """Remove job containers left by an earlier dispatcher process."""
+        n = 0
+        for c in self.client.containers.list(all=True, filters={"label": f"{LABEL}=job"}):
+            try:
+                c.remove(force=True)
+                n += 1
+            except NotFound:
+                pass
+        return n
+
+    def _broker_proxy_env(self, profile: Profile) -> dict[str, str]:
+        """What an agent's proxy needs to relay to the brokers; empty for an
+        agent without them, whose proxy doesn't mount the socket at all."""
+        if not profile.brokers.names or not self.broker_secret or not self.broker_dir:
+            return {}
+        return {
+            "BROKER_SOCKET": f"{BROKER_MOUNT}/broker.sock",
+            "BROKER_NAMES": ",".join(profile.brokers.names),
+            "BROKER_PROXY_KEY": tokens.proxy_key(self.broker_secret, profile.name),
+        }
 
     # ── jobs ─────────────────────────────────────────────────────────────
 
@@ -312,15 +375,25 @@ class Runner:
         as it happens, with the milliseconds since the job started. ``files``
         is a tar unpacked into /work before Claude starts."""
         run_id = run_id or new_run_id()
+        if profile.brokers.names and (not self.broker_secret or not self.broker_dir):
+            return JobResult(text=f"{profile.name} has brokers, but BROKER_SECRET or BROKER_SOCKET_DIR isn't set.",
+                             is_error=True)
         image = self.images.job_image(profile.image_dir, profile.name)
         self.ensure_egress(profile)
+        broker_token = None
+        if profile.brokers.names:
+            # Minted after any image build, and lives as long as the run may
+            # plus slack; the brokers also check the run table, so it stops
+            # working when the run finishes.
+            broker_token = tokens.mint(self.broker_secret, run_id, profile.name, profile.brokers.digest(),
+                                       profile.timeout_minutes * 60 + 300)
         options = container_options(
             profile, self.token, image, telemetry=bool(self.otlp_upstream), run_id=run_id, trigger=trigger
         )
         if files:
             options["entrypoint"] = ["sh", "-c", UNPACK, "claude"]
             options["environment"]["INPUT_BYTES"] = str(len(files))
-        container = self.client.containers.create(command=command(profile), **options)
+        container = self.client.containers.create(command=command(profile, broker_token), **options)
         try:
             self._start_with_stdin(container, (files or b"") + prompt.encode())
             started = time.monotonic()

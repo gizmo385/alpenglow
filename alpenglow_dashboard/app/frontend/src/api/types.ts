@@ -532,6 +532,11 @@ export interface AgentInfo {
   model: string | null;
   runtime: string | null;
   customImage: boolean;
+  /** Read-only credential brokers it may call, and what each grant covers. */
+  brokers?: {
+    signoz: { allow: string[]; services: string[]; maxHours: number } | null;
+    docker: { allow: string[]; containers: string[]; logLines: number } | null;
+  };
   /** A repo copied into /work/repo for each run. */
   inputs?: { repo: { name: string; ref: string | null; paths: string[] } | null };
   limits: {

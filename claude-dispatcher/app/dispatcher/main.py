@@ -44,7 +44,7 @@ def build_manual_prompt(profile: Profile, request: str, requested_by: str | None
     who = requested_by or "someone"
     return "\n".join(
         [
-            "You're running a one-off request on Chris's home server, started from its dashboard.",
+            "You're running a one-off request on the home server, started from its dashboard.",
             f"Job profile: {profile.name}. {profile.description}".strip(),
             f"{who} asked for this. Your final message is shown on the run's page, so write it for them to read there.",
             "There's no card for this run: the request below takes its place. Where your instructions describe a card, "
@@ -284,6 +284,20 @@ def agent_json(profile: Profile) -> dict:
         "model": profile.model,
         "runtime": profile.runtime,
         "custom_image": profile.image_dir is not None,
+        "brokers": {
+            "signoz": (
+                {"allow": list(profile.brokers.signoz.allow), "services": list(profile.brokers.signoz.services),
+                 "max_hours": profile.brokers.signoz.max_hours}
+                if profile.brokers.signoz
+                else None
+            ),
+            "docker": (
+                {"allow": list(profile.brokers.docker.allow), "containers": list(profile.brokers.docker.containers),
+                 "log_lines": profile.brokers.docker.log_lines}
+                if profile.brokers.docker
+                else None
+            ),
+        },
         "inputs": {
             "repo": (
                 {"name": profile.repo.repo, "ref": profile.repo.ref or None, "paths": list(profile.repo.paths)}
@@ -333,9 +347,15 @@ def create_app(dispatcher: Dispatcher | None = None, secret: str | None = None, 
                 images,
                 client=client,
                 otlp_upstream=os.environ.get("OTLP_UPSTREAM"),
+                broker_secret=os.environ.get("BROKER_SECRET", ""),
+                broker_dir=os.environ.get("BROKER_SOCKET_DIR", ""),
             )
             if n := store.fail_unfinished():
                 log.warning("marked %d run(s) left unfinished by the last restart as failed", n)
+            # Their containers are still running on the job daemon, with the
+            # Claude token, and nothing will read their results.
+            if n := runner.remove_orphans():
+                log.warning("removed %d job container(s) left running by the last restart", n)
             state["dispatcher"] = Dispatcher(
                 cfg,
                 Vikunja(os.environ["VIKUNJA_API_URL"], os.environ["VIKUNJA_API_TOKEN"]),

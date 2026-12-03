@@ -22,6 +22,9 @@ services:
       VIKUNJA_API_URL: http://vikunja:3456/api/v1
       # Where the egress proxy relays job metrics. Unset, jobs send no telemetry.
       OTLP_UPSTREAM: https://otlp.acbc.house
+      # The brokers' socket folder on the host, mounted read-only into the
+      # egress proxies of agents with brokers. BROKER_SECRET comes from .env.
+      BROKER_SOCKET_DIR: /var/lib/claude-brokers
     volumes:
       - ./agents:/config/agents:ro
       - ./job:/build/job:ro
@@ -38,8 +41,52 @@ services:
       # The shared Postgres, for the run table.
       postgres:
 
+  # Credential brokers (app/dispatcher/brokers/): read-only SigNoz and Docker
+  # for agents whose agent.yaml grants them. Its own uid, its own env file (only
+  # BROKER_SECRET and its database password) and a database role that can read
+  # three columns of the run table. It serves a unix socket in
+  # /var/lib/claude-brokers, which the job daemon mounts into those agents'
+  # egress proxies; jobs never reach it any other way.
+  brokers:
+    extends:
+      # containers list, inspect and logs through docker-proxy, nothing else
+      file: ../docker-proxy/profiles.yaml
+      service: docker-broker
+    build: ./app
+    restart: unless-stopped
+    command: ["/app/.venv/bin/uvicorn", "dispatcher.brokers.server:app", "--uds", "/run/brokers/broker.sock",
+              "--no-access-log"]
+    user: "${BROKERS_UID:?set BROKERS_UID in .env}:${BROKERS_UID:?set BROKERS_UID in .env}"
+    env_file:
+      - path: brokers.env
+        required: true
+    environment:
+      AGENTS_PATH: /config/agents
+      PGHOST: postgres.postgres
+      PGDATABASE: claude_dispatcher
+      PGUSER: claude_brokers
+      # SigNoz with its own login off: anything that reaches it is an admin, so
+      # the broker's code is what keeps this read-only (brokers/signoz.py).
+      SIGNOZ_URL: http://signoz-signoz-0:8080
+    volumes:
+      - ./agents:/config/agents:ro
+      - /var/lib/claude-brokers:/run/brokers
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges]
+    mem_limit: 256m
+    pids_limit: 64
+    networks:
+      - docker-proxy
+      - signoz-network
+      - postgres
+
 networks:
   board:
     external: true
   postgres:
+    external: true
+  docker-proxy:
+    external: true
+  signoz-network:
     external: true

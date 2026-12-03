@@ -4,13 +4,15 @@
  * (one level of nesting by indent), a line that is all **bold** as a
  * subheading, and inline **bold**, `code` and [links](https://…). It builds
  * React elements, never HTML strings, so nothing in a reply can inject
- * markup; links are kept only for http(s) URLs. */
+ * markup; links are kept only for http(s) URLs. With `plainLinks`, a link
+ * is shown as its text and full address, not clickable: for agents that read
+ * private logs, where a link could carry data out in its query string. */
 
 import type { ReactNode } from "react";
 
 const INLINE = /(\*\*([^*]+)\*\*|`([^`]+)`|\[([^\]]+)\]\((https?:\/\/[^)\s]+)\))/g;
 
-export function inline(text: string, key = ""): ReactNode[] {
+export function inline(text: string, key = "", plainLinks = false): ReactNode[] {
   const out: ReactNode[] = [];
   let last = 0;
   let i = 0;
@@ -18,8 +20,14 @@ export function inline(text: string, key = ""): ReactNode[] {
     const at = m.index ?? 0;
     if (at > last) out.push(text.slice(last, at));
     const k = `${key}-${i++}`;
-    if (m[2] !== undefined) out.push(<strong key={k}>{inline(m[2], k)}</strong>);
+    if (m[2] !== undefined) out.push(<strong key={k}>{inline(m[2], k, plainLinks)}</strong>);
     else if (m[3] !== undefined) out.push(<code key={k}>{m[3]}</code>);
+    else if (plainLinks)
+      out.push(
+        <span key={k}>
+          {m[4]} (<code>{m[5]}</code>)
+        </span>,
+      );
     else
       out.push(
         <a key={k} href={m[5]} target="_blank" rel="noopener noreferrer">
@@ -68,21 +76,21 @@ export function blocks(md: string): Block[] {
   return out;
 }
 
-export function Markdown({ text, className }: { text: string; className?: string }) {
+export function Markdown({ text, className, plainLinks = false }: { text: string; className?: string; plainLinks?: boolean }) {
   return (
     <div className={className}>
       {blocks(text).map((b, i) => {
-        if (b.kind === "h") return <h4 key={i}>{inline(b.text, `h${i}`)}</h4>;
-        if (b.kind === "p") return <p key={i}>{inline(b.text, `p${i}`)}</p>;
+        if (b.kind === "h") return <h4 key={i}>{inline(b.text, `h${i}`, plainLinks)}</h4>;
+        if (b.kind === "p") return <p key={i}>{inline(b.text, `p${i}`, plainLinks)}</p>;
         return (
           <ul key={i}>
             {b.items.map((it, j) => (
               <li key={j}>
-                {inline(it.text, `l${i}-${j}`)}
+                {inline(it.text, `l${i}-${j}`, plainLinks)}
                 {it.sub.length > 0 && (
                   <ul>
                     {it.sub.map((s, k) => (
-                      <li key={k}>{inline(s, `l${i}-${j}-${k}`)}</li>
+                      <li key={k}>{inline(s, `l${i}-${j}-${k}`, plainLinks)}</li>
                     ))}
                   </ul>
                 )}

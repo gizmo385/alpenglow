@@ -12,6 +12,7 @@ queries from before agents/ keep working.
 
 from __future__ import annotations
 
+import hashlib
 import posixpath
 import re
 from dataclasses import dataclass, field
@@ -36,6 +37,12 @@ OUTPUT_KEYS = {"vikunja"}
 VIKUNJA_OUTPUT_KEYS = {"buckets", "verdicts"}
 BUCKET_KEYS = {"working", "replied"}
 INPUTS_KEYS = {"repo"}
+BROKER_KEYS = {"signoz", "docker"}
+SIGNOZ_KEYS = {"allow", "services", "max_hours"}
+DOCKER_KEYS = {"allow", "containers", "log_lines"}
+# The tools each broker has; a grant's `allow` picks from these.
+SIGNOZ_TOOLS = ("services", "logs", "traces")
+DOCKER_TOOLS = ("containers", "inspect", "logs")
 REPO_KEYS = {"name", "ref", "paths"}
 
 _REPO_NAME = re.compile(r"[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+")
@@ -49,6 +56,51 @@ class RepoInput:
     repo: str  # owner/name
     ref: str = ""  # branch, tag or commit; empty = the default branch
     paths: tuple[str, ...] = ()  # folders to copy; empty = all of it
+
+
+@dataclass(frozen=True)
+class SignozGrant:
+    """Read logs and traces through the SigNoz broker."""
+
+    # Which of the broker's tools it may call: services, logs, traces.
+    allow: tuple[str, ...] = ()
+    # service.name values or globs; "*" for all but the sensitive ones
+    # (brokers/policy.py), which must be named one by one.
+    services: tuple[str, ...] = ()
+    max_hours: int = 24  # the widest time window one query may cover
+
+
+@dataclass(frozen=True)
+class DockerGrant:
+    """Look at containers through the Docker broker: list, inspect without
+    the environment, and logs."""
+
+    # Which of the broker's tools it may call: containers, inspect, logs.
+    allow: tuple[str, ...] = ()
+    # Names or globs; "*" for all but the sensitive ones (brokers/policy.py),
+    # which must be named one by one.
+    containers: tuple[str, ...] = ()
+    log_lines: int = 300  # the most log lines one call returns
+
+
+@dataclass(frozen=True)
+class Brokers:
+    signoz: SignozGrant | None = None
+    docker: DockerGrant | None = None
+
+    @property
+    def names(self) -> tuple[str, ...]:
+        return tuple(n for n in ("signoz", "docker") if getattr(self, n) is not None)
+
+    def allows(self, broker: str, tool: str) -> bool:
+        grant = getattr(self, broker, None)
+        return grant is not None and tool in grant.allow
+
+    def digest(self) -> str:
+        """A short hash of the grants. It goes in each run's broker token, so
+        brokers running with an older or newer copy of agents/ refuse it
+        instead of serving a different grant."""
+        return hashlib.sha256(repr(self).encode()).hexdigest()[:16]
 
 
 @dataclass(frozen=True)
@@ -83,6 +135,8 @@ class Profile:
     manual: bool = False
     # A repo snapshot to copy into /work/repo before the job starts.
     repo: RepoInput | None = None
+    # Credential brokers it may call, and what each lets it do (brokers/).
+    brokers: Brokers = field(default_factory=Brokers)
 
     @property
     def all_egress(self) -> tuple[str, ...]:
@@ -149,17 +203,75 @@ def _repo_input(inputs: dict) -> RepoInput | None:
     return RepoInput(repo=name, ref=ref, paths=tuple(paths))
 
 
+def _int(v, where: str, low: int, high: int) -> int:
+    if isinstance(v, bool) or not isinstance(v, int) or not low <= v <= high:
+        raise ValueError(f"{where}: expected a whole number from {low} to {high}, got {v!r}")
+    return v
+
+
+def _allow(raw, where: str, known: tuple[str, ...]) -> tuple[str, ...]:
+    allow = _tuple(raw)
+    if not allow:
+        raise ValueError(f"{where}.allow: list the tools it may call ({', '.join(known)})")
+    if bad := [t for t in allow if t not in known]:
+        raise ValueError(f"{where}.allow: no tool {', '.join(bad)} (it has {', '.join(known)})")
+    return tuple(t for t in known if t in allow)
+
+
+def _brokers(raw) -> Brokers:
+    if raw is None or raw == []:  # `brokers: []`, as every agent had before brokers existed
+        return Brokers()
+    raw = _mapping(raw, "brokers", BROKER_KEYS)
+    signoz = docker = None
+    if "signoz" in raw:
+        s = _mapping(raw["signoz"], "brokers.signoz", SIGNOZ_KEYS)
+        services = _tuple(s.get("services"))
+        if not services:
+            raise ValueError('brokers.signoz.services: list the services it may read (globs; "*" for all)')
+        signoz = SignozGrant(
+            allow=_allow(s.get("allow"), "brokers.signoz", SIGNOZ_TOOLS),
+            services=services,
+            max_hours=_int(s.get("max_hours", 24), "brokers.signoz.max_hours", 1, 24 * 14),
+        )
+    if "docker" in raw:
+        d = _mapping(raw["docker"], "brokers.docker", DOCKER_KEYS)
+        containers = _tuple(d.get("containers"))
+        if not containers:
+            raise ValueError('brokers.docker.containers: list the containers it may see (globs; "*" for all)')
+        docker = DockerGrant(
+            allow=_allow(d.get("allow"), "brokers.docker", DOCKER_TOOLS),
+            containers=containers, log_lines=_int(d.get("log_lines", 300), "brokers.docker.log_lines", 1, 2000)
+        )
+    return Brokers(signoz=signoz, docker=docker)
+
+
 def _read_yaml(path: Path) -> dict:
     raw = yaml.safe_load(path.read_text()) if path.exists() else None
     return raw or {}
+
+
+# Tools a broker agent may not have: each is a way to send what it has read
+# somewhere, or to act on it.
+BROKER_AGENT_REFUSED_TOOLS = {"WebFetch", "WebSearch", "Bash", "Write", "Edit", "MultiEdit", "NotebookEdit"}
+
+
+def _check_broker_agent(profile: Profile, projects: tuple[int, ...]) -> None:
+    """An agent with brokers reads text anyone can write, so it's assumed to
+    be prompt-injected: it must have no way to send what it reads anywhere
+    but its answer on the run page."""
+    if profile.egress:
+        raise ValueError("an agent with brokers can't have egress hosts: they'd be a way to send out what it reads")
+    if bad := sorted(BROKER_AGENT_REFUSED_TOOLS & set(profile.allowed_tools)):
+        raise ValueError(f"an agent with brokers can't have {', '.join(bad)}")
+    if projects or profile.allowed_users:
+        raise ValueError("an agent with brokers can't have a Vikunja trigger: card comments would steer it, "
+                         "and its reply would land on a card")
 
 
 def load_agent(folder: Path, defaults: dict) -> tuple[Profile, tuple[int, ...]]:
     """One agent and the Vikunja projects that start it."""
     name = folder.name
     raw = _mapping(_read_yaml(folder / AGENT_FILE), AGENT_FILE, AGENT_KEYS)
-    if raw.get("brokers"):
-        raise ValueError("brokers aren't supported yet; leave `brokers: []`")
     limits = {
         **_mapping(defaults.get("limits"), "defaults limits", LIMIT_KEYS),
         **_mapping(raw.get("limits"), "limits", LIMIT_KEYS),
@@ -195,8 +307,11 @@ def load_agent(folder: Path, defaults: dict) -> tuple[Profile, tuple[int, ...]]:
         max_concurrent=int(limits.get("max_concurrent", Profile.max_concurrent)),
         manual=_bool(triggers.get("manual", False), "triggers.manual"),
         repo=_repo_input(inputs),
+        brokers=_brokers(raw.get("brokers")),
     )
     projects = tuple(int(p) for p in _tuple(vikunja_in.get("projects")))
+    if profile.brokers.names:
+        _check_broker_agent(profile, projects)
     return profile, projects
 
 

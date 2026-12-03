@@ -173,17 +173,22 @@ REPO = Path(__file__).parents[2]
 def test_repo_agents_load_unchanged():
     """The ported agents behave as their profiles.yaml entries did."""
     cfg = config.load(REPO / "agents")
-    assert set(cfg.profiles) == {"security", "upgrade"}
+    assert set(cfg.profiles) == {"security", "upgrade", "ops"}
     assert cfg.projects == {2: "upgrade", 5: "security"}
     users = ("chris@acbc.house", "adam@acbc.house")
     tools = ("WebSearch", "WebFetch", "Read", "Grep", "Glob")
-    for p in cfg.profiles.values():
+    for p in (cfg.profiles["security"], cfg.profiles["upgrade"]):
         assert (p.allowed_tools, p.allowed_users, p.max_turns, p.timeout_minutes) == (tools, users, 30, 20)
         assert (p.memory, p.cpus, p.runtime, p.model, p.image_dir) == ("2g", 1.0, None, None, None)
         assert (p.working_bucket, p.replied_bucket) == ("Assessing", "Done")
         assert p.instructions.startswith("The card ") and "Verdict:" in p.instructions
         assert p.manual
         assert p.repo == config.RepoInput(repo="gizmo385/alpenglow")
+        assert p.brokers.names == ()
+    # ops reads private logs, so it must have no way to send anything out.
+    ops = cfg.profiles["ops"]
+    assert ops.brokers.names == ("signoz", "docker") and ops.manual and not ops.allowed_users
+    assert ops.egress == () and set(ops.allowed_tools) <= {"Read", "Grep", "Glob"}
     assert cfg.profiles["upgrade"].verdicts == ("Easy", "Needs care", "Hold")
     assert cfg.profiles["security"].verdicts == ("Not affected", "Waiting on upstream", "Next upgrade", "Act now")
     assert "docs.tandoor.dev" in cfg.profiles["upgrade"].egress and "nvd.nist.gov" in cfg.profiles["security"].egress

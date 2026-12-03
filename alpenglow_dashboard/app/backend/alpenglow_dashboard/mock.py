@@ -659,6 +659,7 @@ def _mock_agent(name: str, description: str, project: int, egress: list[str], ve
         "runtime": None,
         "customImage": False,
         "inputs": {"repo": {"name": "gizmo385/alpenglow", "ref": None, "paths": []}},
+        "brokers": {"signoz": None, "docker": None},
         "limits": {"maxTurns": 30, "timeoutMinutes": 20, "memory": "2g", "cpus": 1.0, "runsPerDay": None,
                    "maxConcurrent": 1},
         "triggers": {"vikunja": {"projects": [project], "users": ["chris@acbc.house", "adam@acbc.house"]},
@@ -672,6 +673,7 @@ _MOCK_RUNS = [
     # id, agent, title, status, minutes ago, took (s), turns, cost, verdict
     ("4f1c2a9b7e01", "security", "Servo: 46 open security findings", "running", 2, None, None, None, None),
     ("a83e5d10c2f4", "upgrade", "tandoor: 2.1.3 → 2.1.4", "queued", 1, None, None, None, None),
+    ("7c2e91d04ab5", "ops", "Why did Immich restart last night?", "done", 20, 96, 11, 0.42, None),
     ("dcdeee175c3c", "security", "Servo: 46 open security findings", "done", 55, 212, 14, 0.61, "Waiting on upstream"),
     ("9b20e4c7a1d3", "upgrade", "jellyfin: 10.11.2 → 10.11.4", "done", 180, 141, 9, 0.38, "Easy"),
     ("1e7f9a3c5b28", "security", "Immich: 12 open security findings", "done", 300, 260, 18, 0.84, "Next upgrade"),
@@ -682,7 +684,7 @@ _MOCK_RUNS = [
 ]
 
 # Started with the Run button rather than from a card.
-_MOCK_MANUAL = {"a83e5d10c2f4", "9b20e4c7a1d3"}
+_MOCK_MANUAL = {"a83e5d10c2f4", "9b20e4c7a1d3", "7c2e91d04ab5"}
 
 _MOCK_RESULTS = {
     "dcdeee175c3c": (
@@ -695,6 +697,15 @@ _MOCK_RESULTS = {
         "- Servo is tailnet only, which keeps the exposure low."
     ),
     "e2a9c7f5d3b1": "Stopped after 20 minutes.",
+    "7c2e91d04ab5": (
+        "Immich's server ran out of memory at 2:14 AM Mountain (09:14 UTC) while generating thumbnails for a big "
+        "upload, and Docker restarted it.\n"
+        "- `immich-server` shows OOMKilled and restart count 1; it came back healthy at 2:15 AM.\n"
+        "- Its logs show the thumbnail job for 1,240 new photos starting at 2:02 AM, then nothing until the restart.\n"
+        "- `immich/compose.yaml` caps it at 2g (`mem_limit`), and the machine-learning container shares that load.\n"
+        "- To avoid a repeat, raise `mem_limit` to 4g in `immich/compose.yaml`, or lower the thumbnail job's "
+        "concurrency in Immich's settings. See [the job docs](https://immich.app/docs/administration/jobs)."
+    ),
 }
 
 
@@ -724,8 +735,16 @@ def _mock_agents() -> list[dict]:
     upgrade = _mock_agent("upgrade", "Assesses one image upgrade. No repository, read-only tools.", 2,
                           ["github.com", "hub.docker.com", "api.osv.dev", "jellyfin.org", "home-assistant.io"],
                           _UPGRADE_VERDICTS)
+    ops = _mock_agent("ops", "Investigates the home server from its logs, traces and containers. Read-only, no web "
+                      "access.", 0, [], [])
+    ops.update(tools=["Read", "Grep", "Glob"], egress=["api.anthropic.com"],
+               brokers={"signoz": {"allow": ["services", "logs", "traces"], "services": ["*"], "maxHours": 48},
+                        "docker": {"allow": ["containers", "inspect", "logs"], "containers": ["*"],
+                                   "logLines": 300}},
+               triggers={"vikunja": {"projects": [], "users": []}, "manual": True},
+               output={"vikunja": {"buckets": {"working": "", "replied": ""}, "verdicts": []}})
     out = []
-    for a in (security, upgrade):
+    for a in (security, upgrade, ops):
         mine = [r for r in _MOCK_RUNS if r[1] == a["name"]]
         week = [r for r in mine if r[4] < 7 * 1440]
         a["week"] = {"runs": len(week), "failed": sum(r[3] == "failed" for r in week),
@@ -758,11 +777,25 @@ _STEPS = [
 ]
 
 
+_OPS_STEPS = [
+    (0, "start", None, "Started on claude-sonnet-4-6"),
+    (3100, "tool", "mcp__docker__inspect", "immich-server"),
+    (6400, "tool", "mcp__docker__logs", "immich-server"),
+    (14800, "think", None, "OOMKilled at 09:14 UTC. Check what Immich was doing just before."),
+    (17200, "tool", "mcp__signoz__logs", "immich"),
+    (31000, "tool", "mcp__signoz__logs", "keycloak"),
+    (31400, "tool_error", None, "keycloak isn't one of the services this agent may read"),
+    (39800, "tool", "Read", "/work/repo/immich/compose.yaml"),
+    (94000, "text", None, "Immich's server ran out of memory at 2:14 AM Mountain..."),
+    (96000, "end", None, "Finished"),
+]
+
+
 def _mock_steps(row) -> list[dict]:
     status = row[3]
     if status == "queued":
         return []
-    steps = _STEPS if status == "done" else _STEPS[:5]
+    steps = _OPS_STEPS if row[1] == "ops" else _STEPS if status == "done" else _STEPS[:5]
     return [{"seq": i, "atMs": at, "kind": k, "tool": tool, "text": text} for i, (at, k, tool, text) in enumerate(steps)]
 
 

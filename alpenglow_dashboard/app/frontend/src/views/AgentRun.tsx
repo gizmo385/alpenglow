@@ -21,6 +21,7 @@ import {
   PlayIcon,
   ProhibitIcon,
   GitBranchIcon,
+  KeyIcon,
   WrenchIcon,
 } from "@phosphor-icons/react";
 
@@ -156,6 +157,33 @@ function RepoRow({ run, agent }: { run: AgentRunT; agent: AgentInfo | null | und
   );
 }
 
+/** What the agent's brokers let it read. */
+function BrokerRows({ agent }: { agent: AgentInfo }) {
+  const b = agent.brokers;
+  if (!b?.signoz && !b?.docker) return null;
+  const list = (xs: string[]) => xs.map((x) => (x === "*" ? "all but the sensitive ones" : x)).join(", ");
+  return (
+    <>
+      {b.signoz && (
+        <>
+          <dt>SigNoz</dt>
+          <dd>
+            <KeyIcon size={12} /> {b.signoz.allow.join(", ")} for {list(b.signoz.services)}, last {b.signoz.maxHours}h
+          </dd>
+        </>
+      )}
+      {b.docker && (
+        <>
+          <dt>Docker</dt>
+          <dd>
+            <KeyIcon size={12} /> {b.docker.allow.join(", ")} for {list(b.docker.containers)}, up to {b.docker.logLines} log lines
+          </dd>
+        </>
+      )}
+    </>
+  );
+}
+
 function Back() {
   return (
     <Link to="/agents" className={`btn btn-ghost ${views.backBtn}`}>
@@ -188,6 +216,7 @@ export function AgentRun() {
   const { run, steps, agent, cardUrl, logsUrl } = data;
   const sites = agent?.egress.filter((h) => h !== "api.anthropic.com") ?? [];
   const busy = run.status === "queued" || run.status === "running";
+  const hasBrokers = Boolean(agent?.brokers?.signoz || agent?.brokers?.docker);
   const meta = [
     `started ${relativeAgo(run.startedAt ?? run.createdAt)}`,
     run.startedAt ? `${run.finishedAt ? "took" : "running for"} ${took(run)}` : null,
@@ -240,7 +269,7 @@ export function AgentRun() {
               </p>
             ) : run.result ? (
               <div className={`${styles.resultText} ${run.status === "failed" ? styles.resultFailed : ""}`}>
-                <Markdown text={run.result} />
+                <Markdown text={run.result} plainLinks={hasBrokers} />
               </div>
             ) : (
               <p className={views.placeholder}>No answer was recorded.</p>
@@ -294,6 +323,7 @@ export function AgentRun() {
                 <dt>Image</dt>
                 <dd>{agent.customImage ? `claude-agent-${agent.name}` : "claude-job"}</dd>
                 <RepoRow run={run} agent={agent} />
+                <BrokerRows agent={agent} />
               </dl>
             </Card>
           )}

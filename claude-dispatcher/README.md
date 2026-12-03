@@ -16,7 +16,7 @@ Vikunja ──webhook──▶ dispatcher ──job daemon (rootless)──▶ c
 | Boundary | How |
 |---|---|
 | No host root | Jobs run on a separate **rootless** Docker daemon owned by the `claude-jobs` user. The dispatcher only has that daemon's socket, never the main one. |
-| No secrets | Nothing from the host is mounted. The only secret a job gets is the Claude token. An agent with `inputs.repo` gets a copy of that repo downloaded from GitHub, so only committed files, never the server's checkout or its `.env` files. |
+| No secrets | Nothing from the host is mounted. Agents with brokers reach SigNoz and Docker only through read-only brokers that hold the access (see [Brokers](#brokers)). The only secret a job gets is the Claude token. An agent with `inputs.repo` gets a copy of that repo downloaded from GitHub, so only committed files, never the server's checkout or its `.env` files. |
 | Container | uid 1000, `cap_drop: ALL`, `no-new-privileges`, read-only root, tmpfs for `$HOME` and `/work`, memory/CPU/PID limits, time limit. Optional gVisor (`runtime: runsc` in `agents/defaults.yaml` or an agent). |
 | Images | The dispatcher builds the job and proxy images on the job daemon from `job/`, `egress/` and an agent's `image/`, all reviewed in git. Builds can reach the internet (npm, Docker Hub); jobs can't. |
 | Network | Each agent has an internal network with no route out. Its egress proxy allows HTTPS only to `api.anthropic.com` plus the agent's `egress` hosts, and refuses any name that resolves to a LAN, loopback or Tailnet address. |
@@ -141,6 +141,69 @@ bridges, so it has it), and saves the commit on the run. The copy lives in
 the job's tmpfs and goes with the container. See
 [agents/README.md](agents/README.md#repo-inputs).
 
+## Brokers
+
+Some agents need things a job can't be trusted with: SigNoz (where anything
+that connects is an admin, since its own login is off) and the main Docker
+daemon. The **brokers** service (`app/dispatcher/brokers/`) holds that access
+and offers a few read-only actions as MCP tools; an agent's `brokers:` grant
+says which, and over what (agents/README.md).
+
+How a job reaches them, and what stops it doing more:
+
+- The brokers run on the main daemon, as their own uid, with their own
+  `brokers.env` (only `BROKER_SECRET` and a database password), the
+  `docker-broker` profile from `../docker-proxy/profiles.yaml` (containers
+  list, inspect and logs only) and a database role that can read the id,
+  status and profile of runs and nothing else.
+- They listen on a unix socket in `/var/lib/claude-brokers`. Only the egress
+  proxies of agents with brokers mount it. The proxy relays `POST
+  /broker/<name>/mcp` for that agent's brokers, building each request itself
+  and adding the agent's proxy key, which the job never sees.
+- Each run gets a token signed with `BROKER_SECRET`, naming the run, the agent
+  and a hash of its grants. The brokers refuse it once the run isn't running,
+  through another agent's proxy, or if their copy of `agents/` differs from the
+  dispatcher's (restart both after changing a grant).
+- The SigNoz broker only sends `POST /api/v5/query_range` with queries it
+  builds, limits services on the query and again on the rows it returns, and
+  caps the time window. The Docker broker looks containers up by exact name
+  (Docker would take an ID prefix), never returns environment variables, and
+  caps log output. No exec, restart or create.
+- Every result is redacted (tokens, passwords, cookies, Authorization headers,
+  keys in URLs, private keys, long hex and base64 strings, so trace IDs show as
+  `[redacted]` too), labelled as untrusted text, and counted against a per-run
+  budget (60 calls, 400,000 characters, one call at a time; restarting the
+  brokers resets it). Filters can't use REGEXP, LIKE or string ranges,
+  or match on the shapes redaction hides (`password=`, `token:`, `Bearer …`, a
+  URL's password), so a run can't easily guess a hidden value one character at
+  a time. Each call is logged by the brokers with its run and arguments.
+- The dispatcher refuses to load an agent with brokers that has egress hosts,
+  a tool that writes or fetches (WebFetch, WebSearch, Bash, Write, Edit), or a
+  Vikunja trigger, and its jobs can't start subagents. Their answers show links
+  as plain text, so a reply can't carry data out in a link.
+
+What it doesn't stop: a granted service can log a secret the redaction misses,
+a run can still guess a bare hidden value with `CONTAINS` if it knows the text
+around it (slowly, within its 60 calls), and a job can forge telemetry under another service's name, which an agent with
+the SigNoz broker could later read as that service's logs. Treat ops answers as
+leads to check, not facts.
+
+### Setup
+
+Once:
+
+```sh
+sudo useradd --system --no-create-home --shell /usr/sbin/nologin claude-brokers
+sudo install -d -o claude-brokers -g claude-brokers -m 0711 /var/lib/claude-brokers
+./create_brokers_role.sh          # after the dispatcher has created the run table
+cp brokers.env.example brokers.env && chmod 600 brokers.env
+```
+
+Then set `BROKER_SECRET` (`openssl rand -hex 32`) to the same value in `.env`
+and `brokers.env`, `BROKERS_UID` (`id -u claude-brokers`) in `.env`, and the
+role's password as `PGPASSWORD` in `brokers.env`, and run
+`sudo docker compose up -d --build`.
+
 ## Images
 
 There's no build step to remember. Before each run, the dispatcher hashes
@@ -219,6 +282,11 @@ A job killed at its time limit may not get to flush its last metrics or logs.
   by the dashboard (`alpenglow_dashboard/app/backend/alpenglow_dashboard/upgrades`),
   which also applies `auto-eligible` upgrades whose verdict allows it
   (`.../autoupdate`).
+- From the brokers review (`agent-factory/brokers-adversarial-review.md` in
+  the project files): send job telemetry to its own Alloy receiver that pins
+  `service.name`, so a job can't write logs as another service; a query-only
+  proxy in front of SigNoz, so the brokers aren't on `signoz-network` at all;
+  gVisor on by default.
 
 ## Development
 

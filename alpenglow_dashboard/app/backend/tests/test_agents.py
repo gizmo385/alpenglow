@@ -35,7 +35,7 @@ RUN = {
 
 def test_mock_mode_serves_fixtures(client):
     body = client.get("/api/agents").json()
-    assert body["enabled"] and {a["name"] for a in body["agents"]} == {"security", "upgrade"}
+    assert body["enabled"] and {a["name"] for a in body["agents"]} == {"security", "upgrade", "ops"}
     assert all("result" not in r for r in body["runs"])
     assert {r["profile"] for r in client.get("/api/agents?agent=upgrade").json()["runs"]} == {"upgrade"}
     assert {r["status"] for r in client.get("/api/agents?status=failed").json()["runs"]} == {"failed"}
