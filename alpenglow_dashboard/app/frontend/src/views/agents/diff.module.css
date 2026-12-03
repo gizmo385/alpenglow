@@ -1,0 +1,69 @@
+/* Diffs on session run pages. Highlight colours are scoped here (:global
+ * hljs-* classes under .diff) so they don't leak into the rest of the app. */
+
+.diff { display: flex; flex-direction: column; gap: 10px; }
+.head { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
+.summary { margin-left: auto; font-size: 12.5px; color: var(--color-neutral-400); }
+
+.toggle { display: inline-flex; border: 1px solid var(--color-divider); border-radius: 7px; overflow: hidden; }
+.toggle button { display: inline-flex; align-items: center; gap: 5px; padding: 4px 10px; font: inherit; font-size: 12px; color: var(--color-neutral-400); background: transparent; border: 0; cursor: pointer; }
+.toggle button + button { border-left: 1px solid var(--color-divider); }
+.toggle button.on { color: var(--color-text); background: rgba(255, 255, 255, 0.07); }
+
+.file { border: 1px solid var(--color-divider); border-radius: 8px; overflow: hidden; background: var(--color-log-bg); }
+.fileHead { display: flex; align-items: center; gap: 8px; width: 100%; padding: 7px 10px; font: inherit; font-size: 12.5px; color: var(--color-neutral-200); background: rgba(255, 255, 255, 0.04); border: 0; text-align: left; cursor: pointer; }
+.fileHead:hover { background: rgba(255, 255, 255, 0.07); }
+.path { font-family: var(--font-mono); font-weight: 600; overflow-wrap: anywhere; }
+.status { font-size: 11.5px; color: var(--color-neutral-500); }
+.counts { margin-left: auto; font-family: var(--font-mono); font-size: 12px; white-space: nowrap; }
+.plus { color: var(--color-ok); }
+.minus { color: var(--color-down); }
+.note { margin: 0; padding: 8px 12px; font-size: 12.5px; color: var(--color-neutral-500); }
+
+.scroll { max-height: 560px; overflow: auto; }
+.table { width: 100%; border-collapse: collapse; font-family: var(--font-mono); font-size: 12px; line-height: 1.5; }
+.split { table-layout: fixed; }
+.numCol { width: 46px; }
+.table td { padding: 0 8px; vertical-align: top; }
+.no { width: 1%; min-width: 40px; text-align: right; color: var(--color-neutral-600); user-select: none; white-space: nowrap; }
+.cell { white-space: pre; }
+.split .cell { white-space: pre-wrap; overflow-wrap: anywhere; }
+.code { font-family: inherit; color: var(--color-neutral-200); background: none; padding: 0; }
+.mark { display: inline-block; width: 1.2em; color: var(--color-neutral-500); user-select: none; }
+
+.add, .add td { background: rgba(107, 211, 154, 0.10); }
+.add .no, td.no.add { color: rgba(107, 211, 154, 0.65); }
+.add .mark { color: var(--color-ok); }
+.del, .del td { background: rgba(224, 138, 138, 0.10); }
+.del .no, td.no.del { color: rgba(224, 138, 138, 0.65); }
+.del .mark { color: var(--color-down); }
+.empty { background: rgba(255, 255, 255, 0.025); }
+.hunk td { padding: 3px 10px; font-size: 11.5px; color: var(--color-neutral-500); background: rgba(139, 152, 255, 0.07); }
+
+/* Syntax colours, tuned for the dark surface. */
+.diff :global(.hljs-keyword),
+.diff :global(.hljs-selector-tag),
+.diff :global(.hljs-built_in),
+.diff :global(.hljs-meta .hljs-keyword) { color: #c4a7ff; }
+.diff :global(.hljs-string),
+.diff :global(.hljs-regexp),
+.diff :global(.hljs-addition) { color: #a5d6a7; }
+.diff :global(.hljs-number),
+.diff :global(.hljs-literal),
+.diff :global(.hljs-symbol) { color: #f6c177; }
+.diff :global(.hljs-comment),
+.diff :global(.hljs-quote) { color: #7d8293; font-style: italic; }
+.diff :global(.hljs-title),
+.diff :global(.hljs-title.function_),
+.diff :global(.hljs-section) { color: #8ec5ff; }
+.diff :global(.hljs-attr),
+.diff :global(.hljs-attribute),
+.diff :global(.hljs-property),
+.diff :global(.hljs-variable),
+.diff :global(.hljs-template-variable) { color: #f0a6c9; }
+.diff :global(.hljs-type),
+.diff :global(.hljs-title.class_),
+.diff :global(.hljs-params) { color: #e7d8b0; }
+.diff :global(.hljs-meta),
+.diff :global(.hljs-bullet),
+.diff :global(.hljs-tag) { color: #9ab0c4; }

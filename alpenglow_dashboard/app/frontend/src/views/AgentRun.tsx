@@ -8,12 +8,14 @@
  * fills in while the run is going. Tool inputs are cut to the argument that
  * matters; SigNoz has the full prompts, inputs, results and egress decisions. */
 
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Link, useNavigate, useParams } from "react-router-dom";
 import {
   ArrowLeftIcon,
   ArrowSquareOutIcon,
   BrainIcon,
+  CaretDownIcon,
+  CaretRightIcon,
   ChatTextIcon,
   CheckCircleIcon,
   CubeIcon,
@@ -34,6 +36,7 @@ import type { AgentInfo, AgentRun as AgentRunT, AgentSession, AgentStep } from "
 import { Card } from "../components";
 import { relativeAgo } from "../lib/format";
 import { Markdown } from "../lib/markdown";
+import { Diff } from "./agents/Diff";
 import { AgentIcon, RunStatusPill, Trigger, Verdict, agentTitle, cost, took, triggerOf } from "./agents/bits";
 import styles from "./agents/agents.module.css";
 import views from "./views.module.css";
@@ -161,109 +164,225 @@ function RepoRow({ run, agent }: { run: AgentRunT; agent: AgentInfo | null | und
   );
 }
 
-/** Earlier messages in this run's session, oldest first, each linking to its run. */
-function Conversation({ session, current }: { session: AgentSession; current: AgentRunT }) {
-  const at = session.runs.findIndex((r) => r.id === current.id);
-  const earlier = at < 0 ? session.runs : session.runs.slice(0, at);
-  if (!earlier.length) return null;
+function stepSummary(steps: AgentStep[], busy: boolean): string {
+  const tools = steps.filter((s) => s.kind === "tool").length;
+  const errors = steps.filter((s) => s.kind === "tool_error").length;
+  if (steps.length === 0) return busy ? "Waiting for the first step…" : "No steps recorded";
+  return `${tools} tool call${tools === 1 ? "" : "s"}${errors ? ` · ${errors} failed` : ""}`;
+}
+
+function StepList({ steps }: { steps: AgentStep[] }) {
   return (
-    <Card className={styles.resultCard}>
-      <div className="card-kicker">Earlier in this conversation</div>
-      <ol className={styles.turns}>
-        {earlier.map((r) => (
-          <li key={r.id} className={styles.turn}>
-            <div className={styles.turnAsk}>
-              <UserIcon size={13} /> <span className={styles.turnWho}>{r.requestedBy ?? "Someone"}</span>
-              <span className={styles.turnText}>{r.request ?? r.title}</span>
-            </div>
-            <div className={`${styles.resultText} ${styles.turnReply}`}>
-              {r.status === "failed" ? <em>This run failed.</em> : <Markdown text={r.result ?? ""} />}
-            </div>
-            <Link to={`/agents/runs/${r.id}`} className={styles.turnLink}>
-              run {r.id}
-            </Link>
-          </li>
-        ))}
-      </ol>
-    </Card>
+    <ol className={styles.timeline}>
+      {steps.map((s) => (
+        <StepRow key={s.seq} step={s} />
+      ))}
+    </ol>
   );
 }
 
-/** A session's change to its repo copy so far, as a diff. */
+/** An earlier turn's steps, fetched (and polled, if it's still going) only
+ *  once someone opens them. */
+function LazySteps({ runId }: { runId: string }) {
+  const { data } = useAgentRun(runId);
+  if (!data || !data.enabled) return <p className={styles.stepNote}>Loading…</p>;
+  return data.steps.length ? <StepList steps={data.steps} /> : <p className={styles.stepNote}>No steps recorded.</p>;
+}
+
+/** One message in a session and what came back: the request, a fold with
+ *  the steps it took, and the answer. */
+function Turn({
+  r,
+  steps,
+  open: startOpen,
+  hasBrokers,
+  focused,
+}: {
+  r: AgentRunT;
+  steps: AgentStep[] | null; // known for the page's own run; others load on demand
+  open: boolean;
+  hasBrokers: boolean;
+  focused: boolean;
+}) {
+  const [open, setOpen] = useState(startOpen);
+  const busy = r.status === "queued" || r.status === "running";
+  const meta = [
+    relativeAgo(r.startedAt ?? r.createdAt),
+    r.finishedAt && r.startedAt ? took(r) : null,
+    r.costUsd != null ? cost(r.costUsd) : null,
+  ].filter(Boolean);
+  return (
+    <li className={`${styles.turn} ${focused ? styles.turnFocused : ""}`} id={`run-${r.id}`}>
+      <div className={styles.turnAsk}>
+        <UserIcon size={13} /> <span className={styles.turnWho}>{r.requestedBy ?? "Someone"}</span>
+        <span className={styles.turnText}>{r.request ?? r.title}</span>
+      </div>
+      <button className={styles.stepsToggle} onClick={() => setOpen(!open)} aria-expanded={open}>
+        {open ? <CaretDownIcon size={12} /> : <CaretRightIcon size={12} />}
+        What it did
+        <span className={styles.stepNote}>{steps ? stepSummary(steps, busy) : busy ? "working…" : ""}</span>
+      </button>
+      {open && (steps ? steps.length > 0 && <StepList steps={steps} /> : <LazySteps runId={r.id} />)}
+      <div className={`${styles.resultText} ${styles.turnReply} ${r.status === "failed" ? styles.resultFailed : ""}`}>
+        {r.status === "queued" ? (
+          <p className={views.placeholder}>Waiting for a free slot…</p>
+        ) : r.status === "running" ? (
+          <p className={views.placeholder}>Working on it…</p>
+        ) : r.result ? (
+          <Markdown text={r.result} plainLinks={hasBrokers} />
+        ) : (
+          <p className={views.placeholder}>{r.status === "failed" ? "This run failed." : "No answer was recorded."}</p>
+        )}
+      </div>
+      <span className={styles.turnLink}>
+        run {r.id}
+        {meta.length ? ` · ${meta.join(" · ")}` : ""}
+      </span>
+    </li>
+  );
+}
+
+/** A whole session as one conversation: every message, its steps and its
+ *  answer, then the change so far and a reply box. Replying adds the message
+ *  here straight away and follows the new run without leaving the page. */
+function SessionThread({
+  session,
+  run,
+  steps,
+  agent,
+  hasBrokers,
+  refresh,
+}: {
+  session: AgentSession;
+  run: AgentRunT;
+  steps: AgentStep[];
+  agent: AgentInfo | null;
+  hasBrokers: boolean;
+  refresh: () => void;
+}) {
+  const [pending, setPending] = useState<{ id: string; text: string } | null>(null);
+  const runs = session.runs;
+  const latest = runs[runs.length - 1];
+  const shown = pending && !runs.some((r) => r.id === pending.id) ? pending : null;
+  const busy = Boolean(shown) || latest?.status === "queued" || latest?.status === "running";
+  // The diff is cumulative. While a reply is being answered (it has none
+  // yet), keep showing the last one.
+  const [lastChanges, setLastChanges] = useState<string | null>(run.changes ?? null);
+  useEffect(() => {
+    if (run.changes) setLastChanges(run.changes);
+  }, [run.changes]);
+  const changes = run.changes ?? lastChanges;
+  const navigate = useNavigate();
+  const endRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    // An older run's link lands on that turn; otherwise the newest is what matters.
+    if (run.id !== latest?.id) document.getElementById(`run-${run.id}`)?.scrollIntoView({ block: "start" });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [run.id]);
+
+  const sent = (id: string, text: string) => {
+    setPending({ id, text });
+    // The page follows the new run (its steps are then polled), without a reload.
+    navigate(`/agents/runs/${id}`, { replace: true });
+    refresh();
+    requestAnimationFrame(() => endRef.current?.scrollIntoView({ block: "end", behavior: "smooth" }));
+  };
+
+  return (
+    <>
+      <Card className={styles.resultCard}>
+        <div className="card-kicker">Conversation</div>
+        <ol className={styles.turns}>
+          {runs.map((r) => (
+            <Turn
+              key={r.id}
+              r={r}
+              steps={r.id === run.id ? steps : null}
+              open={r.id === run.id && (r.status === "running" || r.status === "queued")}
+              hasBrokers={hasBrokers}
+              focused={r.id === run.id && r.id !== latest?.id}
+            />
+          ))}
+          {shown && (
+            <li className={styles.turn}>
+              <div className={styles.turnAsk}>
+                <UserIcon size={13} /> <span className={styles.turnWho}>You</span>
+                <span className={styles.turnText}>{shown.text}</span>
+              </div>
+              <p className={views.placeholder}>Sent. Waiting for it to start…</p>
+            </li>
+          )}
+        </ol>
+        {agent?.sessions && <ReplyBox agent={agent} sessionId={session.session.id} busy={busy} onSent={sent} />}
+        <div ref={endRef} />
+      </Card>
+      {changes && <Changes diff={changes} />}
+    </>
+  );
+}
+
+/** A session's change to its repo copy so far. */
 function Changes({ diff }: { diff: string }) {
-  const lines = diff.replace(/\n$/, "").split("\n");
-  const files = lines.filter((l) => l.startsWith("diff --git ")).length;
-  const added = lines.filter((l) => l.startsWith("+") && !l.startsWith("+++")).length;
-  const removed = lines.filter((l) => l.startsWith("-") && !l.startsWith("---")).length;
-  const cls = (l: string) =>
-    l.startsWith("+") && !l.startsWith("+++")
-      ? styles.diffAdd
-      : l.startsWith("-") && !l.startsWith("---")
-        ? styles.diffDel
-        : l.startsWith("@@")
-          ? styles.diffHunk
-          : l.startsWith("diff --git")
-            ? styles.diffFile
-            : undefined;
   return (
     <Card className={styles.resultCard}>
-      <div className={styles.timelineHead}>
-        <div className="card-kicker">Changes to its repo copy</div>
-        <span className={styles.stepNote}>
-          {files} file{files === 1 ? "" : "s"} · +{added} −{removed}
-        </span>
-      </div>
-      <pre className={styles.diff}>
-        {lines.map((l, i) => (
-          <span key={i} className={cls(l)}>
-            {l}
-            {"\n"}
-          </span>
-        ))}
-      </pre>
+      <Diff diff={diff} title="Changes to its repo copy so far" />
       <p className={styles.sideNote}>Not pushed anywhere. It can't open pull requests yet.</p>
     </Card>
   );
 }
 
-/** Reply in the session: a new run that carries on from this one. */
-function ReplyBox({ agent, sessionId }: { agent: AgentInfo; sessionId: string }) {
+/** Reply in the session: a new run that carries on from the last one. */
+function ReplyBox({
+  agent,
+  sessionId,
+  busy,
+  onSent,
+}: {
+  agent: AgentInfo;
+  sessionId: string;
+  busy: boolean;
+  onSent: (runId: string, text: string) => void;
+}) {
   const [text, setText] = useState("");
-  const [busy, setBusy] = useState(false);
+  const [sending, setSending] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const navigate = useNavigate();
   const send = async () => {
-    if (!text.trim() || busy) return;
-    setBusy(true);
+    if (!text.trim() || sending || busy) return;
+    setSending(true);
     setError(null);
     try {
       const { id } = await api.startAgentRun(agent.name, text, sessionId);
+      onSent(id, text);
       setText("");
-      navigate(`/agents/runs/${id}`);
     } catch (e) {
       setError(e instanceof ApiError ? e.detail : "Couldn't send the reply.");
     } finally {
-      setBusy(false);
+      setSending(false);
     }
   };
   return (
-    <Card className={styles.resultCard}>
-      <div className="card-kicker">Reply</div>
+    <div className={styles.replyInline}>
       <textarea
         className={`input ${styles.replyBox}`}
         rows={3}
         value={text}
         onChange={(e) => setText(e.target.value)}
         onKeyDown={(e) => (e.metaKey || e.ctrlKey) && e.key === "Enter" && void send()}
-        placeholder="Answer its question, or ask for the next change. It carries on with the same files."
+        placeholder={
+          busy
+            ? "You can write your next message while it answers; send it when it's done."
+            : "Reply: answer its question, or ask for the next change. It carries on with the same files."
+        }
       />
       <div className={styles.replyFoot}>
         {error && <span className={styles.dialogError}>{error}</span>}
-        <button className="btn btn-primary" onClick={() => void send()} disabled={busy || !text.trim()}>
-          <PaperPlaneRightIcon size={14} /> {busy ? "Sending…" : "Send"}
+        <span className={styles.stepNote}>{busy ? "It's still answering the last message." : "⌘/Ctrl + Enter to send"}</span>
+        <button className="btn btn-primary" onClick={() => void send()} disabled={sending || busy || !text.trim()}>
+          <PaperPlaneRightIcon size={14} /> {sending ? "Sending…" : "Send"}
         </button>
       </div>
-    </Card>
+    </div>
   );
 }
 
@@ -306,7 +425,7 @@ function Back() {
 
 export function AgentRun() {
   const { id = "" } = useParams();
-  const { data, error } = useAgentRun(id);
+  const { data, error, refresh } = useAgentRun(id);
 
   if (data == null || !data.enabled) {
     return (
@@ -326,8 +445,6 @@ export function AgentRun() {
   }
 
   const { run, steps, agent, cardUrl, logsUrl, session } = data;
-  const latest = session?.runs[session.runs.length - 1];
-  const canReply = Boolean(agent?.sessions && run.sessionId && latest?.id === run.id && run.status !== "queued" && run.status !== "running");
   const sites = agent?.egress.filter((h) => h !== "api.anthropic.com") ?? [];
   const busy = run.status === "queued" || run.status === "running";
   const hasBrokers = Boolean(agent?.brokers?.signoz || agent?.brokers?.docker);
@@ -368,43 +485,34 @@ export function AgentRun() {
 
       <div className={styles.runGrid}>
         <div className={styles.runMain}>
-          {session && <Conversation session={session} current={run} />}
-          {run.sessionId && run.request && (
-            <div className={styles.turnAsk}>
-              <UserIcon size={13} /> <span className={styles.turnWho}>{run.requestedBy ?? "Someone"}</span>
-              <span className={styles.turnText}>{run.request}</span>
-            </div>
+          {session ? (
+            <SessionThread session={session} run={run} steps={steps ?? []} agent={agent} hasBrokers={hasBrokers} refresh={refresh} />
+          ) : (
+            <>
+              <Card className={styles.resultCard}>
+                <div className={styles.timelineHead}>
+                  <div className="card-kicker">{run.status === "failed" ? "What went wrong" : "Answer"}</div>
+                  <Verdict run={run} agent={agent} />
+                </div>
+                {busy ? (
+                  <p className={views.placeholder}>
+                    {run.status === "queued"
+                      ? "Waiting for a free slot. Its agent or the dispatcher is already running as many jobs as it allows."
+                      : cardUrl
+                        ? "Working on it. The answer shows here, and on the card, when it's done. Its steps fill in below."
+                        : "Working on it. The answer shows here when it's done. Its steps fill in below."}
+                  </p>
+                ) : run.result ? (
+                  <div className={`${styles.resultText} ${run.status === "failed" ? styles.resultFailed : ""}`}>
+                    <Markdown text={run.result} plainLinks={hasBrokers} />
+                  </div>
+                ) : (
+                  <p className={views.placeholder}>No answer was recorded.</p>
+                )}
+              </Card>
+              <Timeline steps={steps ?? []} busy={busy} logsUrl={logsUrl} />
+            </>
           )}
-          <Card className={styles.resultCard}>
-            <div className={styles.timelineHead}>
-              <div className="card-kicker">{run.status === "failed" ? "What went wrong" : "Answer"}</div>
-              <Verdict run={run} agent={agent} />
-            </div>
-            {busy ? (
-              <p className={views.placeholder}>
-                {run.status === "queued"
-                  ? "Waiting for a free slot. Its agent or the dispatcher is already running as many jobs as it allows."
-                  : cardUrl
-                    ? "Working on it. The answer shows here, and on the card, when it's done. Its steps fill in below."
-                    : "Working on it. The answer shows here when it's done. Its steps fill in below."}
-              </p>
-            ) : run.result ? (
-              <div className={`${styles.resultText} ${run.status === "failed" ? styles.resultFailed : ""}`}>
-                <Markdown text={run.result} plainLinks={hasBrokers} />
-              </div>
-            ) : (
-              <p className={views.placeholder}>No answer was recorded.</p>
-            )}
-          </Card>
-          {/* Right under the answer, so a long diff doesn't push it out of sight. */}
-          {canReply && agent && run.sessionId && <ReplyBox agent={agent} sessionId={run.sessionId} />}
-          {run.changes && <Changes diff={run.changes} />}
-          {agent?.sessions && run.sessionId && latest && latest.id !== run.id && (
-            <p className={styles.sideNote}>
-              This conversation carried on: <Link to={`/agents/runs/${latest.id}`}>the latest reply</Link>.
-            </p>
-          )}
-          <Timeline steps={steps ?? []} busy={busy} logsUrl={logsUrl} />
         </div>
 
         <aside className={styles.runSide}>

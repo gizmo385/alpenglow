@@ -12,7 +12,22 @@
 
 import { useEffect, useRef, useState } from "react";
 import { useNavigate, useSearchParams } from "react-router-dom";
-import { ArrowSquareOutIcon, CubeIcon, GlobeIcon, LockIcon, PlayIcon, WrenchIcon, XIcon } from "@phosphor-icons/react";
+import {
+  ArrowSquareOutIcon,
+  CaretDownIcon,
+  CaretRightIcon,
+  ChatsIcon,
+  CubeIcon,
+  EyeIcon,
+  GlobeIcon,
+  KanbanIcon,
+  KeyIcon,
+  LockIcon,
+  PencilSimpleIcon,
+  PlayIcon,
+  WrenchIcon,
+  XIcon,
+} from "@phosphor-icons/react";
 
 import { ApiError, api } from "../api/client";
 import { useAgents } from "../api/hooks";
@@ -34,10 +49,60 @@ import views from "./views.module.css";
 
 const WRITE_TOOLS = new Set(["Bash", "Edit", "Write", "NotebookEdit"]);
 
-function AgentCard({ agent, onRun }: { agent: AgentInfo; onRun: () => void }) {
-  const navigate = useNavigate();
+/** The few facts that tell agents apart, as plain-language chips. */
+function Summary({ agent }: { agent: AgentInfo }) {
   const sites = agent.egress.filter((h) => h !== "api.anthropic.com");
   const readOnly = agent.tools.every((t) => !WRITE_TOOLS.has(t));
+  const { projects } = agent.triggers.vikunja;
+  const reads = [
+    ...(agent.brokers?.signoz ? ["logs", "metrics"] : []),
+    ...(agent.brokers?.docker ? ["containers"] : []),
+  ];
+  const brokers = reads.length > 1 ? [reads.slice(0, -1).join(", "), reads[reads.length - 1]] : reads;
+  return (
+    <div className={styles.summary}>
+      {agent.triggers.manual && (
+        <span className={styles.chip}>
+          <PlayIcon size={11} weight="fill" /> Run button
+        </span>
+      )}
+      {projects.map((p) => (
+        <span key={p} className={styles.chip}>
+          <KanbanIcon size={12} /> Vikunja project {p}
+        </span>
+      ))}
+      {agent.sessions && (
+        <span className={styles.chip}>
+          <ChatsIcon size={12} /> Conversations
+        </span>
+      )}
+      <span className={`${styles.chip} ${readOnly ? styles.chipSafe : styles.chipWarn}`}>
+        {readOnly ? (
+          <>
+            <EyeIcon size={12} /> Read-only
+          </>
+        ) : (
+          <>
+            <PencilSimpleIcon size={12} /> Edits files, runs commands
+          </>
+        )}
+      </span>
+      <span className={styles.chip} title={sites.length ? sites.join("\n") : undefined}>
+        <GlobeIcon size={12} /> {sites.length === 0 ? "No internet" : `${sites.length} site${sites.length === 1 ? "" : "s"}`}
+      </span>
+      {brokers.length > 0 && (
+        <span className={`${styles.chip} ${styles.chipSafe}`}>
+          <KeyIcon size={12} /> Reads {brokers.join(" and ")}
+        </span>
+      )}
+    </div>
+  );
+}
+
+function AgentCard({ agent, onRun }: { agent: AgentInfo; onRun: () => void }) {
+  const navigate = useNavigate();
+  const [open, setOpen] = useState(false);
+  const sites = agent.egress.filter((h) => h !== "api.anthropic.com");
   const { projects, users } = agent.triggers.vikunja;
   const out = agent.output.vikunja;
   const l = agent.limits;
@@ -50,76 +115,16 @@ function AgentCard({ agent, onRun }: { agent: AgentInfo; onRun: () => void }) {
         <AgentIcon name={agent.name} />
         <div className={styles.agentTitle}>
           <div className={styles.agentName}>{agentTitle(agent.name)}</div>
-          <div className={styles.agentMeta}>
-            {agent.model ?? "default model"} · <LockIcon size={11} /> {agent.runtime === "runsc" ? "gVisor" : "rootless Docker"}{" "}
-            · {l.timeoutMinutes} min · {l.maxTurns} turns · {l.memory}
-            {l.runsPerDay != null && ` · ${agent.runsToday} of ${l.runsPerDay} today`}
-          </div>
+          <p className={styles.agentDesc}>{agent.description}</p>
         </div>
         {agent.triggers.manual && (
           <Button variant="primary" onClick={onRun} title={`Start a ${agentTitle(agent.name)} run with your own request`}>
-            <PlayIcon size={13} weight="fill" /> Run
+            <PlayIcon size={13} weight="fill" /> {agent.sessions ? "Ask" : "Run"}
           </Button>
         )}
       </div>
 
-      <p className={styles.agentDesc}>{agent.description}</p>
-
-      <div className={styles.capRows}>
-        <div className={styles.capRow}>
-          <span className={styles.capLabel}>Starts on</span>
-          <span className={styles.capVals}>
-            {projects.length === 0 ? (
-              <span className={styles.capNone}>Nothing yet.</span>
-            ) : (
-              projects.map((p) => <Trigger key={p} kind="card" label={`New card or @claude in Vikunja project ${p}`} />)
-            )}
-            {users.length > 0 && (
-              <span className={styles.capNone} title={users.join(", ")}>
-                by {users.map((u) => u.split("@")[0]).join(", ")}
-              </span>
-            )}
-          </span>
-        </div>
-        <div className={styles.capRow}>
-          <span className={styles.capLabel}>Can reach</span>
-          <span className={styles.capVals}>
-            {sites.length === 0 ? (
-              <span className={styles.capNone}>Only the Claude API.</span>
-            ) : (
-              sites.map((h) => (
-                <span key={h} className={styles.host}>
-                  <GlobeIcon size={11} /> {h}
-                </span>
-              ))
-            )}
-          </span>
-        </div>
-        <div className={styles.capRow}>
-          <span className={styles.capLabel}>Can do</span>
-          <span className={styles.capVals}>
-            {readOnly && <span className={styles.readOnly}>Read-only. Replies only.</span>}
-            {agent.tools.map((t) => (
-              <span key={t} className={styles.output}>
-                <WrenchIcon size={11} /> {t}
-              </span>
-            ))}
-          </span>
-        </div>
-        <div className={styles.capRow}>
-          <span className={styles.capLabel}>Results to</span>
-          <span className={styles.capVals}>
-            <span className={styles.output}>Card comment</span>
-            {out.verdicts.length > 0 && (
-              <span className={styles.output} title={out.verdicts.map((v) => v.name).join(", ")}>
-                Verdict label
-              </span>
-            )}
-            {out.buckets.replied && <span className={styles.output}>Moves to {out.buckets.replied}</span>}
-            {agent.triggers.manual && <span className={styles.output}>Run page, for Run button runs</span>}
-          </span>
-        </div>
-      </div>
+      <Summary agent={agent} />
 
       <div className={styles.agentFoot}>
         {last ? (
@@ -131,11 +136,81 @@ function AgentCard({ agent, onRun }: { agent: AgentInfo; onRun: () => void }) {
         ) : (
           <span className={styles.lastAgo}>No runs yet.</span>
         )}
-        <span className={styles.footStats}>
+      </div>
+      <div className={styles.cardStats}>
+        <span>
           {agent.week.runs} run{agent.week.runs === 1 ? "" : "s"} this week
           {okPct != null && ` · ${okPct}% ok`} · {cost(agent.week.costUsd)}
+          {l.runsPerDay != null && ` · ${agent.runsToday} of ${l.runsPerDay} today`}
         </span>
+        <button type="button" className={styles.detailsToggle} onClick={() => setOpen(!open)} aria-expanded={open}>
+          {open ? <CaretDownIcon size={11} /> : <CaretRightIcon size={11} />} Details
+        </button>
       </div>
+
+      {open && (
+        <div className={styles.capRows}>
+          <div className={styles.capRow}>
+            <span className={styles.capLabel}>Sandbox</span>
+            <span className={styles.capNone}>
+              <LockIcon size={11} /> {agent.runtime === "runsc" ? "gVisor" : "rootless Docker"} · {l.memory} · {l.cpus} CPU ·{" "}
+              {l.timeoutMinutes} min · {l.maxTurns} turns · {agent.model ?? "default model"}
+            </span>
+          </div>
+          {projects.length > 0 && (
+            <div className={styles.capRow}>
+              <span className={styles.capLabel}>Starts on</span>
+              <span className={styles.capVals}>
+                {projects.map((p) => (
+                  <Trigger key={p} kind="card" label={`New card or @claude in Vikunja project ${p}`} />
+                ))}
+                {users.length > 0 && (
+                  <span className={styles.capNone} title={users.join(", ")}>
+                    by {users.map((u) => u.split("@")[0]).join(", ")}
+                  </span>
+                )}
+              </span>
+            </div>
+          )}
+          <div className={styles.capRow}>
+            <span className={styles.capLabel}>Can reach</span>
+            <span className={styles.capVals}>
+              {sites.length === 0 ? (
+                <span className={styles.capNone}>Only the Claude API.</span>
+              ) : (
+                sites.map((h) => (
+                  <span key={h} className={styles.host}>
+                    <GlobeIcon size={11} /> {h}
+                  </span>
+                ))
+              )}
+            </span>
+          </div>
+          <div className={styles.capRow}>
+            <span className={styles.capLabel}>Tools</span>
+            <span className={styles.capVals}>
+              {agent.tools.map((t) => (
+                <span key={t} className={styles.output}>
+                  <WrenchIcon size={11} /> {t}
+                </span>
+              ))}
+            </span>
+          </div>
+          <div className={styles.capRow}>
+            <span className={styles.capLabel}>Results to</span>
+            <span className={styles.capVals}>
+              {projects.length > 0 && <span className={styles.output}>Card comment</span>}
+              {out.verdicts.length > 0 && (
+                <span className={styles.output} title={out.verdicts.map((v) => v.name).join(", ")}>
+                  Verdict label
+                </span>
+              )}
+              {out.buckets.replied && <span className={styles.output}>Moves to {out.buckets.replied}</span>}
+              {agent.triggers.manual && <span className={styles.output}>Run page</span>}
+            </span>
+          </div>
+        </div>
+      )}
     </Card>
   );
 }

@@ -217,3 +217,25 @@ th.num { text-align: right; }
 .diffHunk { color: var(--color-neutral-500); }
 .diffFile { color: var(--color-neutral-200); font-weight: 600; }
 .replyFoot { display: flex; justify-content: flex-end; align-items: center; gap: 10px; margin-top: 8px; }
+
+/* Session conversation: each turn's steps fold under its message. */
+.turnFocused { box-shadow: inset 3px 0 0 var(--color-accent-400); padding-left: 10px; }
+.stepsToggle { display: inline-flex; align-items: center; gap: 6px; align-self: flex-start; padding: 2px 4px; margin-left: -4px; font: inherit; font-size: 12px; font-weight: 600; letter-spacing: 0.02em; color: var(--color-neutral-400); background: none; border: 0; border-radius: 5px; cursor: pointer; }
+.stepsToggle:hover { color: var(--color-neutral-200); background: rgba(255, 255, 255, 0.05); }
+.stepsToggle .stepNote { font-weight: 400; }
+.replyInline { display: flex; flex-direction: column; gap: 8px; margin-top: 14px; padding-top: 14px; border-top: 1px solid var(--color-divider); }
+.replyInline .replyFoot { margin-top: 0; }
+.replyInline .replyFoot .stepNote { margin-right: auto; }
+
+/* Agent cards: a summary line of chips; the full detail folds away. */
+.agentHead { align-items: flex-start; }
+.agentHead .agentDesc { margin-top: 3px; font-size: 13px; color: var(--color-neutral-400); }
+.summary { display: flex; flex-wrap: wrap; gap: 6px; }
+.chip { display: inline-flex; align-items: center; gap: 5px; font-size: 12px; line-height: 1; padding: 5px 9px; border-radius: 999px; color: var(--color-neutral-300); background: rgba(255, 255, 255, 0.04); box-shadow: inset 0 0 0 1px var(--color-neutral-800); white-space: nowrap; }
+.chipSafe { color: #a9e6c4; background: color-mix(in srgb, var(--color-ok) 9%, transparent); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--color-ok) 28%, transparent); }
+.chipWarn { color: #f5cf86; background: color-mix(in srgb, #f2b84b 10%, transparent); box-shadow: inset 0 0 0 1px color-mix(in srgb, #f2b84b 32%, transparent); }
+.cardStats { display: flex; align-items: center; gap: 10px; font-size: 12px; color: var(--color-neutral-500); margin-top: -4px; }
+.detailsToggle { margin-left: auto; display: inline-flex; align-items: center; gap: 4px; font: inherit; font-size: 12px; color: var(--color-neutral-400); background: none; border: 0; padding: 2px 4px; border-radius: 5px; cursor: pointer; }
+.detailsToggle:hover { color: var(--color-neutral-200); background: rgba(255, 255, 255, 0.05); }
+.agentCard .capRows { padding-top: 10px; }
+.agentGrid { align-items: start; }

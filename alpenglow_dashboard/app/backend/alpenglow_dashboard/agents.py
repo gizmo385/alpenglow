@@ -163,7 +163,7 @@ async def start_run(name: str, body: StartRun, request: Request) -> dict:
     if not re.fullmatch(r"[a-z0-9][a-z0-9_-]{0,63}", name):
         raise HTTPException(status_code=404, detail="Not found.")
     if mock.mock_enabled():
-        return {"id": "4f1c2a9b7e01"}
+        return {"id": "5a1b2c3d4e03" if body.session else "4f1c2a9b7e01"}
     if not dispatcher_token():
         raise HTTPException(status_code=409, detail="Not connected to the claude-dispatcher.")
     if body.session is not None and not re.fullmatch(r"[0-9a-f]{12}", body.session):
