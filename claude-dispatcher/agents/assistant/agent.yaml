@@ -2,9 +2,9 @@
 # as a conversation. Each reply from the dashboard resumes the same session:
 # the conversation and its copy of the repo carry over (sessions: true).
 #
-# It works on a copy of what's committed (no .env files) and can't push or
-# open pull requests yet: its changes show on the run page as a diff. That
-# comes with the GitHub broker. Its egress is the model API plus docs sites;
+# It works on a copy of what's committed (no .env files) and can't push: its
+# changes show on the run page as a diff, and a person opens a pull request
+# from there (README "Pull requests"). Its egress is the model API plus docs sites;
 # WebSearch runs on Anthropic's side, so it needs none.
 description: Answers questions about the home server and makes changes in a copy of its repo. Replies continue the conversation.
 tools: [Read, Grep, Glob, Edit, Write, MultiEdit, Bash, WebSearch, WebFetch]

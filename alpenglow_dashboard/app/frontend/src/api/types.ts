@@ -532,13 +532,23 @@ export interface AgentRun {
 }
 
 export interface AgentSession {
-  session: { id: string; profile: string; requestedBy: string | null; createdAt: string; updatedAt: string };
+  session: {
+    id: string;
+    profile: string;
+    requestedBy: string | null;
+    createdAt: string;
+    updatedAt: string;
+    prNumber?: number | null;
+    prUrl?: string | null;
+  };
   /** Oldest first, each with its request and result. */
   runs: AgentRun[];
   /** Sites approved for this conversation. */
   sites?: { host: string; approvedBy: string | null; approvedAt: string }[];
   /** Whether its agent can have sites approved. */
   approvals?: boolean;
+  /** Whether a pull request can be opened from its changes. */
+  pullRequests?: boolean;
 }
 
 export interface AgentInfo {

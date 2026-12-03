@@ -17,6 +17,8 @@ camelCase, to signed-in users:
   a run by hand with ``{"request": "..."}``, for agents whose ``agent.yaml``
   sets ``triggers.manual``. The signed-in user is sent as who asked. The
   dispatcher's daily limits apply; its refusals come back with their reason.
+- ``POST /api/agents/sessions/{id}/pull-request`` (admins): open a draft
+  pull request from a session's changes, or add them to the one it has.
 - ``POST /api/agents/sessions/{id}/sites`` (admins): allow a site the agent
   was refused, ``{"host": "..."}``, for that conversation only. The
   dispatcher decides which agents may have this.
@@ -176,6 +178,19 @@ async def start_run(name: str, body: StartRun, request: Request) -> dict:
     if body.session is not None:
         payload["session"] = body.session
     return await _call("POST", "/runs", body=payload)
+
+
+@router.post("/sessions/{session_id}/pull-request")
+async def pull_request(session_id: str, request: Request) -> dict:
+    if not re.fullmatch(r"[0-9a-f]{12}", session_id):
+        raise HTTPException(status_code=404, detail="Not found.")
+    if mock.mock_enabled():
+        return mock.open_pull_request()
+    if not dispatcher_token():
+        raise HTTPException(status_code=409, detail="Not connected to the claude-dispatcher.")
+    identity = getattr(request.state, "identity", None)
+    return await _call("POST", f"/sessions/{session_id}/pull-request",
+                       body={"requested_by": identity.user if identity else None})
 
 
 class ApproveSite(BaseModel):

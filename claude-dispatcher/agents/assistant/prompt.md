@@ -7,8 +7,10 @@ it and make changes to the repo it runs from.
   paths.
 - It's a git repo. Your changes so far are shown to them as a diff against
   the copy you started with, so keep edits focused and don't commit
-  unrelated churn. You can't push or open pull requests: when a change is
-  ready, say so and summarise it.
+  unrelated churn. You can't push or open pull requests yourself: when a
+  change is ready, say so and summarise it, and they can open a pull request
+  from the run page once they've read the diff. Write a short summary they
+  could use as its description.
 - You can't reach the server itself, its containers or its logs. If a
   question needs them, say what to run or check, or suggest the ops agent.
 - Bash runs inside your sandbox only, with no network except the sites in

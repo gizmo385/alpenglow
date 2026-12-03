@@ -12,6 +12,7 @@ import os
 from pathlib import Path
 
 import docker
+import httpx
 from fastapi import FastAPI, HTTPException, Request, Response
 
 from . import config as config_mod
@@ -26,6 +27,7 @@ from .cards import (
 )
 from .config import Config, Profile
 from .images import Images
+from .github_app import GitHubApp, GitHubError
 from .jobs import SITE, JobResult, Runner, SessionIO, new_run_id
 from .sessions import SESSION_ID, SessionFiles
 from .steps import Step
@@ -44,7 +46,7 @@ SESSION_NOTE = (
     "This is a conversation. {who} can reply to your answer, and the reply continues from here, with this "
     "workspace as you leave it. If you need a decision or a detail only they have, ask it in your final message "
     "and stop rather than guess. Changes you make under /work/repo are shown to them as a diff of the repo copy; "
-    "you can't push or open pull requests."
+    "you can't push or open pull requests yourself, but they can open one from the diff once they've read it."
 )
 APPROVALS_NOTE = (
     "Sites outside your allowlist are refused by your egress proxy. If you need one, say which host and why in "
@@ -141,6 +143,7 @@ class Dispatcher:
         max_concurrent: int,
         store: Store,
         sessions: SessionFiles | None = None,
+        github: GitHubApp | None = None,
     ):
         self.cfg = cfg
         self.vikunja = vikunja
@@ -149,6 +152,7 @@ class Dispatcher:
         self.max_concurrent = max_concurrent
         self.store = store
         self.sessions = sessions
+        self.github = github
         # Runs wait here, queued, for a free slot: one global, one per profile.
         self.slots = asyncio.Semaphore(max_concurrent)
         self.profile_slots = {name: asyncio.Semaphore(p.max_concurrent) for name, p in cfg.profiles.items()}
@@ -232,6 +236,52 @@ class Dispatcher:
             if io is not None and session_id is not None:
                 result = self._keep_session(session_id, run_id, result)
             return result
+
+    async def pull_request(self, session_id: str, requested_by: str | None) -> tuple[int, str, dict | None]:
+        """Open a draft pull request from a session's changes, or add them
+        to the one it already has. Started by a person on the run page."""
+        sess = self.store.get_session(session_id)
+        if sess is None:
+            return 404, "no such session", None
+        profile = self.cfg.profiles.get(sess.profile)
+        if profile is None or profile.repo is None:
+            return 422, "this agent has no repo to open a pull request on", None
+        if self.github is None or self.sessions is None:
+            return 409, "pull requests aren't set up: GITHUB_APP_ID and the App's key are needed (README)", None
+        runs = self.store.session_runs(session_id)
+        if any(r.status in ("queued", "running") for r in runs):
+            return 409, "wait for it to finish answering, then open the pull request", None
+        state = self.sessions.load(session_id)
+        if state is None:
+            return 409, "this conversation's workspace wasn't kept, so there's nothing to open a pull request from", None
+        started = next((r.repo for r in runs if r.repo), None)
+        if not started or "@" not in started:
+            return 409, "this conversation has no repo copy", None
+        repo, commit = started.split("@", 1)
+        first = runs[0]
+        title = (first.request or first.title or "Changes from the assistant").strip().splitlines()[0][:120]
+        asks = "\n".join(f"- {(r.request or r.title or '').strip().splitlines()[0][:200]}" for r in runs if r.request)
+        body = "\n".join([
+            f"Opened by {requested_by or 'someone'} from a conversation with the {profile.name} agent "
+            f"(session `{session_id}`), started from `{started}`.",
+            "",
+            "What was asked:",
+            asks,
+            "",
+            "Written by an agent in a sandbox: review it like any outside contribution.",
+        ])
+        try:
+            pr = await asyncio.to_thread(
+                self.github.open_or_update, repo, commit, f"claude/{profile.name}-{session_id}", state, title, body,
+                profile.repo.paths, sess.pr_number, profile.repo.ref or None,
+            )
+        except (GitHubError, httpx.HTTPError) as err:
+            log.warning("session %s: pull request failed: %s", session_id, err)
+            return 502 if isinstance(err, httpx.HTTPError) else 422, str(err), None
+        self.store.set_pull_request(session_id, pr.number, pr.url)
+        log.info("session %s: %s pull request #%d for %s", session_id, "opened" if pr.created else "updated",
+                 pr.number, requested_by)
+        return 200, ("opened" if pr.created else "updated"), {"number": pr.number, "url": pr.url, "created": pr.created}
 
     async def approve_site(self, session_id: str, host: str, approved_by: str | None) -> tuple[int, str]:
         """Let a session's agent reach ``host`` for the rest of that
@@ -485,6 +535,20 @@ def bearer_ok(expected: str | None, header: str | None) -> bool:
     return hmac.compare_digest(expected, header.removeprefix("Bearer ").strip())
 
 
+def github_app() -> GitHubApp | None:
+    """The GitHub App sessions open pull requests with, if it's set up."""
+    app_id = os.environ.get("GITHUB_APP_ID", "").strip()
+    key_file = Path(os.environ.get("GITHUB_APP_KEY_FILE", "/run/github/app.pem"))
+    if not app_id:
+        return None
+    try:
+        key = key_file.read_bytes()
+    except OSError as err:
+        log.warning("GITHUB_APP_ID is set but its key can't be read (%s): no pull requests", err)
+        return None
+    return GitHubApp(app_id, key)
+
+
 def create_app(dispatcher: Dispatcher | None = None, secret: str | None = None, runs_token: str | None = None) -> FastAPI:
     state: dict = {"dispatcher": dispatcher, "secret": secret, "runs_token": runs_token, "tasks": set()}
 
@@ -523,6 +587,7 @@ def create_app(dispatcher: Dispatcher | None = None, secret: str | None = None, 
                     SessionFiles(Path(os.environ["SESSIONS_PATH"]), int(os.environ.get("SESSION_KEEP_DAYS", "14")))
                     if os.environ.get("SESSIONS_PATH") else None
                 ),
+                github=github_app(),
             )
             state["secret"] = os.environ["WEBHOOK_SECRET"]
             state["runs_token"] = os.environ.get("RUNS_API_TOKEN") or None
@@ -652,7 +717,25 @@ def create_app(dispatcher: Dispatcher | None = None, secret: str | None = None, 
             "runs": [{**r.to_json(), "changes": None} for r in runs],
             "sites": d.store.session_sites(session_id),
             "approvals": bool(profile and profile.approvals),
+            # Whether the Open pull request button can work for it.
+            "pull_requests": bool(d.github and profile and profile.repo),
         }
+
+    @app.post("/sessions/{session_id}/pull-request")
+    async def pull_request(session_id: str, request: Request) -> dict:
+        """Open or update the session's pull request (the run page's button)."""
+        d = check_runs_auth(request)
+        if not SESSION_ID.fullmatch(session_id):
+            raise HTTPException(status_code=404)
+        try:
+            body = await request.json()
+        except ValueError:
+            body = {}
+        by = body.get("requested_by") if isinstance(body, dict) and isinstance(body.get("requested_by"), str) else None
+        code, why, pr = await d.pull_request(session_id, by)
+        if pr is None:
+            raise HTTPException(status_code=code, detail=why)
+        return pr
 
     @app.post("/sessions/{session_id}/sites")
     async def approve_site(session_id: str, request: Request) -> dict:

@@ -225,9 +225,38 @@ sudo chmod 700 /var/lib/claude-dispatcher/sessions
 ```
 
 Each file is a session's `/work` and Claude Code transcript, written by its
-job, so the dispatcher never unpacks it: it only sends it into that session's
-next job. `SESSION_KEEP_DAYS` in `.env` (default 14) sets how long an idle
-session is kept.
+job, so the dispatcher never unpacks it: it sends it into that session's next
+job, and reads (in memory, never extracting) the repo copy's files when
+someone opens a pull request from it. `SESSION_KEEP_DAYS` in `.env` (default
+14) sets how long an idle session is kept.
+
+### Pull requests
+
+A session agent with `inputs.repo` can't push. Once someone has read its diff
+on the run page, **Open pull request** there has the dispatcher commit the
+session's repo copy to a `claude/<agent>-<session>` branch and open a draft
+PR; later replies get **Update pull request**, which adds a commit to the same
+branch. It goes through a GitHub App whose key only the dispatcher can read
+(`app/dispatcher/github_app.py`), with a token for that one repo and only
+contents and pull requests. No job ever gets the key or a token.
+
+1. GitHub → Settings → Developer settings → GitHub Apps → **New GitHub App**.
+   Any name and homepage URL; uncheck **Webhook → Active**. Repository
+   permissions: **Contents** and **Pull requests**, read and write; nothing
+   else. Only on this account. Note the **App ID**.
+2. **Generate a private key** (downloads a `.pem`).
+3. **Install App** → only select repositories → the repos agents may open PRs
+   on (`alpenglow`).
+4. On the server:
+
+   ```sh
+   sudo mkdir -p /var/lib/claude-dispatcher/github
+   sudo install -m 400 -o claude-jobs -g claude-jobs ~/Downloads/<app>.*.pem /var/lib/claude-dispatcher/github/app.pem
+   sudo chown claude-jobs:claude-jobs /var/lib/claude-dispatcher/github && sudo chmod 700 /var/lib/claude-dispatcher/github
+   ```
+
+   and `GITHUB_APP_ID=<App ID>` in `.env`, then `docker compose up -d`.
+   Delete the downloaded `.pem`.
 
 ## Images
 

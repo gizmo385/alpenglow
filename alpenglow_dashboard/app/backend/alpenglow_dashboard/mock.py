@@ -745,6 +745,15 @@ _MOCK_BLOCKED = {"5a1b2c3d4e02": {"ghcr.io": 2}}
 _MOCK_APPROVED: list[dict] = []
 
 
+_MOCK_PR: dict = {}
+
+
+def open_pull_request() -> dict:
+    created = not _MOCK_PR
+    _MOCK_PR.update(number=61, url="https://github.com/gizmo385/alpenglow/pull/61")
+    return {**_MOCK_PR, "created": created}
+
+
 def approve_site(host: str) -> None:
     if not any(s["host"] == host for s in _MOCK_APPROVED):
         _MOCK_APPROVED.append({"host": host, "approvedBy": "chris@acbc.house",
@@ -773,7 +782,7 @@ _MOCK_RESULTS = {
     "5a1b2c3d4e02": (
         "Done: the healthcheck now asks `/api/v1/health` with Node's `fetch`, and falls back to the old `wget` on `/`.\n\n"
         "- I also added `start_period: 20s`, since the first check ran before migrations finished.\n"
-        "- The diff is below. It isn't pushed anywhere: copy it into a branch, or wait for the GitHub broker."
+        "- The diff is below. It isn't pushed anywhere until you open a pull request from it."
     ),
     "7c2e91d04ab5": (
         "Immich's server ran out of memory at 2:14 AM Mountain (09:14 UTC) while generating thumbnails for a big "
@@ -916,7 +925,8 @@ def agent_run(run_id: str) -> dict | None:
                                "createdAt": _mock_run(mine[0], False)["createdAt"],
                                "updatedAt": _mock_run(mine[-1], False)["createdAt"]},
                    "runs": [{**_mock_run(r, with_result=True), "changes": None} for r in mine],
-                   "sites": list(_MOCK_APPROVED), "approvals": True}
+                   "sites": list(_MOCK_APPROVED), "approvals": True, "pullRequests": True}
+        session["session"].update(prNumber=_MOCK_PR.get("number"), prUrl=_MOCK_PR.get("url"))
     return {"enabled": True, "run": _mock_run(row, with_result=True), "agent": agent, "session": session,
             "steps": _mock_steps(row),
             "cardUrl": None if row[0] in _MOCK_MANUAL else f"https://board.example/tasks/{row[0][:3]}", "logsUrl": "https://monitoring.example/logs"}
