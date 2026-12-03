@@ -56,7 +56,7 @@ def live(monkeypatch):
     async def fake_call(method, path, params=None, body=None):
         asked.append((path, params) if method == "GET" else (method, path, body))
         if method == "POST":
-            if body["agent"] == "busy":
+            if body.get("agent") == "busy":
                 raise agents_mod.HTTPException(status_code=429, detail="daily limit of 3 busy jobs reached")
             return {"id": "abc123"}
         if path == f"/runs/{RUN['id']}/steps":
@@ -149,3 +149,12 @@ def test_sessions_pass_through(client, live):
         os.environ["MOCK_DATA"] = "0"
     assert [r["id"] for r in one["session"]["runs"]] == ["5a1b2c3d4e01", "5a1b2c3d4e02"]
     assert one["run"]["changes"].startswith("diff --git") and one["agent"]["sessions"] is True
+
+
+def test_approving_a_site_passes_through(client, live):
+    headers = csrf(client)
+    resp = client.post("/api/agents/sessions/5e55a1b2c3d4/sites", json={"host": "ghcr.io"}, headers=headers)
+    assert resp.status_code == 200
+    assert live[-1] == ("POST", "/sessions/5e55a1b2c3d4/sites", {"host": "ghcr.io", "approved_by": "dev@localhost"})
+    assert client.post("/api/agents/sessions/../x/sites", json={"host": "a.b"}, headers=headers).status_code in (404, 405)
+    assert client.post("/api/agents/sessions/5e55a1b2c3d4/sites", json={"host": "ghcr.io"}).status_code == 403

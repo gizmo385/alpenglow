@@ -152,6 +152,14 @@ class Profile:
     sessions: bool = False
 
     @property
+    def approvals(self) -> bool:
+        """Whether sites it was refused can be approved from a run's page, for
+        that conversation. Not for agents with brokers: a site would be a way
+        to send out what they read. And only one run at a time, since every
+        run of an agent shares its egress proxy, and with it the approvals."""
+        return self.sessions and not self.brokers.names and self.max_concurrent == 1
+
+    @property
     def all_egress(self) -> tuple[str, ...]:
         return tuple(dict.fromkeys(BASE_EGRESS + self.egress))
 

@@ -18,6 +18,7 @@ import {
   CaretRightIcon,
   ChatTextIcon,
   CheckCircleIcon,
+  CheckIcon,
   CubeIcon,
   GlobeIcon,
   KanbanIcon,
@@ -314,11 +315,89 @@ function SessionThread({
             </li>
           )}
         </ol>
+        <Sites session={session} onChange={refresh} />
         {agent?.sessions && <ReplyBox agent={agent} sessionId={session.session.id} busy={busy} onSent={sent} />}
         <div ref={endRef} />
       </Card>
       {changes && <Changes diff={changes} />}
     </>
+  );
+}
+
+/** Sites the agent was refused in this conversation, each with an Allow
+ *  button, and the ones already allowed. Allowing one lets it through for
+ *  the rest of the conversation, a run that's going included. */
+function Sites({ session, onChange }: { session: AgentSession; onChange: () => void }) {
+  const approved = new Set((session.sites ?? []).map((s) => s.host));
+  const refused = new Map<string, { count: number; run: string }>();
+  for (const r of session.runs) {
+    for (const [host, n] of Object.entries(r.blocked ?? {})) {
+      if (approved.has(host)) continue;
+      const seen = refused.get(host);
+      refused.set(host, { count: (seen?.count ?? 0) + n, run: r.id });
+    }
+  }
+  const [busy, setBusy] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  if (!refused.size && !approved.size) return null;
+  const allow = async (host: string) => {
+    setBusy(host);
+    setError(null);
+    try {
+      await api.approveSite(session.session.id, host);
+      onChange();
+    } catch (e) {
+      setError(e instanceof ApiError ? e.detail : `Couldn't allow ${host}.`);
+    } finally {
+      setBusy(null);
+    }
+  };
+  return (
+    <div className={`${styles.sites} ${refused.size ? "" : styles.sitesQuiet}`}>
+      {refused.size > 0 && (
+        <>
+          <div className={styles.sitesHead}>
+            <ProhibitIcon size={13} /> Refused in this conversation
+          </div>
+          <ul className={styles.siteList}>
+            {[...refused].map(([host, { count, run }]) => (
+              <li key={host} className={styles.site}>
+                <code className={styles.siteHost}>{host}</code>
+                <span className={styles.stepNote}>
+                  {count}× · last in run {run}
+                </span>
+                {session.approvals && (
+                  <button className={`btn btn-secondary ${styles.siteBtn}`} disabled={busy !== null} onClick={() => void allow(host)}>
+                    <CheckIcon size={13} /> {busy === host ? "Allowing…" : "Allow for this conversation"}
+                  </button>
+                )}
+              </li>
+            ))}
+          </ul>
+          {!session.approvals && (
+            <p className={styles.sideNote}>This agent can't have sites approved here. Add them to its agent.yaml instead.</p>
+          )}
+        </>
+      )}
+      {approved.size > 0 && (
+        <p className={styles.sitesAllowed}>
+          <CheckCircleIcon size={13} weight="fill" className={styles.stepIconOk} /> Allowed for this conversation:{" "}
+          {(session.sites ?? []).map((s, i) => (
+            <span key={s.host} title={`by ${s.approvedBy ?? "someone"}, ${new Date(s.approvedAt).toLocaleString()}`}>
+              {i > 0 && ", "}
+              <code>{s.host}</code>
+            </span>
+          ))}
+        </p>
+      )}
+      {error && <span className={styles.dialogError}>{error}</span>}
+      {refused.size > 0 && session.approvals && (
+        <p className={styles.sideNote}>
+          Only that exact host, only for this conversation. Reply "try again" once it's allowed. A site every
+          conversation needs belongs in the agent's egress list.
+        </p>
+      )}
+    </div>
   );
 }
 
@@ -574,6 +653,11 @@ export function AgentRun() {
               {sites.map((h) => (
                 <div key={h} className={styles.netRow}>
                   <GlobeIcon size={13} /> {h}
+                </div>
+              ))}
+              {(session?.sites ?? []).map((s) => (
+                <div key={s.host} className={styles.netRow} title={`Allowed by ${s.approvedBy ?? "someone"}`}>
+                  <GlobeIcon size={13} /> {s.host} <span className={styles.stepNote}>this conversation</span>
                 </div>
               ))}
               <p className={styles.sideNote}>

@@ -17,6 +17,9 @@ camelCase, to signed-in users:
   a run by hand with ``{"request": "..."}``, for agents whose ``agent.yaml``
   sets ``triggers.manual``. The signed-in user is sent as who asked. The
   dispatcher's daily limits apply; its refusals come back with their reason.
+- ``POST /api/agents/sessions/{id}/sites`` (admins): allow a site the agent
+  was refused, ``{"host": "..."}``, for that conversation only. The
+  dispatcher decides which agents may have this.
 
 Without a token the routes answer ``{"enabled": false}``. Mock mode serves
 fixtures.
@@ -173,6 +176,24 @@ async def start_run(name: str, body: StartRun, request: Request) -> dict:
     if body.session is not None:
         payload["session"] = body.session
     return await _call("POST", "/runs", body=payload)
+
+
+class ApproveSite(BaseModel):
+    host: str
+
+
+@router.post("/sessions/{session_id}/sites")
+async def approve_site(session_id: str, body: ApproveSite, request: Request) -> dict:
+    if not re.fullmatch(r"[0-9a-f]{12}", session_id):
+        raise HTTPException(status_code=404, detail="Not found.")
+    if mock.mock_enabled():
+        mock.approve_site(body.host.strip().lower())
+        return {"ok": True, "detail": f"{body.host} allowed for this conversation"}
+    if not dispatcher_token():
+        raise HTTPException(status_code=409, detail="Not connected to the claude-dispatcher.")
+    identity = getattr(request.state, "identity", None)
+    payload = {"host": body.host, "approved_by": identity.user if identity else None}
+    return await _call("POST", f"/sessions/{session_id}/sites", body=payload)
 
 
 @router.get("")

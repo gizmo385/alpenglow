@@ -739,6 +739,18 @@ _MOCK_CHANGES = {
     ),
 }
 
+# Sites the assistant was refused, and the ones allowed from its run page
+# (kept in memory, so the Allow button can be tried in mock mode).
+_MOCK_BLOCKED = {"5a1b2c3d4e02": {"ghcr.io": 2}}
+_MOCK_APPROVED: list[dict] = []
+
+
+def approve_site(host: str) -> None:
+    if not any(s["host"] == host for s in _MOCK_APPROVED):
+        _MOCK_APPROVED.append({"host": host, "approvedBy": "chris@acbc.house",
+                               "approvedAt": datetime.now(timezone.utc).replace(microsecond=0).isoformat()})
+
+
 _MOCK_RESULTS = {
     "dcdeee175c3c": (
         "Verdict: Waiting on upstream. The two reachable findings are in OpenSSL 3.0.15 in the base image, and the "
@@ -794,6 +806,7 @@ def _mock_run(row, with_result: bool) -> dict:
         run["result"] = _MOCK_RESULTS.get(rid) or (f"Verdict: {verdict}. Looks fine." if verdict else None)
         run["request"] = _MOCK_REQUESTS.get(rid, title)
         run["changes"] = _MOCK_CHANGES.get(rid)
+        run["blocked"] = _MOCK_BLOCKED.get(rid)
     return run
 
 
@@ -819,7 +832,7 @@ def _mock_agents() -> list[dict]:
     assistant.update(tools=["Read", "Grep", "Glob", "Edit", "Write", "MultiEdit", "Bash", "WebSearch", "WebFetch"],
                      limits={"maxTurns": 60, "timeoutMinutes": 30, "memory": "2g", "cpus": 2.0, "runsPerDay": 30,
                              "maxConcurrent": 1},
-                     triggers={"vikunja": {"projects": [], "users": []}, "manual": True}, sessions=True,
+                     triggers={"vikunja": {"projects": [], "users": []}, "manual": True}, sessions=True, approvals=True,
                      output={"vikunja": {"buckets": {"working": "", "replied": ""}, "verdicts": []}})
     out = []
     for a in (security, upgrade, ops, assistant):
@@ -902,7 +915,8 @@ def agent_run(run_id: str) -> dict | None:
         session = {"session": {"id": _MOCK_SESSION, "profile": "assistant", "requestedBy": "chris@acbc.house",
                                "createdAt": _mock_run(mine[0], False)["createdAt"],
                                "updatedAt": _mock_run(mine[-1], False)["createdAt"]},
-                   "runs": [{**_mock_run(r, with_result=True), "changes": None} for r in mine]}
+                   "runs": [{**_mock_run(r, with_result=True), "changes": None} for r in mine],
+                   "sites": list(_MOCK_APPROVED), "approvals": True}
     return {"enabled": True, "run": _mock_run(row, with_result=True), "agent": agent, "session": session,
             "steps": _mock_steps(row),
             "cardUrl": None if row[0] in _MOCK_MANUAL else f"https://board.example/tasks/{row[0][:3]}", "logsUrl": "https://monitoring.example/logs"}
