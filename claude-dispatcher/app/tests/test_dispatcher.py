@@ -33,7 +33,7 @@ from dispatcher.jobs import (
     resource_attributes,
     result_line,
 )
-from dispatcher import repos
+from dispatcher import main, repos
 from dispatcher.cards import build_prompt, find_verdict, reply_text, verdict_color
 from dispatcher.images import Images, context_tar, tree_hash
 from dispatcher.main import Dispatcher, StepRecorder, create_app
@@ -1336,6 +1336,8 @@ def test_a_session_resumes_with_its_workspace(tmp_path):
     later, _, _ = d.accept_manual("test", "and now?", "chris", run.session_id)
     asyncio.run(d.handle_manual(later, "and now?"))
     assert r.sessions[-1].resume is None and "expired" in r.prompts[-1] and "and now?" in r.prompts[-1]
+    # ...with what was said so far, so it isn't answering out of context.
+    assert "Fix the typo" in r.prompts[-1] and "Which file?" in r.prompts[-1] and "couldn't be restored" in r.prompts[-1]
 
     # Wrong agent, unknown session, an agent without sessions.
     assert d.accept_manual("test", "x", "chris", "000000000000")[1] == 404
@@ -1394,3 +1396,28 @@ def test_agent_names_are_safe_for_containers_and_tokens(tmp_path):
     (folder / "prompt.md").write_text("hi\n")
     with pytest.raises(ValueError, match="folder name"):
         config.load_agent(folder, {})
+
+
+def test_a_first_run_that_saved_nothing_still_gives_replies_context(tmp_path):
+    from dispatcher.sessions import SessionFiles
+
+    d, _, r = make(manual=True, sessions=True)
+    d.sessions = SessionFiles(tmp_path / "sessions")
+    r.result = JobResult("Want a sync script?", False, 1, 0.01, session_id="c1",
+                         state_note="the job didn't save its workspace")
+    run, _, _ = d.accept_manual("test", "Can we generate Kuma monitors?", "chris")
+    asyncio.run(d.handle_manual(run, "Can we generate Kuma monitors?"))
+    reply, _, _ = d.accept_manual("test", "Let's write a script", "chris", run.session_id)
+    asyncio.run(d.handle_manual(reply, "Let's write a script"))
+    assert r.sessions[-1].resume is None
+    prompt = r.prompts[-1]
+    assert "Can we generate Kuma monitors?" in prompt and "Want a sync script?" in prompt
+    assert prompt.index("Want a sync script?") < prompt.index("Let's write a script")
+
+
+def test_recap_keeps_the_newest_turns():
+    runs = [Run(id=f"r{i}", profile="t", trigger="manual", task_id=None, title="", requested_by="chris",
+                status="done", created_at=now(), request=f"q{i}", result="a" * 5000) for i in range(10)]
+    recap = main.build_recap(runs, "r9")
+    assert "q8" in recap and "q9" not in recap and "q0" not in recap and len(recap) < 26_000
+    assert main.build_recap(runs[:1], "r0") == ""

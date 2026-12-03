@@ -214,8 +214,10 @@ if [ -d /work/repo ] && [ ! -d /work/repo/.git ]; then
   (cd /work/repo && git init -q && git add -A && git commit -q --allow-empty -m snapshot \
     && git tag dispatcher-snapshot) >/dev/null 2>&1
 fi
-claude "$@"
-code=$?
+# Through cat: claude (Node) sets its stdout non-blocking, and on a shared
+# pipe that makes the base64 below fail part way with EAGAIN.
+{{ claude "$@"; echo $? > /tmp/.code; }} | cat
+code=$(cat /tmp/.code 2>/dev/null || echo 1)
 echo "{END_MARK} $code"
 echo "{CHANGES_MARK}"
 if git -C /work/repo rev-parse -q --verify dispatcher-snapshot >/dev/null 2>&1; then
