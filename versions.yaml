@@ -247,3 +247,6 @@ images:
     auto:
       follow: latest
       every: 15m
+  ghcr.io/advplyr/audiobookshelf:
+    policy: float
+    reason: Not pinned yet; pin to a release tag and digest with ./pin set

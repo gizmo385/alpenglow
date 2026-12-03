@@ -32,6 +32,12 @@ services:
     icon: ph-package
     description: Self-hosted Nix binary cache server.
 
+  audiobookshelf:
+    name: AudioBookshelf
+    category: Media
+    icon: ph-headphones
+    description: Audiobook and podcast server with progress sync for mobile apps.
+
   beszel:
     category: Monitoring
     icon: ph-gauge

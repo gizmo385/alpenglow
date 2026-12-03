@@ -1,0 +1,22 @@
+services:
+  audiobookshelf:
+    image: ghcr.io/advplyr/audiobookshelf:latest
+    container_name: audiobookshelf
+    restart: unless-stopped
+    environment:
+      TZ: America/Denver
+    volumes:
+      - ./config:/config
+      - ./metadata:/metadata
+      - /data/audiobookshelf/audiobooks:/audiobooks
+      - /data/audiobookshelf/podcasts:/podcasts
+    networks:
+      - caddy
+    labels:
+      caddy: "*.acbc.house"
+      caddy.@audiobookshelf.host: "podcasts.acbc.house"
+      caddy.reverse_proxy: "@audiobookshelf {{upstreams http 80}}"
+
+networks:
+  caddy:
+    external: true
