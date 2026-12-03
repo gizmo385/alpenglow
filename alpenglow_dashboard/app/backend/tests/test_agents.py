@@ -105,6 +105,17 @@ def test_run_links_to_its_card_and_logs(client, live):
     assert client.get("/api/agents/runs/ABC").status_code == 404  # not a run id; never sent on
 
 
+def test_conversation_logs_link_covers_every_run(monkeypatch):
+    monkeypatch.setenv("SIGNOZ_PUBLIC_URL", "https://signoz.example")
+    from alpenglow_dashboard.agents import signoz_logs_link
+
+    a = {"id": "aaa111", "created_at": "2026-01-01T10:00:00+00:00", "finished_at": "2026-01-01T10:05:00+00:00"}
+    b = {"id": "bbb222", "created_at": "2026-01-01T11:00:00+00:00", "finished_at": "2026-01-01T11:05:00+00:00"}
+    q = parse_qs(urlparse(signoz_logs_link(b, [a, b])).query)
+    assert "job.id IN ('aaa111', 'bbb222')" in unquote(q["compositeQuery"][0])
+    assert int(q["endTime"][0]) - int(q["startTime"][0]) == (65 + 10) * 60 * 1000
+
+
 def test_off_without_a_token(client, monkeypatch):
     monkeypatch.setenv("MOCK_DATA", "0")
     monkeypatch.delenv("CLAUDE_DISPATCHER_TOKEN", raising=False)
