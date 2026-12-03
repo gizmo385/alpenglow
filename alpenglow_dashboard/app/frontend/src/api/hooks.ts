@@ -86,7 +86,9 @@ function usePolling<T>(fetcher: () => Promise<T>, intervalMs: number): Poll<T> {
       stop();
       document.removeEventListener("visibilitychange", onVisibility);
     };
-  }, [load, intervalMs]);
+    // A new fetcher (say, another run's id) fetches straight away, keeping
+    // the old data on screen until the new data arrives.
+  }, [load, intervalMs, fetcher]);
 
   return { data, error, loading, refresh: load };
 }
