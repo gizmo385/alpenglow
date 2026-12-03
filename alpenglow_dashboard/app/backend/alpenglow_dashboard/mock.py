@@ -673,6 +673,8 @@ _MOCK_RUNS = [
     # id, agent, title, status, minutes ago, took (s), turns, cost, verdict
     ("4f1c2a9b7e01", "security", "Servo: 46 open security findings", "running", 2, None, None, None, None),
     ("a83e5d10c2f4", "upgrade", "tandoor: 2.1.3 → 2.1.4", "queued", 1, None, None, None, None),
+    ("5a1b2c3d4e02", "assistant", "Fix it there too, and keep the old path as a fallback", "done", 6, 74, 9, 0.21, None),
+    ("5a1b2c3d4e01", "assistant", "Why does Linkwarden's healthcheck use wget?", "done", 12, 58, 7, 0.16, None),
     ("7c2e91d04ab5", "ops", "Why did Immich restart last night?", "done", 20, 96, 11, 0.42, None),
     ("dcdeee175c3c", "security", "Servo: 46 open security findings", "done", 55, 212, 14, 0.61, "Waiting on upstream"),
     ("9b20e4c7a1d3", "upgrade", "jellyfin: 10.11.2 → 10.11.4", "done", 180, 141, 9, 0.38, "Easy"),
@@ -684,7 +686,30 @@ _MOCK_RUNS = [
 ]
 
 # Started with the Run button rather than from a card.
-_MOCK_MANUAL = {"a83e5d10c2f4", "9b20e4c7a1d3", "7c2e91d04ab5"}
+_MOCK_MANUAL = {"a83e5d10c2f4", "9b20e4c7a1d3", "7c2e91d04ab5", "5a1b2c3d4e01", "5a1b2c3d4e02"}
+
+# One assistant session: a question, then a follow-up asking for a change.
+_MOCK_SESSION = "5e55a1b2c3d4"
+_MOCK_REQUESTS = {
+    "5a1b2c3d4e01": "Why does Linkwarden's healthcheck use wget? Could it use the API's /health instead?",
+    "5a1b2c3d4e02": "Fix it there too, and keep the old path as a fallback",
+}
+_MOCK_CHANGES = {
+    "5a1b2c3d4e02": (
+        "diff --git a/linkwarden/compose.yaml b/linkwarden/compose.yaml\n"
+        "index 3b1c2d4..9f8e7a6 100644\n"
+        "--- a/linkwarden/compose.yaml\n"
+        "+++ b/linkwarden/compose.yaml\n"
+        "@@ -21,7 +21,8 @@ services:\n"
+        "     healthcheck:\n"
+        "-      test: [\"CMD\", \"wget\", \"-q\", \"--spider\", \"http://localhost:3000/\"]\n"
+        "+      test: [\"CMD-SHELL\", \"node -e \\\"fetch('http://localhost:3000/api/v1/health')"
+        ".then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))\\\" || wget -q --spider http://localhost:3000/\"]\n"
+        "       interval: 30s\n"
+        "       timeout: 5s\n"
+        "+      start_period: 20s\n"
+    ),
+}
 
 _MOCK_RESULTS = {
     "dcdeee175c3c": (
@@ -697,6 +722,19 @@ _MOCK_RESULTS = {
         "- Servo is tailnet only, which keeps the exposure low."
     ),
     "e2a9c7f5d3b1": "Stopped after 20 minutes.",
+    "5a1b2c3d4e01": (
+        "It uses wget because the image had it when the healthcheck was written, and `/` is the only path that "
+        "answers without signing in.\n\n"
+        "- `linkwarden/compose.yaml` line 22 runs `wget -q --spider http://localhost:3000/`.\n"
+        "- Linkwarden 2.9 added `GET /api/v1/health`, which checks the database too, so it's the better probe.\n"
+        "- The image is Node-based, so `node -e \"fetch(...)\"` works without wget.\n\n"
+        "Want me to switch it? I'd keep `/` as a fallback in case an older image is pinned."
+    ),
+    "5a1b2c3d4e02": (
+        "Done: the healthcheck now asks `/api/v1/health` with Node's `fetch`, and falls back to the old `wget` on `/`.\n\n"
+        "- I also added `start_period: 20s`, since the first check ran before migrations finished.\n"
+        "- The diff is below. It isn't pushed anywhere: copy it into a branch, or wait for the GitHub broker."
+    ),
     "7c2e91d04ab5": (
         "Immich's server ran out of memory at 2:14 AM Mountain (09:14 UTC) while generating thumbnails for a big "
         "upload, and Docker restarted it.\n"
@@ -723,8 +761,11 @@ def _mock_run(row, with_result: bool) -> dict:
     }
     if rid in _MOCK_MANUAL:
         run.update(trigger="dashboard", taskId=None)
+    run["sessionId"] = _MOCK_SESSION if agent == "assistant" else None
     if with_result:
         run["result"] = _MOCK_RESULTS.get(rid) or (f"Verdict: {verdict}. Looks fine." if verdict else None)
+        run["request"] = _MOCK_REQUESTS.get(rid, title)
+        run["changes"] = _MOCK_CHANGES.get(rid)
     return run
 
 
@@ -744,8 +785,16 @@ def _mock_agents() -> list[dict]:
                                    "logLines": 300}},
                triggers={"vikunja": {"projects": [], "users": []}, "manual": True},
                output={"vikunja": {"buckets": {"working": "", "replied": ""}, "verdicts": []}})
+    assistant = _mock_agent("assistant", "Answers questions about the home server and makes changes in a copy of "
+                            "its repo. Replies continue the conversation.", 0,
+                            ["github.com", "githubusercontent.com", "docs.docker.com"], [])
+    assistant.update(tools=["Read", "Grep", "Glob", "Edit", "Write", "MultiEdit", "Bash", "WebSearch", "WebFetch"],
+                     limits={"maxTurns": 60, "timeoutMinutes": 30, "memory": "2g", "cpus": 2.0, "runsPerDay": 30,
+                             "maxConcurrent": 1},
+                     triggers={"vikunja": {"projects": [], "users": []}, "manual": True}, sessions=True,
+                     output={"vikunja": {"buckets": {"working": "", "replied": ""}, "verdicts": []}})
     out = []
-    for a in (security, upgrade, ops):
+    for a in (security, upgrade, ops, assistant):
         mine = [r for r in _MOCK_RUNS if r[1] == a["name"]]
         week = [r for r in mine if r[4] < 7 * 1440]
         a["week"] = {"runs": len(week), "failed": sum(r[3] == "failed" for r in week),
@@ -792,11 +841,25 @@ _OPS_STEPS = [
 ]
 
 
+_ASSIST_STEPS = [
+    (0, "start", None, "Started on claude-sonnet-4-6 (resumed)"),
+    (2600, "tool", "Read", "/work/repo/linkwarden/compose.yaml"),
+    (9100, "tool", "Bash", "docker run --rm --entrypoint node ghcr.io/linkwarden/linkwarden -v"),
+    (9400, "tool_error", None, "Egress proxy refused ghcr.io: not on this agent's list"),
+    (15800, "think", None, "Can't check the image here; Node is in the base image per its Dockerfile on GitHub."),
+    (21000, "tool", "WebFetch", "https://github.com/linkwarden/linkwarden/blob/main/Dockerfile"),
+    (40200, "tool", "Edit", "/work/repo/linkwarden/compose.yaml"),
+    (72000, "text", None, "Done: the healthcheck now asks /api/v1/health with Node's fetch..."),
+    (74000, "end", None, "Finished"),
+]
+
+
 def _mock_steps(row) -> list[dict]:
     status = row[3]
     if status == "queued":
         return []
-    steps = _OPS_STEPS if row[1] == "ops" else _STEPS if status == "done" else _STEPS[:5]
+    steps = (_OPS_STEPS if row[1] == "ops" else _ASSIST_STEPS if row[1] == "assistant"
+             else _STEPS if status == "done" else _STEPS[:5])
     return [{"seq": i, "atMs": at, "kind": k, "tool": tool, "text": text} for i, (at, k, tool, text) in enumerate(steps)]
 
 
@@ -805,6 +868,13 @@ def agent_run(run_id: str) -> dict | None:
     if row is None:
         return None
     agent = next(a for a in _mock_agents() if a["name"] == row[1])
-    return {"enabled": True, "run": _mock_run(row, with_result=True), "agent": agent,
+    session = None
+    if row[1] == "assistant":
+        mine = sorted((r for r in _MOCK_RUNS if r[1] == "assistant"), key=lambda r: -r[4])
+        session = {"session": {"id": _MOCK_SESSION, "profile": "assistant", "requestedBy": "chris@acbc.house",
+                               "createdAt": _mock_run(mine[0], False)["createdAt"],
+                               "updatedAt": _mock_run(mine[-1], False)["createdAt"]},
+                   "runs": [{**_mock_run(r, with_result=True), "changes": None} for r in mine]}
+    return {"enabled": True, "run": _mock_run(row, with_result=True), "agent": agent, "session": session,
             "steps": _mock_steps(row),
-            "cardUrl": f"https://board.example/tasks/{row[0][:3]}", "logsUrl": "https://monitoring.example/logs"}
+            "cardUrl": None if row[0] in _MOCK_MANUAL else f"https://board.example/tasks/{row[0][:3]}", "logsUrl": "https://monitoring.example/logs"}

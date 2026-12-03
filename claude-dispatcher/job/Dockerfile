@@ -9,6 +9,11 @@ ARG CLAUDE_CODE_VERSION=2.1.309
 RUN npm install -g "@anthropic-ai/claude-code@${CLAUDE_CODE_VERSION}" \
     && npm cache clean --force
 
+# git: session agents' repo copy is a git repo, so their change so far comes
+# back as a diff, and Claude can use git on it.
+RUN apt-get update && apt-get install -y --no-install-recommends git \
+    && rm -rf /var/lib/apt/lists/*
+
 # The node user (uid 1000). Jobs run with a read-only root filesystem and
 # tmpfs for $HOME and /work.
 USER node

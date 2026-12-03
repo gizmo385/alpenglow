@@ -8,7 +8,8 @@
  * fills in while the run is going. Tool inputs are cut to the argument that
  * matters; SigNoz has the full prompts, inputs, results and egress decisions. */
 
-import { Link, useParams } from "react-router-dom";
+import { useState } from "react";
+import { Link, useNavigate, useParams } from "react-router-dom";
 import {
   ArrowLeftIcon,
   ArrowSquareOutIcon,
@@ -23,10 +24,13 @@ import {
   GitBranchIcon,
   KeyIcon,
   WrenchIcon,
+  PaperPlaneRightIcon,
+  UserIcon,
 } from "@phosphor-icons/react";
 
+import { ApiError, api } from "../api/client";
 import { useAgentRun } from "../api/hooks";
-import type { AgentInfo, AgentRun as AgentRunT, AgentStep } from "../api/types";
+import type { AgentInfo, AgentRun as AgentRunT, AgentSession, AgentStep } from "../api/types";
 import { Card } from "../components";
 import { relativeAgo } from "../lib/format";
 import { Markdown } from "../lib/markdown";
@@ -157,6 +161,112 @@ function RepoRow({ run, agent }: { run: AgentRunT; agent: AgentInfo | null | und
   );
 }
 
+/** Earlier messages in this run's session, oldest first, each linking to its run. */
+function Conversation({ session, current }: { session: AgentSession; current: AgentRunT }) {
+  const at = session.runs.findIndex((r) => r.id === current.id);
+  const earlier = at < 0 ? session.runs : session.runs.slice(0, at);
+  if (!earlier.length) return null;
+  return (
+    <Card className={styles.resultCard}>
+      <div className="card-kicker">Earlier in this conversation</div>
+      <ol className={styles.turns}>
+        {earlier.map((r) => (
+          <li key={r.id} className={styles.turn}>
+            <div className={styles.turnAsk}>
+              <UserIcon size={13} /> <span className={styles.turnWho}>{r.requestedBy ?? "Someone"}</span>
+              <span className={styles.turnText}>{r.request ?? r.title}</span>
+            </div>
+            <div className={`${styles.resultText} ${styles.turnReply}`}>
+              {r.status === "failed" ? <em>This run failed.</em> : <Markdown text={r.result ?? ""} />}
+            </div>
+            <Link to={`/agents/runs/${r.id}`} className={styles.turnLink}>
+              run {r.id}
+            </Link>
+          </li>
+        ))}
+      </ol>
+    </Card>
+  );
+}
+
+/** A session's change to its repo copy so far, as a diff. */
+function Changes({ diff }: { diff: string }) {
+  const lines = diff.replace(/\n$/, "").split("\n");
+  const files = lines.filter((l) => l.startsWith("diff --git ")).length;
+  const added = lines.filter((l) => l.startsWith("+") && !l.startsWith("+++")).length;
+  const removed = lines.filter((l) => l.startsWith("-") && !l.startsWith("---")).length;
+  const cls = (l: string) =>
+    l.startsWith("+") && !l.startsWith("+++")
+      ? styles.diffAdd
+      : l.startsWith("-") && !l.startsWith("---")
+        ? styles.diffDel
+        : l.startsWith("@@")
+          ? styles.diffHunk
+          : l.startsWith("diff --git")
+            ? styles.diffFile
+            : undefined;
+  return (
+    <Card className={styles.resultCard}>
+      <div className={styles.timelineHead}>
+        <div className="card-kicker">Changes to its repo copy</div>
+        <span className={styles.stepNote}>
+          {files} file{files === 1 ? "" : "s"} · +{added} −{removed}
+        </span>
+      </div>
+      <pre className={styles.diff}>
+        {lines.map((l, i) => (
+          <span key={i} className={cls(l)}>
+            {l}
+            {"\n"}
+          </span>
+        ))}
+      </pre>
+      <p className={styles.sideNote}>Not pushed anywhere. It can't open pull requests yet.</p>
+    </Card>
+  );
+}
+
+/** Reply in the session: a new run that carries on from this one. */
+function ReplyBox({ agent, sessionId }: { agent: AgentInfo; sessionId: string }) {
+  const [text, setText] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const navigate = useNavigate();
+  const send = async () => {
+    if (!text.trim() || busy) return;
+    setBusy(true);
+    setError(null);
+    try {
+      const { id } = await api.startAgentRun(agent.name, text, sessionId);
+      setText("");
+      navigate(`/agents/runs/${id}`);
+    } catch (e) {
+      setError(e instanceof ApiError ? e.detail : "Couldn't send the reply.");
+    } finally {
+      setBusy(false);
+    }
+  };
+  return (
+    <Card className={styles.resultCard}>
+      <div className="card-kicker">Reply</div>
+      <textarea
+        className={`input ${styles.replyBox}`}
+        rows={3}
+        value={text}
+        onChange={(e) => setText(e.target.value)}
+        onKeyDown={(e) => (e.metaKey || e.ctrlKey) && e.key === "Enter" && void send()}
+        placeholder="Answer its question, or ask for the next change. It carries on with the same files."
+      />
+      <div className={styles.replyFoot}>
+        {error && <span className={styles.dialogError}>{error}</span>}
+        <button className="btn btn-primary" onClick={() => void send()} disabled={busy || !text.trim()}>
+          <PaperPlaneRightIcon size={14} /> {busy ? "Sending…" : "Send"}
+        </button>
+      </div>
+    </Card>
+  );
+}
+
 /** What the agent's brokers let it read. */
 function BrokerRows({ agent }: { agent: AgentInfo }) {
   const b = agent.brokers;
@@ -215,7 +325,9 @@ export function AgentRun() {
     );
   }
 
-  const { run, steps, agent, cardUrl, logsUrl } = data;
+  const { run, steps, agent, cardUrl, logsUrl, session } = data;
+  const latest = session?.runs[session.runs.length - 1];
+  const canReply = Boolean(agent?.sessions && run.sessionId && latest?.id === run.id && run.status !== "queued" && run.status !== "running");
   const sites = agent?.egress.filter((h) => h !== "api.anthropic.com") ?? [];
   const busy = run.status === "queued" || run.status === "running";
   const hasBrokers = Boolean(agent?.brokers?.signoz || agent?.brokers?.docker);
@@ -256,6 +368,13 @@ export function AgentRun() {
 
       <div className={styles.runGrid}>
         <div className={styles.runMain}>
+          {session && <Conversation session={session} current={run} />}
+          {run.sessionId && run.request && (
+            <div className={styles.turnAsk}>
+              <UserIcon size={13} /> <span className={styles.turnWho}>{run.requestedBy ?? "Someone"}</span>
+              <span className={styles.turnText}>{run.request}</span>
+            </div>
+          )}
           <Card className={styles.resultCard}>
             <div className={styles.timelineHead}>
               <div className="card-kicker">{run.status === "failed" ? "What went wrong" : "Answer"}</div>
@@ -277,6 +396,13 @@ export function AgentRun() {
               <p className={views.placeholder}>No answer was recorded.</p>
             )}
           </Card>
+          {run.changes && <Changes diff={run.changes} />}
+          {canReply && agent && run.sessionId && <ReplyBox agent={agent} sessionId={run.sessionId} />}
+          {agent?.sessions && run.sessionId && latest && latest.id !== run.id && (
+            <p className={styles.sideNote}>
+              This conversation carried on: <Link to={`/agents/runs/${latest.id}`}>the latest reply</Link>.
+            </p>
+          )}
           <Timeline steps={steps ?? []} busy={busy} logsUrl={logsUrl} />
         </div>
 

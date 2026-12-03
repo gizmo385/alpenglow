@@ -35,7 +35,7 @@ RUN = {
 
 def test_mock_mode_serves_fixtures(client):
     body = client.get("/api/agents").json()
-    assert body["enabled"] and {a["name"] for a in body["agents"]} == {"security", "upgrade", "ops"}
+    assert body["enabled"] and {a["name"] for a in body["agents"]} == {"security", "upgrade", "ops", "assistant"}
     assert all("result" not in r for r in body["runs"])
     assert {r["profile"] for r in client.get("/api/agents?agent=upgrade").json()["runs"]} == {"upgrade"}
     assert {r["status"] for r in client.get("/api/agents?status=failed").json()["runs"]} == {"failed"}
@@ -67,6 +67,13 @@ def live(monkeypatch):
             return {"runs": [RUN]}
         if path == f"/runs/{RUN['id']}":
             return {**RUN, "result": "Verdict: Act now"}
+        if path == "/runs/5a1b2c3d4e02":
+            return {**RUN, "id": "5a1b2c3d4e02", "session_id": "5e55a1b2c3d4", "result": "Done.", "changes": "diff"}
+        if path == "/runs/5a1b2c3d4e02/steps":
+            return {"steps": []}
+        if path == "/sessions/5e55a1b2c3d4":
+            return {"session": {"id": "5e55a1b2c3d4", "profile": "assistant"},
+                    "runs": [{**RUN, "id": "5a1b2c3d4e01", "session_id": "5e55a1b2c3d4", "result": "Want me to?"}]}
         raise agents_mod.HTTPException(status_code=404)
 
     monkeypatch.setattr(agents_mod, "_call", fake_call)
@@ -119,3 +126,26 @@ def test_start_a_run(client, live):
     assert refused.status_code == 429 and "daily limit" in refused.json()["detail"]
     assert client.post("/api/agents/Bad Name/runs", json={"request": "x"}, headers=headers).status_code == 404
     assert client.post("/api/agents/security/runs", json={"request": "x"}).status_code == 403  # no CSRF token
+
+
+def test_sessions_pass_through(client, live):
+    headers = csrf(client)
+    resp = client.post("/api/agents/assistant/runs", json={"request": "Yes please", "session": "5e55a1b2c3d4"},
+                       headers=headers)
+    assert resp.status_code == 202
+    assert live[-1] == ("POST", "/runs", {"agent": "assistant", "request": "Yes please", "requested_by": "dev@localhost",
+                                          "session": "5e55a1b2c3d4"})
+    assert client.post("/api/agents/assistant/runs", json={"request": "x", "session": "../etc"},
+                       headers=headers).status_code == 422
+    body = client.get("/api/agents/runs/5a1b2c3d4e02").json()
+    assert body["run"]["sessionId"] == "5e55a1b2c3d4" and body["run"]["changes"] == "diff"
+    assert body["session"]["runs"][0]["result"] == "Want me to?"
+    # Mock mode has a session too, for the screenshots.
+    import os
+    os.environ["MOCK_DATA"] = "1"
+    try:
+        one = client.get("/api/agents/runs/5a1b2c3d4e02").json()
+    finally:
+        os.environ["MOCK_DATA"] = "0"
+    assert [r["id"] for r in one["session"]["runs"]] == ["5a1b2c3d4e01", "5a1b2c3d4e02"]
+    assert one["run"]["changes"].startswith("diff --git") and one["agent"]["sessions"] is True

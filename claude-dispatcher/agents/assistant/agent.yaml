@@ -1,0 +1,32 @@
+# Assistant: questions about the home server and code changes in its repo,
+# as a conversation. Each reply from the dashboard resumes the same session:
+# the conversation and its copy of the repo carry over (sessions: true).
+#
+# It works on a copy of what's committed (no .env files) and can't push or
+# open pull requests yet: its changes show on the run page as a diff. That
+# comes with the GitHub broker. Its egress is the model API plus docs sites;
+# WebSearch runs on Anthropic's side, so it needs none.
+description: Answers questions about the home server and makes changes in a copy of its repo. Replies continue the conversation.
+tools: [Read, Grep, Glob, Edit, Write, MultiEdit, Bash, WebSearch, WebFetch]
+egress:
+  - github.com              # release notes, issues, other projects' code
+  - githubusercontent.com
+  - docs.docker.com
+  - docs.python.org
+  - developer.mozilla.org
+limits:
+  max_turns: 60
+  timeout_minutes: 30
+  memory: 2g
+  cpus: 2
+  runs_per_day: 30
+
+triggers:
+  # The dashboard's Ask box, and replies on a run's page.
+  manual: true
+
+sessions: true
+
+inputs:
+  repo:
+    name: gizmo385/alpenglow

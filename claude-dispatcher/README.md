@@ -206,6 +206,23 @@ and `brokers.env`, `BROKERS_UID` (`id -u claude-brokers`) in `.env`, and the
 role's password as `PGPASSWORD` in `brokers.env`, and run
 `sudo docker compose up -d --build`.
 
+## Sessions
+
+Agents with `sessions: true` (agents/README.md) keep their workspace between
+replies, in `/var/lib/claude-dispatcher/sessions` on the host. Create it once,
+owned by the claude-jobs user the dispatcher runs as:
+
+```sh
+sudo mkdir -p /var/lib/claude-dispatcher/sessions
+sudo chown claude-jobs:claude-jobs /var/lib/claude-dispatcher/sessions
+sudo chmod 700 /var/lib/claude-dispatcher/sessions
+```
+
+Each file is a session's `/work` and Claude Code transcript, written by its
+job, so the dispatcher never unpacks it: it only sends it into that session's
+next job. `SESSION_KEEP_DAYS` in `.env` (default 14) sets how long an idle
+session is kept.
+
 ## Images
 
 There's no build step to remember. Before each run, the dispatcher hashes

@@ -220,7 +220,7 @@ function RunDialog({
         <div className={styles.dialogHead}>
           <AgentIcon name={agent.name} />
           <div>
-            <div className={styles.agentName}>Run {agentTitle(agent.name)}</div>
+            <div className={styles.agentName}>{agent.sessions ? "Ask" : "Run"} {agentTitle(agent.name)}</div>
             <div className={styles.agentMeta}>{agent.description}</div>
           </div>
           <Button variant="icon" onClick={onClose} aria-label="Close">
@@ -229,7 +229,9 @@ function RunDialog({
         </div>
         <div className={styles.dialogBody}>
           <label className={styles.field}>
-            <span className={styles.fieldLabel}>What should it look at?</span>
+            <span className={styles.fieldLabel}>
+              {agent.sessions ? "What do you want to ask or change?" : "What should it look at?"}
+            </span>
             <textarea
               ref={box}
               className={`input ${styles.replyBox}`}
@@ -242,7 +244,9 @@ function RunDialog({
                   ? "e.g. Is tandoor 2.1.3 → 2.2.0 safe for us? We use the recipe import and the Home Assistant integration."
                   : agent.name === "security"
                     ? "e.g. Does CVE-2026-1102 in OpenSSL matter for Immich as we run it?"
-                    : "What should it do?"
+                    : agent.sessions
+                      ? "e.g. Why does Linkwarden's healthcheck use wget? Could it use the API's /health instead?"
+                      : "What should it do?"
               }
             />
           </label>
@@ -258,8 +262,10 @@ function RunDialog({
               </li>
             </ul>
             <div className={styles.scopeFoot}>
-              It has no card, so the answer stays on the run's page. Changing any of this is a reviewed change to
-              agents/{agent.name}/agent.yaml.
+              {agent.sessions
+                ? "The answer shows on the run's page, where you can reply and it carries on with the same files. "
+                : "It has no card, so the answer stays on the run's page. "}
+              Changing any of this is a reviewed change to agents/{agent.name}/agent.yaml.
             </div>
           </div>
           {error && <p className={styles.dialogError}>{error}</p>}

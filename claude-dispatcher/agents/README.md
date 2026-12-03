@@ -61,6 +61,8 @@ brokers:                             # read-only credential brokers (../README.m
     allow: [containers, logs]        # of containers, inspect, logs; required
     containers: ["immich*"]          # required; same "*" rule
     log_lines: 300                   # the most lines one call returns
+
+sessions: true                       # dashboard runs can be replied to (needs triggers.manual)
 ```
 
 Unknown keys are an error, so a typo can't silently drop a limit.
@@ -107,6 +109,25 @@ only way to say anything. The dispatcher enforces this when it loads the agent:
 `tools` must be set (the default includes WebSearch) and may not include
 WebFetch, WebSearch, Bash, Write or Edit, and there can't be `egress` or a
 Vikunja trigger. `ops` is the example.
+
+## Sessions
+
+With `sessions: true`, a run from the dashboard opens a session, and its
+page gets a reply box. Each reply is a new run that resumes the same Claude
+Code conversation (`--resume`) in the same workspace: the repo copy as the
+last run left it, plus anything else it wrote under `/work`. The repo copy
+is a git repo from the first run, so the run page shows the change so far as
+a diff. `assistant` is the example.
+
+Between runs the workspace is a gzipped tar in the dispatcher's
+`SESSIONS_PATH` (at most 64 MB), deleted after `SESSION_KEEP_DAYS` (14)
+without a reply; a reply after that starts over and says so. Each reply
+counts as a run against the agent's and the global daily limits, and one
+session answers one message at a time.
+
+A session agent can't have brokers or a Vikunja trigger (yet): whatever a
+broker returned would ride along in every later reply, and card comments
+don't continue a session.
 
 ## Repo inputs
 
