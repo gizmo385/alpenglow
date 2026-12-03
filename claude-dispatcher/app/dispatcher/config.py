@@ -38,10 +38,11 @@ VIKUNJA_OUTPUT_KEYS = {"buckets", "verdicts"}
 BUCKET_KEYS = {"working", "replied"}
 INPUTS_KEYS = {"repo"}
 BROKER_KEYS = {"signoz", "docker"}
-SIGNOZ_KEYS = {"allow", "services", "max_hours"}
+SIGNOZ_KEYS = {"allow", "services", "metrics", "max_hours"}
 DOCKER_KEYS = {"allow", "containers", "log_lines"}
 # The tools each broker has; a grant's `allow` picks from these.
-SIGNOZ_TOOLS = ("services", "logs", "traces")
+SIGNOZ_TOOLS = ("services", "logs", "traces", "metric_names", "metrics")
+SIGNOZ_METRIC_TOOLS = {"metric_names", "metrics"}
 DOCKER_TOOLS = ("containers", "inspect", "logs")
 REPO_KEYS = {"name", "ref", "paths"}
 
@@ -60,13 +61,18 @@ class RepoInput:
 
 @dataclass(frozen=True)
 class SignozGrant:
-    """Read logs and traces through the SigNoz broker."""
+    """Read logs, traces and metrics through the SigNoz broker."""
 
-    # Which of the broker's tools it may call: services, logs, traces.
+    # Which of the broker's tools it may call: services, logs, traces,
+    # metric_names, metrics.
     allow: tuple[str, ...] = ()
     # service.name values or globs; "*" for all but the sensitive ones
     # (brokers/policy.py), which must be named one by one.
     services: tuple[str, ...] = ()
+    # Metric names or globs, for metric_names and metrics. Many metrics
+    # (host, Caddy, Pi-hole) have no service.name, so they're granted by
+    # name instead of by service.
+    metrics: tuple[str, ...] = ()
     max_hours: int = 24  # the widest time window one query may cover
 
 
@@ -228,9 +234,16 @@ def _brokers(raw) -> Brokers:
         services = _tuple(s.get("services"))
         if not services:
             raise ValueError('brokers.signoz.services: list the services it may read (globs; "*" for all)')
+        allow = _allow(s.get("allow"), "brokers.signoz", SIGNOZ_TOOLS)
+        metrics = _tuple(s.get("metrics"))
+        if SIGNOZ_METRIC_TOOLS & set(allow) and not metrics:
+            raise ValueError('brokers.signoz.metrics: list the metrics it may read (globs; "*" for all)')
+        if metrics and not SIGNOZ_METRIC_TOOLS & set(allow):
+            raise ValueError("brokers.signoz.metrics: allow metric_names or metrics too, or leave it out")
         signoz = SignozGrant(
-            allow=_allow(s.get("allow"), "brokers.signoz", SIGNOZ_TOOLS),
+            allow=allow,
             services=services,
+            metrics=metrics,
             max_hours=_int(s.get("max_hours", 24), "brokers.signoz.max_hours", 1, 24 * 14),
         )
     if "docker" in raw:

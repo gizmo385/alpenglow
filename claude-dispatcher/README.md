@@ -165,8 +165,10 @@ How a job reaches them, and what stops it doing more:
   through another agent's proxy, or if their copy of `agents/` differs from the
   dispatcher's (restart both after changing a grant).
 - The SigNoz broker only sends `POST /api/v5/query_range` with queries it
-  builds, limits services on the query and again on the rows it returns, and
-  caps the time window. The Docker broker looks containers up by exact name
+  builds (and `POST /api/v1/metrics` to list metric names), limits services
+  on the query and again on the rows it returns, and caps the time window.
+  Metrics are granted by name and come back as a summary per series, never
+  raw points. The Docker broker looks containers up by exact name
   (Docker would take an ID prefix), never returns environment variables, and
   caps log output. No exec, restart or create.
 - Every result is redacted (tokens, passwords, cookies, Authorization headers,

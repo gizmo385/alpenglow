@@ -168,7 +168,9 @@ function BrokerRows({ agent }: { agent: AgentInfo }) {
         <>
           <dt>SigNoz</dt>
           <dd>
-            <KeyIcon size={12} /> {b.signoz.allow.join(", ")} for {list(b.signoz.services)}, last {b.signoz.maxHours}h
+            <KeyIcon size={12} /> {b.signoz.allow.join(", ")} for {list(b.signoz.services)}
+            {b.signoz.metrics?.length ? `; metrics: ${b.signoz.metrics.map((m) => (m === "*" ? "all" : m)).join(", ")}` : ""}
+            {`, last ${b.signoz.maxHours}h`}
           </dd>
         </>
       )}

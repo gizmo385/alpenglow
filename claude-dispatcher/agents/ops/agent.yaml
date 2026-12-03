@@ -34,8 +34,9 @@ brokers:
   # `allow` picks which of each broker's tools the agent may call. All of them
   # are read-only; leaving one out also hides it from the agent.
   signoz:
-    allow: [services, logs, traces]   # list services, read log lines, read spans
+    allow: [services, logs, traces, metric_names, metrics]   # list services, logs, spans, metrics
     services: ["*"]
+    metrics: ["*"]                    # metric names or globs; host, container, Caddy, Pi-hole, ...
     max_hours: 48
   docker:
     allow: [containers, inspect, logs]   # list, inspect (no environment), read logs
