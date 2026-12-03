@@ -1,5 +1,4 @@
-/* Diffs on session run pages. Highlight colours are scoped here (:global
- * hljs-* classes under .diff) so they don't leak into the rest of the app. */
+/* Diffs on session run pages. Syntax colours are in lib/highlight.module.css. */
 
 .diff { display: flex; flex-direction: column; gap: 10px; }
 .head { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
@@ -39,31 +38,3 @@
 .del .mark { color: var(--color-down); }
 .empty { background: rgba(255, 255, 255, 0.025); }
 .hunk td { padding: 3px 10px; font-size: 11.5px; color: var(--color-neutral-500); background: rgba(139, 152, 255, 0.07); }
-
-/* Syntax colours, tuned for the dark surface. */
-.diff :global(.hljs-keyword),
-.diff :global(.hljs-selector-tag),
-.diff :global(.hljs-built_in),
-.diff :global(.hljs-meta .hljs-keyword) { color: #c4a7ff; }
-.diff :global(.hljs-string),
-.diff :global(.hljs-regexp),
-.diff :global(.hljs-addition) { color: #a5d6a7; }
-.diff :global(.hljs-number),
-.diff :global(.hljs-literal),
-.diff :global(.hljs-symbol) { color: #f6c177; }
-.diff :global(.hljs-comment),
-.diff :global(.hljs-quote) { color: #7d8293; font-style: italic; }
-.diff :global(.hljs-title),
-.diff :global(.hljs-title.function_),
-.diff :global(.hljs-section) { color: #8ec5ff; }
-.diff :global(.hljs-attr),
-.diff :global(.hljs-attribute),
-.diff :global(.hljs-property),
-.diff :global(.hljs-variable),
-.diff :global(.hljs-template-variable) { color: #f0a6c9; }
-.diff :global(.hljs-type),
-.diff :global(.hljs-title.class_),
-.diff :global(.hljs-params) { color: #e7d8b0; }
-.diff :global(.hljs-meta),
-.diff :global(.hljs-bullet),
-.diff :global(.hljs-tag) { color: #9ab0c4; }

@@ -1,0 +1,25 @@
+/* Code blocks in rendered replies. Their own reset, so a container's inline
+ * `code` style (a tinted pill) doesn't apply inside them. */
+
+.pre {
+  margin: 6px 0;
+  padding: 10px 12px;
+  max-width: 100%;
+  overflow-x: auto;
+  font-family: var(--font-mono);
+  font-size: 12.5px;
+  line-height: 1.5;
+  color: var(--color-neutral-200);
+  background: var(--color-log-bg, rgba(0, 0, 0, 0.25));
+  border: 1px solid var(--color-divider);
+  border-radius: 7px;
+  white-space: pre;
+  overflow-wrap: normal;
+}
+pre.pre code {
+  font: inherit;
+  color: inherit;
+  background: none;
+  padding: 0;
+  border-radius: 0;
+}
