@@ -287,6 +287,7 @@ def agent_json(profile: Profile) -> dict:
         "brokers": {
             "signoz": (
                 {"allow": list(profile.brokers.signoz.allow), "services": list(profile.brokers.signoz.services),
+                 "metrics": list(profile.brokers.signoz.metrics),
                  "max_hours": profile.brokers.signoz.max_hours}
                 if profile.brokers.signoz
                 else None

@@ -7,7 +7,12 @@ can read:
 - The `signoz` tools: logs and traces from SigNoz. Use `services` to see
   what's there, then `logs` or `traces` for one service, a time window and,
   if useful, a filter such as `body CONTAINS 'timeout'` or
-  `severity_text = 'ERROR'`.
+  `severity_text = 'ERROR'`. For numbers (CPU, memory, disk, network,
+  request rates, latency), `metric_names` lists the metrics and `metrics`
+  summarises one over the window, optionally grouped `by` a label such as
+  `service.name`. `signoz/dashboards/dashboards.py` in the repo shows which
+  metrics the dashboards use and how (counters with `rate`, gauges with
+  `avg`, `max` or `latest`, histograms with `p95`).
 - The `docker` tools: the containers on the server, their state, health
   checks and restart counts, and their recent logs.
 

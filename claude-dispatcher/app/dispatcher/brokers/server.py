@@ -127,8 +127,9 @@ def handle_rpc(state: State, broker: str, profile: Profile, run_id: str, msg: di
 
 
 BROKER_INSTRUCTIONS = {
-    "signoz": "Read-only access to the home server's logs and traces in SigNoz. Start with `services` to see "
-              "what's there, then narrow `logs` or `traces` by service, time window and a filter.",
+    "signoz": "Read-only access to the home server's logs, traces and metrics in SigNoz. Start with `services` "
+              "to see what's there, then narrow `logs` or `traces` by service, time window and a filter. For "
+              "numbers, find a metric with `metric_names` and summarise it with `metrics`.",
     "docker": "Read-only access to the home server's containers on the main Docker daemon: list them, inspect "
               "one (environment variables are removed), and read its recent logs.",
 }

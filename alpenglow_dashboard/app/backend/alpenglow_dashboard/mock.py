@@ -738,7 +738,8 @@ def _mock_agents() -> list[dict]:
     ops = _mock_agent("ops", "Investigates the home server from its logs, traces and containers. Read-only, no web "
                       "access.", 0, [], [])
     ops.update(tools=["Read", "Grep", "Glob"], egress=["api.anthropic.com"],
-               brokers={"signoz": {"allow": ["services", "logs", "traces"], "services": ["*"], "maxHours": 48},
+               brokers={"signoz": {"allow": ["services", "logs", "traces", "metric_names", "metrics"], "services": ["*"],
+                                   "metrics": ["*"], "maxHours": 48},
                         "docker": {"allow": ["containers", "inspect", "logs"], "containers": ["*"],
                                    "logLines": 300}},
                triggers={"vikunja": {"projects": [], "users": []}, "manual": True},

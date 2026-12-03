@@ -54,7 +54,7 @@ def test_broker_grants_in_agent_yaml(tmp_path):
           signoz: {allow: [traces, logs], services: [immich, "caddy*"], max_hours: 6}
           docker: {allow: [containers], containers: ["immich*"], log_lines: 50}
     """))
-    assert b.signoz == SignozGrant(("logs", "traces"), ("immich", "caddy*"), 6)  # in the broker's order
+    assert b.signoz == SignozGrant(("logs", "traces"), ("immich", "caddy*"), max_hours=6)  # in the broker's order
     assert b.docker == DockerGrant(("containers",), ("immich*",), 50)
     assert b.allows("docker", "containers") and not b.allows("docker", "logs") and not b.allows("github", "x")
     assert b.names == ("signoz", "docker")
@@ -169,7 +169,8 @@ def test_budgets():
 
 OPS = Profile(
     name="ops",
-    brokers=Brokers(signoz=SignozGrant(("services", "logs", "traces"), ("immich", "caddy*")),
+    brokers=Brokers(signoz=SignozGrant(("services", "logs", "traces", "metric_names", "metrics"), ("immich", "caddy*"),
+                                       metrics=("container.*", "system.*")),
                     docker=DockerGrant(("containers", "inspect", "logs"), ("immich*", "vikunja"), 5)),
 )
 PLAIN = Profile(name="upgrade")
@@ -339,6 +340,18 @@ def signoz_calls(monkeypatch):
         calls.append((request.method, request.url.path, body))
         if reply["status"] != 200:
             return httpx.Response(reply["status"], json={"error": {"message": "secret internal detail"}})
+        if request.url.path == "/api/v1/metrics":
+            return httpx.Response(200, json={"status": "success", "data": {"metrics": [
+                {"metric_name": "container.memory.usage.total", "type": "Gauge", "unit": "bytes", "description": "mem"},
+                {"metric_name": "system.cpu.time", "type": "Sum", "unit": "s", "description": "cpu"},
+                {"metric_name": "caddy_http_requests_total", "type": "Sum", "unit": "", "description": "reqs"},
+            ]}})
+        if body["requestType"] == "time_series":
+            def s(name, *vals):
+                return {"labels": [{"key": {"name": "service.name"}, "value": name}],
+                        "values": [{"timestamp": 1_764_720_000_000 + i * 60_000, "value": v} for i, v in enumerate(vals)]}
+            return httpx.Response(200, json={"data": {"data": {"results": [{"queryName": "A", "aggregations": [
+                {"index": 0, "series": [s("immich", 1, 5, 3), s("claude-code", 9, 9, 9), s("vikunja", 2, 2)]}]}]}}})
         if body["requestType"] == "scalar":
             return httpx.Response(200, json={"data": {"data": {"results": [{
                 "columns": [{"name": "service.name"}, {"name": "count()"}],
@@ -363,7 +376,9 @@ def test_signoz_only_sends_query_range(signoz_calls):
         call(c, "signoz", "services")
         call(c, "signoz", "logs", {"service": "immich"})
         call(c, "signoz", "traces", {"service": "caddy", "errors_only": True, "min_duration_ms": 500})
-    assert {(m, p) for m, p, _ in calls} == {("POST", "/api/v5/query_range")}
+        call(c, "signoz", "metrics", {"metric": "system.cpu.time"})
+        call(c, "signoz", "metric_names")
+    assert {(m, p) for m, p, _ in calls} == {("POST", "/api/v5/query_range"), ("POST", "/api/v1/metrics")}
 
 
 def test_signoz_service_limit(signoz_calls):
@@ -474,3 +489,55 @@ def test_allow_narrows_a_grant_to_some_tools(docker_calls):
     cmd = command(narrow, broker_token="t")
     allowed = cmd[cmd.index("--allowedTools") + 1].split(",")
     assert "mcp__docker__containers" in allowed and "mcp__docker__logs" not in allowed
+
+
+def test_signoz_metrics(signoz_calls):
+    calls, reply = signoz_calls
+    with client() as c:
+        text, err = call(c, "signoz", "metric_names")
+        assert not err and "container.memory.usage.total" in text and "system.cpu.time" in text
+        assert "caddy_http" not in text  # not in the grant's metrics
+        assert "system.cpu" in call(c, "signoz", "metric_names", {"search": "CPU"})[0]
+        assert calls[-1][:2] == ("POST", "/api/v1/metrics")
+
+        text, err = call(c, "signoz", "metrics", {"metric": "container.memory.usage.total", "stat": "max",
+                                                  "by": ["service.name"], "filter": "state = 'used'"})
+        assert not err, text
+        spec = calls[-1][2]["compositeQuery"]["queries"][0]["spec"]
+        assert calls[-1][2]["requestType"] == "time_series"
+        assert spec["aggregations"][0] == {"metricName": "container.memory.usage.total", "temporality": "",
+                                           "timeAggregation": "max", "spaceAggregation": "sum", "reduceTo": "avg"}
+        assert spec["filter"]["expression"] == "state = 'used'" and spec["groupBy"][0]["name"] == "service.name"
+        assert "service.name=immich: min 1 avg 3 max 5" in text and "vikunja" in text
+        assert "claude-code" not in text and "1 series were from services" in text
+
+        p95 = call(c, "signoz", "metrics", {"metric": "system.cpu.time", "stat": "p95"})
+        assert not p95[1]
+        agg = calls[-1][2]["compositeQuery"]["queries"][0]["spec"]["aggregations"][0]
+        assert (agg["timeAggregation"], agg["spaceAggregation"]) == ("", "p95")
+
+        for bad in [{"metric": "caddy_http_requests_total"}, {"metric": "a b"}, {"metric": "system.cpu.time", "stat": "x"},
+                    {"metric": "system.cpu.time", "by": ["a", "b", "c", "d"]},
+                    {"metric": "system.cpu.time", "by": ["x) OR (1"]},
+                    {"metric": "system.cpu.time", "filter": "x) OR (true"},
+                    {"metric": "system.cpu.time", "filter": "url >= 'a'"},
+                    {"metric": "system.cpu.time", "minutes": 25 * 60}]:
+            assert call(c, "signoz", "metrics", bad)[1], bad
+        # The step keeps a long window to about 60 points.
+        call(c, "signoz", "metrics", {"metric": "system.cpu.time", "minutes": 24 * 60})
+        assert calls[-1][2]["compositeQuery"]["queries"][0]["spec"]["stepInterval"] == 1440
+
+        reply["status"] = 500
+        text, err = call(c, "signoz", "metric_names")
+        assert err and "dashboards.py" in text and "secret internal detail" not in text
+
+
+def test_metrics_grant(tmp_path):
+    b = load_brokers(tmp_path, "brokers:\n  signoz: {allow: [metrics], services: ['*'], metrics: ['system.*']}\n")
+    assert b.signoz.metrics == ("system.*",)
+    for bad, why in [
+        ("brokers:\n  signoz: {allow: [metrics], services: ['*']}\n", "list the metrics"),
+        ("brokers:\n  signoz: {allow: [logs], services: ['*'], metrics: ['*']}\n", "allow metric_names or metrics"),
+    ]:
+        with pytest.raises(ValueError, match=why):
+            load_brokers(tmp_path, bad)

@@ -55,6 +55,7 @@ brokers:                             # read-only credential brokers (../README.m
   signoz:
     allow: [services, logs, traces]  # which tools it may call; required
     services: [immich, "caddy*"]     # required; "*" = all but the sensitive ones
+    # metrics: ["container.*"]       # with metric_names or metrics in allow: which metrics
     max_hours: 24                    # how far back one query may reach
   docker:
     allow: [containers, logs]        # of containers, inspect, logs; required
@@ -78,11 +79,16 @@ red in list order for three verdicts, or green, blue, amber, red for four.
 `signoz` and `docker`. Each grant says three things:
 
 - **which tools** (`allow`): SigNoz has `services` (which services logged in a
-  window, with counts), `logs` and `traces`; Docker has `containers` (list),
+  window, with counts), `logs`, `traces`, `metric_names` and `metrics` (one
+  metric summarised over a window: min, avg, max and when, last, and a short
+  series per group); Docker has `containers` (list),
   `inspect` (state, health, restarts, image, mounts; never the environment)
   and `logs`. Tools left out aren't listed to the agent, are refused by the
   broker, and aren't in the job's allowed tools.
-- **on what** (`services` or `containers`).
+- **on what** (`services` or `containers`, and `metrics` for metric names:
+  host, Caddy and Pi-hole metrics have no service, so they're granted by name.
+  A metric series labelled with a sensitive service or container is still
+  left out unless `services` names it).
 - **how much**: `max_hours` caps how far back a SigNoz query reaches, and
   `log_lines` caps how many lines one Docker call returns.
 
