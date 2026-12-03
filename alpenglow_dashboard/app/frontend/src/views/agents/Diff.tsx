@@ -4,7 +4,7 @@
  * highlight.js escapes the code it's given and returns only its own <span>s,
  * so setting its output as HTML can't inject markup from the diff. */
 
-import { useMemo, useState } from "react";
+import { type ReactNode, useMemo, useState } from "react";
 import { CaretDownIcon, CaretRightIcon, ColumnsIcon, RowsIcon } from "@phosphor-icons/react";
 import hljs from "highlight.js/lib/core";
 import bash from "highlight.js/lib/languages/bash";
@@ -193,7 +193,7 @@ function FileBlock({ file, split }: { file: FileDiff; split: boolean }) {
 
 const VIEW_KEY = "ag.diff.view";
 
-export function Diff({ diff, title }: { diff: string; title: string }) {
+export function Diff({ diff, title, children }: { diff: string; title: string; children?: ReactNode }) {
   const files = useMemo(() => parseDiff(diff), [diff]);
   const all = files.flatMap((f) => f.hunks.flatMap((h) => h.lines));
   const added = all.filter((l) => l.kind === "add").length;
@@ -230,6 +230,7 @@ export function Diff({ diff, title }: { diff: string; title: string }) {
         </button>
         </div>
       </div>
+      {children}
       {files.map((f) => (
         <FileBlock key={f.path} file={f} split={split} />
       ))}

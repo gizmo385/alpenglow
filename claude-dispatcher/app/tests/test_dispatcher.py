@@ -1540,3 +1540,73 @@ def test_an_agent_without_approvals_refuses_them(tmp_path):
     asyncio.run(d.handle_manual(run, "hi"))
     assert asyncio.run(d.approve_site(run.session_id, "ghcr.io", "chris"))[0] == 422
     assert "can allow it" not in r.prompts[-1]
+
+
+# ── pull requests from sessions ─────────────────────────────────────────────
+
+
+class FakeGitHubApp:
+    def __init__(self, fail=None):
+        self.calls, self.fail = [], fail
+
+    def open_or_update(self, repo, commit, branch, state, title, body, paths=(), existing=None, base_branch=None):
+        from dispatcher.github_app import GitHubError, PullRequest
+
+        self.calls.append(dict(repo=repo, commit=commit, branch=branch, state=state, title=title, body=body,
+                               existing=existing, base_branch=base_branch))
+        if self.fail:
+            raise GitHubError(self.fail)
+        return PullRequest(existing or 9, f"https://github.com/{repo}/pull/{existing or 9}", branch, "c0ffee",
+                           created=existing is None)
+
+
+def test_opening_a_pull_request_from_a_session(tmp_path, monkeypatch):
+    from dispatcher.sessions import SessionFiles
+
+    snap = repos.Snapshot(repo="gizmo385/alpenglow", commit="e03d6ba189ca" + "0" * 28, tar=b"", files=0)
+    monkeypatch.setattr(repos, "fetch", lambda spec: snap)
+    d, _, r = make(manual=True, sessions=True, repo=config.RepoInput(repo="gizmo385/alpenglow"))
+    d.sessions = SessionFiles(tmp_path / "sessions")
+    run, _, _ = d.accept_manual("test", "Fix the healthcheck\nmore detail", "chris")
+    assert asyncio.run(d.pull_request(run.session_id, "chris"))[0] == 409  # not set up
+    d.github = FakeGitHubApp()
+    assert asyncio.run(d.pull_request(run.session_id, "chris"))[0] == 409  # still queued
+
+    r.result = JobResult("Done.", False, 1, 0.01, session_id="c1", state=b"WS1", changes="diff")
+    asyncio.run(d.handle_manual(run, "Fix the healthcheck\nmore detail"))
+    code, why, pr = asyncio.run(d.pull_request(run.session_id, "chris"))
+    assert (code, why) == (200, "opened") and pr == {"number": 9, "url": "https://github.com/gizmo385/alpenglow/pull/9",
+                                                    "created": True}
+    call = d.github.calls[-1]
+    assert call["repo"] == "gizmo385/alpenglow" and call["commit"] == "e03d6ba189ca" and call["state"] == b"WS1"
+    assert call["branch"] == f"claude/test-{run.session_id}" and call["title"] == "Fix the healthcheck"
+    assert "Opened by chris" in call["body"] and "- Fix the healthcheck" in call["body"] and call["existing"] is None
+    sess = d.store.get_session(run.session_id)
+    assert (sess.pr_number, sess.pr_url) == (9, "https://github.com/gizmo385/alpenglow/pull/9")
+
+    # The next click updates the same one.
+    assert asyncio.run(d.pull_request(run.session_id, "chris"))[1] == "updated"
+    assert d.github.calls[-1]["existing"] == 9
+
+    d.github = FakeGitHubApp(fail="the repo copy has no changes to open a pull request for")
+    code, why, pr = asyncio.run(d.pull_request(run.session_id, "chris"))
+    assert code == 422 and "no changes" in why and pr is None
+
+    with TestClient(create_app(d, SECRET, runs_token="t0k")) as client:
+        auth = {"Authorization": "Bearer t0k"}
+        d.github = FakeGitHubApp()
+        ok = client.post(f"/sessions/{run.session_id}/pull-request", json={"requested_by": "chris"}, headers=auth)
+        assert ok.status_code == 200 and ok.json()["number"] == 9
+        assert client.get(f"/sessions/{run.session_id}", headers=auth).json()["pull_requests"] is True
+        assert client.post(f"/sessions/{run.session_id}/pull-request", json={}).status_code == 401
+        assert client.post("/sessions/000000000000/pull-request", json={}, headers=auth).status_code == 404
+
+
+def test_no_pull_requests_for_an_agent_without_a_repo(tmp_path):
+    from dispatcher.sessions import SessionFiles
+
+    d, _, r = make(manual=True, sessions=True)
+    d.sessions, d.github = SessionFiles(tmp_path / "sessions"), FakeGitHubApp()
+    run, _, _ = d.accept_manual("test", "hi", "chris")
+    asyncio.run(d.handle_manual(run, "hi"))
+    assert asyncio.run(d.pull_request(run.session_id, "chris"))[0] == 422

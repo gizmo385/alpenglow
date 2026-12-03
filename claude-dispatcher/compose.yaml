@@ -34,6 +34,9 @@ services:
       - /run/user/${JOBS_UID}/docker.sock:/run/jobs-docker.sock
       # Owned by the claude-jobs user (README "Sessions").
       - /var/lib/claude-dispatcher/sessions:/data/sessions
+      # The GitHub App's private key, for pull requests from sessions
+      # (README "Pull requests"). Without app.pem in it, there are none.
+      - /var/lib/claude-dispatcher/github:/run/github:ro
     read_only: true
     cap_drop: [ALL]
     security_opt: [no-new-privileges]

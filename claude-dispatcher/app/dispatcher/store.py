@@ -83,6 +83,9 @@ CREATE UNIQUE INDEX IF NOT EXISTS runs_one_active_per_session
     ON runs (session_id) WHERE status IN ('queued', 'running');
 -- Sites the agent's egress proxy refused during a run, {host: count}.
 ALTER TABLE runs ADD COLUMN IF NOT EXISTS blocked JSONB;
+-- The pull request opened from a session's changes (github_app.py).
+ALTER TABLE sessions ADD COLUMN IF NOT EXISTS pr_number INTEGER;
+ALTER TABLE sessions ADD COLUMN IF NOT EXISTS pr_url TEXT;
 -- Sites someone approved on a run's page, for that conversation only.
 CREATE TABLE IF NOT EXISTS session_sites (
     session_id  TEXT NOT NULL REFERENCES sessions (id) ON DELETE CASCADE,
@@ -151,6 +154,8 @@ class Session:
     updated_at: dt.datetime
     claude_session: str | None = None
     state_bytes: int | None = None
+    pr_number: int | None = None
+    pr_url: str | None = None
 
     def to_json(self) -> dict:
         return {k: _iso(v) for k, v in asdict(self).items()}
@@ -268,6 +273,9 @@ class Store:
             "WHERE id = %s",
             (now(), claude_session, state_bytes, session_id),
         )
+
+    def set_pull_request(self, session_id: str, number: int, url: str) -> None:
+        self._execute("UPDATE sessions SET pr_number = %s, pr_url = %s WHERE id = %s", (number, url, session_id))
 
     def session_runs(self, session_id: str) -> list[Run]:
         """A session's runs, oldest first."""

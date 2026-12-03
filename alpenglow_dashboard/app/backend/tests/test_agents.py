@@ -158,3 +158,11 @@ def test_approving_a_site_passes_through(client, live):
     assert live[-1] == ("POST", "/sessions/5e55a1b2c3d4/sites", {"host": "ghcr.io", "approved_by": "dev@localhost"})
     assert client.post("/api/agents/sessions/../x/sites", json={"host": "a.b"}, headers=headers).status_code in (404, 405)
     assert client.post("/api/agents/sessions/5e55a1b2c3d4/sites", json={"host": "ghcr.io"}).status_code == 403
+
+
+def test_opening_a_pull_request_passes_through(client, live):
+    headers = csrf(client)
+    resp = client.post("/api/agents/sessions/5e55a1b2c3d4/pull-request", json={}, headers=headers)
+    assert resp.status_code == 200
+    assert live[-1] == ("POST", "/sessions/5e55a1b2c3d4/pull-request", {"requested_by": "dev@localhost"})
+    assert client.post("/api/agents/sessions/5e55a1b2c3d4/pull-request", json={}).status_code == 403

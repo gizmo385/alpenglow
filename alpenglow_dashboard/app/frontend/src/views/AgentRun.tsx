@@ -25,6 +25,7 @@ import {
   PlayIcon,
   ProhibitIcon,
   GitBranchIcon,
+  GitPullRequestIcon,
   KeyIcon,
   WrenchIcon,
   PaperPlaneRightIcon,
@@ -33,12 +34,26 @@ import {
 
 import { ApiError, api } from "../api/client";
 import { useAgentRun } from "../api/hooks";
-import type { AgentInfo, AgentRun as AgentRunT, AgentSession, AgentStep } from "../api/types";
+import type {
+  AgentInfo,
+  AgentRun as AgentRunT,
+  AgentSession,
+  AgentStep,
+} from "../api/types";
 import { Card } from "../components";
 import { relativeAgo } from "../lib/format";
 import { Markdown } from "../lib/markdown";
 import { Diff } from "./agents/Diff";
-import { AgentIcon, RunStatusPill, Trigger, Verdict, agentTitle, cost, took, triggerOf } from "./agents/bits";
+import {
+  AgentIcon,
+  RunStatusPill,
+  Trigger,
+  Verdict,
+  agentTitle,
+  cost,
+  took,
+  triggerOf,
+} from "./agents/bits";
 import styles from "./agents/agents.module.css";
 import views from "./views.module.css";
 
@@ -72,7 +87,8 @@ function StepRow({ step }: { step: AgentStep }) {
           {t}
           <WrenchIcon size={14} className={styles.stepIcon} />
           <span>
-            <span className={styles.toolName}>{step.tool}</span> <code className={styles.toolArg}>{step.text}</code>
+            <span className={styles.toolName}>{step.tool}</span>{" "}
+            <code className={styles.toolArg}>{step.text}</code>
           </span>
         </li>
       );
@@ -96,14 +112,26 @@ function StepRow({ step }: { step: AgentStep }) {
       return (
         <li className={`${styles.step} ${styles.stepThink}`}>
           {t}
-          <CheckCircleIcon size={14} weight="fill" className={styles.stepIconOk} />
+          <CheckCircleIcon
+            size={14}
+            weight="fill"
+            className={styles.stepIconOk}
+          />
           <span>{step.text}</span>
         </li>
       );
   }
 }
 
-function Timeline({ steps, busy, logsUrl }: { steps: AgentStep[]; busy: boolean; logsUrl: string }) {
+function Timeline({
+  steps,
+  busy,
+  logsUrl,
+}: {
+  steps: AgentStep[];
+  busy: boolean;
+  logsUrl: string;
+}) {
   const tools = steps.filter((s) => s.kind === "tool").length;
   const errors = steps.filter((s) => s.kind === "tool_error").length;
   return (
@@ -140,7 +168,13 @@ function Timeline({ steps, busy, logsUrl }: { steps: AgentStep[]; busy: boolean;
 
 /** The repo the run read: its commit when it has started, else what the agent
  *  is set to copy. */
-function RepoRow({ run, agent }: { run: AgentRunT; agent: AgentInfo | null | undefined }) {
+function RepoRow({
+  run,
+  agent,
+}: {
+  run: AgentRunT;
+  agent: AgentInfo | null | undefined;
+}) {
   const spec = agent?.inputs?.repo;
   const [name, commit] = run.repo ? run.repo.split("@") : [spec?.name, null];
   if (!name) return null;
@@ -152,7 +186,11 @@ function RepoRow({ run, agent }: { run: AgentRunT; agent: AgentInfo | null | und
         <GitBranchIcon size={12} />{" "}
         <span>
           {commit ? (
-            <a href={`https://github.com/${name}/tree/${commit}`} target="_blank" rel="noopener noreferrer">
+            <a
+              href={`https://github.com/${name}/tree/${commit}`}
+              target="_blank"
+              rel="noopener noreferrer"
+            >
               {name}@{commit.slice(0, 7)}
             </a>
           ) : (
@@ -168,7 +206,8 @@ function RepoRow({ run, agent }: { run: AgentRunT; agent: AgentInfo | null | und
 function stepSummary(steps: AgentStep[], busy: boolean): string {
   const tools = steps.filter((s) => s.kind === "tool").length;
   const errors = steps.filter((s) => s.kind === "tool_error").length;
-  if (steps.length === 0) return busy ? "Waiting for the first step…" : "No steps recorded";
+  if (steps.length === 0)
+    return busy ? "Waiting for the first step…" : "No steps recorded";
   return `${tools} tool call${tools === 1 ? "" : "s"}${errors ? ` · ${errors} failed` : ""}`;
 }
 
@@ -186,8 +225,13 @@ function StepList({ steps }: { steps: AgentStep[] }) {
  *  once someone opens them. */
 function LazySteps({ runId }: { runId: string }) {
   const { data } = useAgentRun(runId);
-  if (!data || !data.enabled) return <p className={styles.stepNote}>Loading…</p>;
-  return data.steps.length ? <StepList steps={data.steps} /> : <p className={styles.stepNote}>No steps recorded.</p>;
+  if (!data || !data.enabled)
+    return <p className={styles.stepNote}>Loading…</p>;
+  return data.steps.length ? (
+    <StepList steps={data.steps} />
+  ) : (
+    <p className={styles.stepNote}>No steps recorded.</p>
+  );
 }
 
 /** One message in a session and what came back: the request, a fold with
@@ -213,18 +257,35 @@ function Turn({
     r.costUsd != null ? cost(r.costUsd) : null,
   ].filter(Boolean);
   return (
-    <li className={`${styles.turn} ${focused ? styles.turnFocused : ""}`} id={`run-${r.id}`}>
+    <li
+      className={`${styles.turn} ${focused ? styles.turnFocused : ""}`}
+      id={`run-${r.id}`}
+    >
       <div className={styles.turnAsk}>
-        <UserIcon size={13} /> <span className={styles.turnWho}>{r.requestedBy ?? "Someone"}</span>
+        <UserIcon size={13} />{" "}
+        <span className={styles.turnWho}>{r.requestedBy ?? "Someone"}</span>
         <span className={styles.turnText}>{r.request ?? r.title}</span>
       </div>
-      <button className={styles.stepsToggle} onClick={() => setOpen(!open)} aria-expanded={open}>
+      <button
+        className={styles.stepsToggle}
+        onClick={() => setOpen(!open)}
+        aria-expanded={open}
+      >
         {open ? <CaretDownIcon size={12} /> : <CaretRightIcon size={12} />}
         What it did
-        <span className={styles.stepNote}>{steps ? stepSummary(steps, busy) : busy ? "working…" : ""}</span>
+        <span className={styles.stepNote}>
+          {steps ? stepSummary(steps, busy) : busy ? "working…" : ""}
+        </span>
       </button>
-      {open && (steps ? steps.length > 0 && <StepList steps={steps} /> : <LazySteps runId={r.id} />)}
-      <div className={`${styles.resultText} ${styles.turnReply} ${r.status === "failed" ? styles.resultFailed : ""}`}>
+      {open &&
+        (steps ? (
+          steps.length > 0 && <StepList steps={steps} />
+        ) : (
+          <LazySteps runId={r.id} />
+        ))}
+      <div
+        className={`${styles.resultText} ${styles.turnReply} ${r.status === "failed" ? styles.resultFailed : ""}`}
+      >
         {r.status === "queued" ? (
           <p className={views.placeholder}>Waiting for a free slot…</p>
         ) : r.status === "running" ? (
@@ -232,7 +293,11 @@ function Turn({
         ) : r.result ? (
           <Markdown text={r.result} plainLinks={hasBrokers} />
         ) : (
-          <p className={views.placeholder}>{r.status === "failed" ? "This run failed." : "No answer was recorded."}</p>
+          <p className={views.placeholder}>
+            {r.status === "failed"
+              ? "This run failed."
+              : "No answer was recorded."}
+          </p>
         )}
       </div>
       <span className={styles.turnLink}>
@@ -261,14 +326,22 @@ function SessionThread({
   hasBrokers: boolean;
   refresh: () => void;
 }) {
-  const [pending, setPending] = useState<{ id: string; text: string } | null>(null);
+  const [pending, setPending] = useState<{ id: string; text: string } | null>(
+    null,
+  );
   const runs = session.runs;
   const latest = runs[runs.length - 1];
-  const shown = pending && !runs.some((r) => r.id === pending.id) ? pending : null;
-  const busy = Boolean(shown) || latest?.status === "queued" || latest?.status === "running";
+  const shown =
+    pending && !runs.some((r) => r.id === pending.id) ? pending : null;
+  const busy =
+    Boolean(shown) ||
+    latest?.status === "queued" ||
+    latest?.status === "running";
   // The diff is cumulative. While a reply is being answered (it has none
   // yet), keep showing the last one.
-  const [lastChanges, setLastChanges] = useState<string | null>(run.changes ?? null);
+  const [lastChanges, setLastChanges] = useState<string | null>(
+    run.changes ?? null,
+  );
   useEffect(() => {
     if (run.changes) setLastChanges(run.changes);
   }, [run.changes]);
@@ -278,7 +351,10 @@ function SessionThread({
 
   useEffect(() => {
     // An older run's link lands on that turn; otherwise the newest is what matters.
-    if (run.id !== latest?.id) document.getElementById(`run-${run.id}`)?.scrollIntoView({ block: "start" });
+    if (run.id !== latest?.id)
+      document
+        .getElementById(`run-${run.id}`)
+        ?.scrollIntoView({ block: "start" });
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [run.id]);
 
@@ -287,7 +363,9 @@ function SessionThread({
     // The page follows the new run (its steps are then polled), without a reload.
     navigate(`/agents/runs/${id}`, { replace: true });
     refresh();
-    requestAnimationFrame(() => endRef.current?.scrollIntoView({ block: "end", behavior: "smooth" }));
+    requestAnimationFrame(() =>
+      endRef.current?.scrollIntoView({ block: "end", behavior: "smooth" }),
+    );
   };
 
   return (
@@ -300,7 +378,10 @@ function SessionThread({
               key={r.id}
               r={r}
               steps={r.id === run.id ? steps : null}
-              open={r.id === run.id && (r.status === "running" || r.status === "queued")}
+              open={
+                r.id === run.id &&
+                (r.status === "running" || r.status === "queued")
+              }
               hasBrokers={hasBrokers}
               focused={r.id === run.id && r.id !== latest?.id}
             />
@@ -308,18 +389,35 @@ function SessionThread({
           {shown && (
             <li className={styles.turn}>
               <div className={styles.turnAsk}>
-                <UserIcon size={13} /> <span className={styles.turnWho}>You</span>
+                <UserIcon size={13} />{" "}
+                <span className={styles.turnWho}>You</span>
                 <span className={styles.turnText}>{shown.text}</span>
               </div>
-              <p className={views.placeholder}>Sent. Waiting for it to start…</p>
+              <p className={views.placeholder}>
+                Sent. Waiting for it to start…
+              </p>
             </li>
           )}
         </ol>
         <Sites session={session} onChange={refresh} />
-        {agent?.sessions && <ReplyBox agent={agent} sessionId={session.session.id} busy={busy} onSent={sent} />}
+        {agent?.sessions && (
+          <ReplyBox
+            agent={agent}
+            sessionId={session.session.id}
+            busy={busy}
+            onSent={sent}
+          />
+        )}
         <div ref={endRef} />
       </Card>
-      {changes && <Changes diff={changes} />}
+      {changes && (
+        <Changes
+          diff={changes}
+          session={session}
+          busy={busy}
+          onChange={refresh}
+        />
+      )}
     </>
   );
 }
@@ -327,7 +425,13 @@ function SessionThread({
 /** Sites the agent was refused in this conversation, each with an Allow
  *  button, and the ones already allowed. Allowing one lets it through for
  *  the rest of the conversation, a run that's going included. */
-function Sites({ session, onChange }: { session: AgentSession; onChange: () => void }) {
+function Sites({
+  session,
+  onChange,
+}: {
+  session: AgentSession;
+  onChange: () => void;
+}) {
   const approved = new Set((session.sites ?? []).map((s) => s.host));
   const refused = new Map<string, { count: number; run: string }>();
   for (const r of session.runs) {
@@ -367,23 +471,41 @@ function Sites({ session, onChange }: { session: AgentSession; onChange: () => v
                   {count}× · last in run {run}
                 </span>
                 {session.approvals && (
-                  <button className={`btn btn-secondary ${styles.siteBtn}`} disabled={busy !== null} onClick={() => void allow(host)}>
-                    <CheckIcon size={13} /> {busy === host ? "Allowing…" : "Allow for this conversation"}
+                  <button
+                    className={`btn btn-secondary ${styles.siteBtn}`}
+                    disabled={busy !== null}
+                    onClick={() => void allow(host)}
+                  >
+                    <CheckIcon size={13} />{" "}
+                    {busy === host
+                      ? "Allowing…"
+                      : "Allow for this conversation"}
                   </button>
                 )}
               </li>
             ))}
           </ul>
           {!session.approvals && (
-            <p className={styles.sideNote}>This agent can't have sites approved here. Add them to its agent.yaml instead.</p>
+            <p className={styles.sideNote}>
+              This agent can't have sites approved here. Add them to its
+              agent.yaml instead.
+            </p>
           )}
         </>
       )}
       {approved.size > 0 && (
         <p className={styles.sitesAllowed}>
-          <CheckCircleIcon size={13} weight="fill" className={styles.stepIconOk} /> Allowed for this conversation:{" "}
+          <CheckCircleIcon
+            size={13}
+            weight="fill"
+            className={styles.stepIconOk}
+          />{" "}
+          Allowed for this conversation:{" "}
           {(session.sites ?? []).map((s, i) => (
-            <span key={s.host} title={`by ${s.approvedBy ?? "someone"}, ${new Date(s.approvedAt).toLocaleString()}`}>
+            <span
+              key={s.host}
+              title={`by ${s.approvedBy ?? "someone"}, ${new Date(s.approvedAt).toLocaleString()}`}
+            >
               {i > 0 && ", "}
               <code>{s.host}</code>
             </span>
@@ -393,8 +515,9 @@ function Sites({ session, onChange }: { session: AgentSession; onChange: () => v
       {error && <span className={styles.dialogError}>{error}</span>}
       {refused.size > 0 && session.approvals && (
         <p className={styles.sideNote}>
-          Only that exact host, only for this conversation. Reply "try again" once it's allowed. A site every
-          conversation needs belongs in the agent's egress list.
+          Only that exact host, only for this conversation. Reply "try again"
+          once it's allowed. A site every conversation needs belongs in the
+          agent's egress list.
         </p>
       )}
     </div>
@@ -402,11 +525,90 @@ function Sites({ session, onChange }: { session: AgentSession; onChange: () => v
 }
 
 /** A session's change to its repo copy so far. */
-function Changes({ diff }: { diff: string }) {
+function Changes({
+  diff,
+  session,
+  busy,
+  onChange,
+}: {
+  diff: string;
+  session: AgentSession;
+  busy: boolean;
+  onChange: () => void;
+}) {
+  const [sending, setSending] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [note, setNote] = useState<string | null>(null);
+  const pr = session.session.prNumber
+    ? { number: session.session.prNumber, url: session.session.prUrl ?? "" }
+    : null;
+  const open = async () => {
+    setSending(true);
+    setError(null);
+    setNote(null);
+    try {
+      const got = await api.pullRequest(session.session.id);
+      setNote(
+        got.created
+          ? `Opened draft pull request #${got.number}.`
+          : `Added the latest changes to #${got.number}.`,
+      );
+      onChange();
+    } catch (e) {
+      setError(
+        e instanceof ApiError ? e.detail : "Couldn't open the pull request.",
+      );
+    } finally {
+      setSending(false);
+    }
+  };
   return (
     <Card className={styles.resultCard}>
-      <Diff diff={diff} title="Changes to its repo copy so far" />
-      <p className={styles.sideNote}>Not pushed anywhere. It can't open pull requests yet.</p>
+      {/* The pull request controls sit above the diff, so a long one doesn't hide them. */}
+      <Diff diff={diff} title="Changes to its repo copy so far">
+        <div className={styles.prRow}>
+          {pr && (
+            <a
+              href={pr.url}
+              target="_blank"
+              rel="noopener noreferrer"
+              className={styles.prLink}
+            >
+              <GitPullRequestIcon size={14} /> Pull request #{pr.number}{" "}
+              <ArrowSquareOutIcon size={12} />
+            </a>
+          )}
+          {session.pullRequests ? (
+            <>
+              <span className={styles.stepNote}>
+                {error ??
+                  note ??
+                  (busy
+                    ? "Wait for it to finish answering."
+                    : pr
+                      ? "Adds a commit with the changes since."
+                      : "Opens a draft on a claude/ branch for you to review.")}
+              </span>
+              <button
+                className="btn btn-primary"
+                onClick={() => void open()}
+                disabled={sending || busy}
+              >
+                <GitPullRequestIcon size={14} />{" "}
+                {sending
+                  ? "Working…"
+                  : pr
+                    ? "Update pull request"
+                    : "Open pull request"}
+              </button>
+            </>
+          ) : (
+            <span className={styles.stepNote}>
+              Not pushed anywhere. Pull requests aren't set up for this agent.
+            </span>
+          )}
+        </div>
+      </Diff>
     </Card>
   );
 }
@@ -447,7 +649,9 @@ function ReplyBox({
         rows={3}
         value={text}
         onChange={(e) => setText(e.target.value)}
-        onKeyDown={(e) => (e.metaKey || e.ctrlKey) && e.key === "Enter" && void send()}
+        onKeyDown={(e) =>
+          (e.metaKey || e.ctrlKey) && e.key === "Enter" && void send()
+        }
         placeholder={
           busy
             ? "You can write your next message while it answers; send it when it's done."
@@ -456,8 +660,16 @@ function ReplyBox({
       />
       <div className={styles.replyFoot}>
         {error && <span className={styles.dialogError}>{error}</span>}
-        <span className={styles.stepNote}>{busy ? "It's still answering the last message." : "⌘/Ctrl + Enter to send"}</span>
-        <button className="btn btn-primary" onClick={() => void send()} disabled={sending || busy || !text.trim()}>
+        <span className={styles.stepNote}>
+          {busy
+            ? "It's still answering the last message."
+            : "⌘/Ctrl + Enter to send"}
+        </span>
+        <button
+          className="btn btn-primary"
+          onClick={() => void send()}
+          disabled={sending || busy || !text.trim()}
+        >
           <PaperPlaneRightIcon size={14} /> {sending ? "Sending…" : "Send"}
         </button>
       </div>
@@ -469,15 +681,19 @@ function ReplyBox({
 function BrokerRows({ agent }: { agent: AgentInfo }) {
   const b = agent.brokers;
   if (!b?.signoz && !b?.docker) return null;
-  const list = (xs: string[]) => xs.map((x) => (x === "*" ? "all but the sensitive ones" : x)).join(", ");
+  const list = (xs: string[]) =>
+    xs.map((x) => (x === "*" ? "all but the sensitive ones" : x)).join(", ");
   return (
     <>
       {b.signoz && (
         <>
           <dt>SigNoz</dt>
           <dd>
-            <KeyIcon size={12} /> {b.signoz.allow.join(", ")} for {list(b.signoz.services)}
-            {b.signoz.metrics?.length ? `; metrics: ${b.signoz.metrics.map((m) => (m === "*" ? "all" : m)).join(", ")}` : ""}
+            <KeyIcon size={12} /> {b.signoz.allow.join(", ")} for{" "}
+            {list(b.signoz.services)}
+            {b.signoz.metrics?.length
+              ? `; metrics: ${b.signoz.metrics.map((m) => (m === "*" ? "all" : m)).join(", ")}`
+              : ""}
             {`, last ${b.signoz.maxHours}h`}
           </dd>
         </>
@@ -486,7 +702,8 @@ function BrokerRows({ agent }: { agent: AgentInfo }) {
         <>
           <dt>Docker</dt>
           <dd>
-            <KeyIcon size={12} /> {b.docker.allow.join(", ")} for {list(b.docker.containers)}, up to {b.docker.logLines} log lines
+            <KeyIcon size={12} /> {b.docker.allow.join(", ")} for{" "}
+            {list(b.docker.containers)}, up to {b.docker.logLines} log lines
           </dd>
         </>
       )}
@@ -529,7 +746,9 @@ export function AgentRun() {
   const hasBrokers = Boolean(agent?.brokers?.signoz || agent?.brokers?.docker);
   const meta = [
     `started ${relativeAgo(run.startedAt ?? run.createdAt)}`,
-    run.startedAt ? `${run.finishedAt ? "took" : "running for"} ${took(run)}` : null,
+    run.startedAt
+      ? `${run.finishedAt ? "took" : "running for"} ${took(run)}`
+      : null,
     run.turns != null ? `${run.turns} turns` : null,
     run.costUsd != null ? `${cost(run.costUsd)} API-equivalent` : null,
   ].filter(Boolean);
@@ -542,7 +761,8 @@ export function AgentRun() {
           <AgentIcon name={run.profile} size={22} />
           <div>
             <h1 className={styles.runTitle}>
-              {run.title || agentTitle(run.profile)} <span className={styles.runIdBig}>{run.id}</span>
+              {run.title || agentTitle(run.profile)}{" "}
+              <span className={styles.runIdBig}>{run.id}</span>
             </h1>
             <p className={views.pageSub}>
               {agentTitle(run.profile)} agent · {meta.join(" · ")}
@@ -552,11 +772,21 @@ export function AgentRun() {
         <div className={styles.headActions}>
           <RunStatusPill status={run.status} />
           {cardUrl && (
-            <a className="btn btn-secondary" href={cardUrl} target="_blank" rel="noopener noreferrer">
+            <a
+              className="btn btn-secondary"
+              href={cardUrl}
+              target="_blank"
+              rel="noopener noreferrer"
+            >
               <KanbanIcon size={14} /> Card
             </a>
           )}
-          <a className="btn btn-secondary" href={logsUrl} target="_blank" rel="noopener noreferrer">
+          <a
+            className="btn btn-secondary"
+            href={logsUrl}
+            target="_blank"
+            rel="noopener noreferrer"
+          >
             <ArrowSquareOutIcon size={14} /> Logs in SigNoz
           </a>
         </div>
@@ -565,12 +795,21 @@ export function AgentRun() {
       <div className={styles.runGrid}>
         <div className={styles.runMain}>
           {session ? (
-            <SessionThread session={session} run={run} steps={steps ?? []} agent={agent} hasBrokers={hasBrokers} refresh={refresh} />
+            <SessionThread
+              session={session}
+              run={run}
+              steps={steps ?? []}
+              agent={agent}
+              hasBrokers={hasBrokers}
+              refresh={refresh}
+            />
           ) : (
             <>
               <Card className={styles.resultCard}>
                 <div className={styles.timelineHead}>
-                  <div className="card-kicker">{run.status === "failed" ? "What went wrong" : "Answer"}</div>
+                  <div className="card-kicker">
+                    {run.status === "failed" ? "What went wrong" : "Answer"}
+                  </div>
                   <Verdict run={run} agent={agent} />
                 </div>
                 {busy ? (
@@ -582,7 +821,9 @@ export function AgentRun() {
                         : "Working on it. The answer shows here when it's done. Its steps fill in below."}
                   </p>
                 ) : run.result ? (
-                  <div className={`${styles.resultText} ${run.status === "failed" ? styles.resultFailed : ""}`}>
+                  <div
+                    className={`${styles.resultText} ${run.status === "failed" ? styles.resultFailed : ""}`}
+                  >
                     <Markdown text={run.result} plainLinks={hasBrokers} />
                   </div>
                 ) : (
@@ -609,7 +850,9 @@ export function AgentRun() {
               <dt>Asked by</dt>
               <dd>{run.requestedBy ?? "—"}</dd>
               <dt>Queued</dt>
-              <dd title={new Date(run.createdAt).toLocaleString()}>{new Date(run.createdAt).toLocaleString()}</dd>
+              <dd title={new Date(run.createdAt).toLocaleString()}>
+                {new Date(run.createdAt).toLocaleString()}
+              </dd>
               {run.finishedAt && (
                 <>
                   <dt>Finished</dt>
@@ -625,19 +868,26 @@ export function AgentRun() {
               <dl className={styles.kv}>
                 <dt>Runtime</dt>
                 <dd>
-                  <CubeIcon size={12} /> {agent.runtime === "runsc" ? "gVisor" : "runc"}, rootless claude-jobs daemon
+                  <CubeIcon size={12} />{" "}
+                  {agent.runtime === "runsc" ? "gVisor" : "runc"}, rootless
+                  claude-jobs daemon
                 </dd>
                 <dt>Limits</dt>
                 <dd>
-                  {agent.limits.memory} · {agent.limits.cpus} CPU · {agent.limits.timeoutMinutes} min ·{" "}
-                  {agent.limits.maxTurns} turns
+                  {agent.limits.memory} · {agent.limits.cpus} CPU ·{" "}
+                  {agent.limits.timeoutMinutes} min · {agent.limits.maxTurns}{" "}
+                  turns
                 </dd>
                 <dt>Model</dt>
                 <dd>{agent.model ?? "Claude Code's default"}</dd>
                 <dt>Tools</dt>
                 <dd>{agent.tools.join(", ")}</dd>
                 <dt>Image</dt>
-                <dd>{agent.customImage ? `claude-agent-${agent.name}` : "claude-job"}</dd>
+                <dd>
+                  {agent.customImage
+                    ? `claude-agent-${agent.name}`
+                    : "claude-job"}
+                </dd>
                 <RepoRow run={run} agent={agent} />
                 <BrokerRows agent={agent} />
               </dl>
@@ -656,21 +906,32 @@ export function AgentRun() {
                 </div>
               ))}
               {(session?.sites ?? []).map((s) => (
-                <div key={s.host} className={styles.netRow} title={`Allowed by ${s.approvedBy ?? "someone"}`}>
-                  <GlobeIcon size={13} /> {s.host} <span className={styles.stepNote}>this conversation</span>
+                <div
+                  key={s.host}
+                  className={styles.netRow}
+                  title={`Allowed by ${s.approvedBy ?? "someone"}`}
+                >
+                  <GlobeIcon size={13} /> {s.host}{" "}
+                  <span className={styles.stepNote}>this conversation</span>
                 </div>
               ))}
               <p className={styles.sideNote}>
-                Its egress proxy refuses everything else, and any name that resolves to a LAN or tailnet address. Each
-                allow and deny is in the SigNoz logs.
+                Its egress proxy refuses everything else, and any name that
+                resolves to a LAN or tailnet address. Each allow and deny is in
+                the SigNoz logs.
               </p>
             </Card>
           )}
 
           <Card className={styles.sideCard}>
             <div className="card-kicker">Defined in</div>
-            <code className={styles.toolArg}>claude-dispatcher/agents/{run.profile}/</code>
-            <p className={styles.sideNote}>agent.yaml and prompt.md. Changing them is a reviewed change in git.</p>
+            <code className={styles.toolArg}>
+              claude-dispatcher/agents/{run.profile}/
+            </code>
+            <p className={styles.sideNote}>
+              agent.yaml and prompt.md. Changing them is a reviewed change in
+              git.
+            </p>
           </Card>
         </aside>
       </div>
