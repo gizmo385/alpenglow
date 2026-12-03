@@ -229,8 +229,11 @@ def test_refuses_when_theres_nothing_to_do_or_no_access():
     gh = FakeGitHub()
     unchanged = tgz({"work/repo/a.py": b"old\n", "work/repo/gone.txt": b"bye\n", "work/repo/keep.txt": b"keep\n"})
     with pytest.raises(GitHubError, match="no changes"):
-        fake_app(gh).open_or_update("gizmo385/alpenglow", gh.base[:12], "b", unchanged, "t", "b")
+        fake_app(gh).open_or_update("gizmo385/alpenglow", gh.base[:12], "claude/b", unchanged, "t", "body")
     with pytest.raises(GitHubError, match="isn't installed"):
-        fake_app(FakeGitHub(installed=False)).open_or_update("gizmo385/alpenglow", "abc", "b", unchanged, "t", "b")
+        fake_app(FakeGitHub(installed=False)).open_or_update("gizmo385/alpenglow", "abc", "claude/b", unchanged, "t", "body")
     with pytest.raises(GitHubError, match="not a repo"):
         fake_app(gh).repo_token("../etc")
+    for bad in ("main", "claude/../main", "refs/heads/main", "claude/"):
+        with pytest.raises(GitHubError, match="only claude/ branches"):
+            fake_app(gh).open_or_update("gizmo385/alpenglow", gh.base[:12], bad, unchanged, "t", "body")

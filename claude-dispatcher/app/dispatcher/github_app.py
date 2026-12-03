@@ -43,6 +43,7 @@ MAX_FILE_BYTES = 5 * 1024 * 1024
 MAX_TOTAL_BYTES = 50 * 1024 * 1024
 MAX_FILES = 500
 _REPO = re.compile(r"[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+")
+BRANCH = re.compile(r"claude/[A-Za-z0-9_-][A-Za-z0-9_.-]*")
 
 
 class GitHubError(Exception):
@@ -188,6 +189,9 @@ class GitHubApp:
         self, repo: str, base_commit: str, branch: str, state: bytes, title: str, body: str,
         paths: tuple[str, ...] = (), existing: int | None = None, base_branch: str | None = None,
     ) -> PullRequest:
+        # The token could push anywhere; this only ever writes claude/ branches.
+        if not BRANCH.fullmatch(branch):
+            raise GitHubError(f"won't push to {branch!r}: only claude/ branches")
         token = self.repo_token(repo)
         commit = self._call("GET", f"/repos/{repo}/commits/{base_commit}", token)
         base_sha, base_tree_sha = commit["sha"], commit["commit"]["tree"]["sha"]
