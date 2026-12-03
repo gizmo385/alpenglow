@@ -753,6 +753,10 @@ class FakeRunner:
         self.prompts: list[str] = []
         self.runs: list[tuple[str, str]] = []
         self.sessions: list = []
+        self.approved: list = []
+
+    def set_approved(self, profile, hosts):
+        self.approved.append(list(hosts))
 
     def run(self, profile, prompt, run_id="", trigger="", on_step=None, files=None, session=None):
         self.prompts.append(prompt)
@@ -1421,3 +1425,118 @@ def test_recap_keeps_the_newest_turns():
     recap = main.build_recap(runs, "r9")
     assert "q8" in recap and "q9" not in recap and "q0" not in recap and len(recap) < 26_000
     assert main.build_recap(runs[:1], "r0") == ""
+
+
+# ── approving sites ─────────────────────────────────────────────────────────
+
+
+def test_which_agents_can_have_sites_approved():
+    assert Profile(name="a", sessions=True).approvals
+    assert not Profile(name="a").approvals
+    assert not Profile(name="a", sessions=True, max_concurrent=2).approvals
+    ops = Profile(name="a", sessions=True, brokers=config.Brokers(docker=config.DockerGrant(containers=("*",))))
+    assert not ops.approvals
+
+
+def test_proxy_of_an_agent_with_approvals_reads_them_from_its_tmpfs():
+    c = EgressContainers()
+    egress_runner(c).ensure_egress(Profile(name="test", sessions=True))
+    created = c.created[0]
+    assert created["environment"]["APPROVED_FILE"] == "/approved/hosts"
+    assert "/approved" in created["tmpfs"]
+    c2 = EgressContainers()
+    egress_runner(c2).ensure_egress(Profile(name="test"))
+    assert "APPROVED_FILE" not in c2.created[0]["environment"] and c2.created[0]["tmpfs"] is None
+
+
+class ProxyWithLogs:
+    def __init__(self, logs=b""):
+        self._logs, self.execs, self.log_args = logs, [], None
+
+    def logs(self, **kw):
+        self.log_args = kw
+        return self._logs
+
+    def exec_run(self, cmd, environment=None, user=None):
+        self.execs.append((cmd, environment, user))
+        return 0, b""
+
+
+def runner_with_proxy(proxy):
+    containers = type("Cs", (), {"get": lambda self, name: proxy})()
+    return Runner("tok", FakeImages(), client=type("C", (), {"containers": containers})())
+
+
+def test_blocked_hosts_come_from_the_proxys_refusals():
+    lines = [
+        {"verdict": "deny", "host": "ghcr.io:443", "why": "not on the allowlist"},
+        {"verdict": "deny", "host": "GHCR.io.:443", "why": "not on the allowlist"},
+        {"verdict": "deny", "host": "pypi.org:443", "why": "not on the allowlist"},
+        {"verdict": "deny", "host": "10.0.0.5:443", "why": "not on the allowlist"},
+        {"verdict": "deny", "host": "github.com:443", "why": "resolves to a private address 10.0.0.1"},
+        {"verdict": "allow", "host": "github.com:443", "why": "140.82.112.3"},
+    ]
+    proxy = ProxyWithLogs(("egress proxy on :3128\n" + "\n".join(json.dumps(x) for x in lines)).encode())
+    r = runner_with_proxy(proxy)
+    assert r.blocked_hosts(Profile(name="test", sessions=True), 1000.5, 1010.2) == {"ghcr.io": 2, "pypi.org": 1}
+    assert proxy.log_args["since"] == 1000 and proxy.log_args["until"] == 1011
+
+
+def test_set_approved_writes_only_host_names_into_the_proxy():
+    proxy = ProxyWithLogs()
+    r = runner_with_proxy(proxy)
+    r.set_approved(Profile(name="test", sessions=True), ["ghcr.io", "evil.com; rm -rf /", "pypi.org"])
+    cmd, env, user = proxy.execs[-1]
+    assert env == {"HOSTS": "ghcr.io\npypi.org"} and user == "1000:1000" and "$HOSTS" in cmd[2]
+    r.set_approved(Profile(name="test"), ["ghcr.io"])  # no approvals: nothing written
+    assert len(proxy.execs) == 1
+
+
+def test_approving_a_site_for_a_session(tmp_path):
+    from dispatcher.sessions import SessionFiles
+
+    d, _, r = make(manual=True, sessions=True)
+    d.sessions = SessionFiles(tmp_path / "sessions")
+    r.result = JobResult("I need ghcr.io to check the image.", False, 1, 0.01, session_id="c1", state=b"WS",
+                         blocked={"ghcr.io": 2})
+    run, _, _ = d.accept_manual("test", "Check the image", "chris")
+    asyncio.run(d.handle_manual(run, "Check the image"))
+    assert d.store.get(run.id).blocked == {"ghcr.io": 2}
+    assert "can allow it for this conversation" in r.prompts[-1] and r.sessions[-1].approved == ()
+
+    assert asyncio.run(d.approve_site(run.session_id, "GHCR.io", "chris")) == (200, "ghcr.io allowed for this conversation")
+    assert r.approved == []  # nothing running, so it applies from the next run
+    assert asyncio.run(d.approve_site(run.session_id, "not a host!", "chris"))[0] == 422
+    assert asyncio.run(d.approve_site("000000000000", "ghcr.io", "chris"))[0] == 404
+    assert [s["host"] for s in d.store.session_sites(run.session_id)] == ["ghcr.io"]
+
+    reply, _, _ = d.accept_manual("test", "try again", "chris", run.session_id)
+    asyncio.run(d.handle_manual(reply, "try again"))
+    assert r.sessions[-1].approved == ("ghcr.io",)
+
+    # While a run is going, an approval reaches the proxy straight away.
+    again, _, _ = d.accept_manual("test", "and pypi?", "chris", run.session_id)
+    d.store.start(again.id)
+    assert asyncio.run(d.approve_site(run.session_id, "pypi.org", "chris"))[0] == 200
+    assert r.approved[-1] == ["ghcr.io", "pypi.org"]
+
+    with TestClient(create_app(d, SECRET, runs_token="t0k")) as client:
+        auth = {"Authorization": "Bearer t0k"}
+        body = client.get(f"/sessions/{run.session_id}", headers=auth).json()
+        assert body["approvals"] is True and [s["host"] for s in body["sites"]] == ["ghcr.io", "pypi.org"]
+        ok = client.post(f"/sessions/{run.session_id}/sites", json={"host": "docs.rs", "approved_by": "chris"},
+                         headers=auth)
+        assert ok.status_code == 200
+        assert client.post(f"/sessions/{run.session_id}/sites", json={"host": "-x-"}, headers=auth).status_code == 422
+        assert client.post(f"/sessions/{run.session_id}/sites", json={"host": "docs.rs"}).status_code == 401
+
+
+def test_an_agent_without_approvals_refuses_them(tmp_path):
+    from dispatcher.sessions import SessionFiles
+
+    d, _, r = make(manual=True, sessions=True, max_concurrent=2)
+    d.sessions = SessionFiles(tmp_path / "sessions")
+    run, _, _ = d.accept_manual("test", "hi", "chris")
+    asyncio.run(d.handle_manual(run, "hi"))
+    assert asyncio.run(d.approve_site(run.session_id, "ghcr.io", "chris"))[0] == 422
+    assert "can allow it" not in r.prompts[-1]

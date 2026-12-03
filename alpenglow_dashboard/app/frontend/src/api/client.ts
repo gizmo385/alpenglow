@@ -150,6 +150,8 @@ export const api = {
   },
   startAgentRun: (name: string, request: string, session?: string) =>
     mutate<{ id: string }>(`/api/agents/${encodeURIComponent(name)}/runs`, "POST", session ? { request, session } : { request }),
+  approveSite: (session: string, host: string) =>
+    mutate<{ ok: boolean; detail: string }>(`/api/agents/sessions/${encodeURIComponent(session)}/sites`, "POST", { host }),
   agentRun: (id: string) => request<AgentRunDetail>(`/api/agents/runs/${encodeURIComponent(id)}`),
 
   /** SSE log stream; caller owns the EventSource lifecycle. */

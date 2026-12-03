@@ -527,12 +527,18 @@ export interface AgentRun {
   request?: string | null;
   /** Sessions: the repo copy's change so far, as a diff. Detail call only. */
   changes?: string | null;
+  /** Sites its egress proxy refused during the run, with how often. */
+  blocked?: Record<string, number> | null;
 }
 
 export interface AgentSession {
   session: { id: string; profile: string; requestedBy: string | null; createdAt: string; updatedAt: string };
   /** Oldest first, each with its request and result. */
   runs: AgentRun[];
+  /** Sites approved for this conversation. */
+  sites?: { host: string; approvedBy: string | null; approvedAt: string }[];
+  /** Whether its agent can have sites approved. */
+  approvals?: boolean;
 }
 
 export interface AgentInfo {
@@ -563,6 +569,7 @@ export interface AgentInfo {
   triggers: { vikunja: { projects: number[]; users: string[] }; manual: boolean };
   /** Runs from the dashboard open a session that can be replied to. */
   sessions?: boolean;
+  approvals?: boolean;
   output: {
     vikunja: {
       buckets: { working: string; replied: string };

@@ -239,3 +239,14 @@ th.num { text-align: right; }
 .detailsToggle:hover { color: var(--color-neutral-200); background: rgba(255, 255, 255, 0.05); }
 .agentCard .capRows { padding-top: 10px; }
 .agentGrid { align-items: start; }
+
+/* Sites refused in a conversation, with Allow buttons. */
+.sites { display: flex; flex-direction: column; gap: 8px; margin-top: 14px; padding: 12px 14px; border-radius: 8px; background: color-mix(in srgb, var(--color-down) 6%, transparent); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--color-down) 22%, transparent); }
+.sitesHead { display: flex; align-items: center; gap: 6px; font-size: 12.5px; font-weight: 600; color: #f0b4b4; }
+.siteList { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 6px; }
+.site { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+.siteHost { font-family: var(--font-mono); font-size: 12.5px; color: var(--color-neutral-100); }
+.site .btn { margin-left: auto; }
+.sitesAllowed { margin: 0; display: flex; align-items: center; gap: 6px; flex-wrap: wrap; font-size: 12.5px; color: var(--color-neutral-300); }
+.siteBtn { padding: 4px 10px; font-size: 12.5px; }
+.sitesQuiet { background: rgba(255, 255, 255, 0.03); box-shadow: inset 0 0 0 1px var(--color-divider); }

@@ -35,12 +35,20 @@
 // is refused. The job can't reach api.anthropic.com any other way: it isn't
 // on the CONNECT allowlist.
 //
+// With APPROVED_FILE set (a session agent), it also allows the exact hosts
+// listed in that file, one per line: sites someone approved on a run's page
+// for the conversation that's running now. The dispatcher writes the file
+// (on a tmpfs inside this container) when a run starts, when a site is
+// approved and when the run ends, so it only ever holds the running
+// conversation's approvals. The private-address check still applies.
+//
 // Run by the dispatcher, one per job profile, on the job daemon:
 //   EGRESS_ALLOW=api.anthropic.com,github.com node egress-proxy.js
 
 "use strict";
 
 const crypto = require("node:crypto");
+const fs = require("node:fs");
 const dns = require("node:dns").promises;
 const http = require("node:http");
 const https = require("node:https");
@@ -72,6 +80,7 @@ const MODEL_DROP = new Set([
   "host", "connection", "keep-alive", "proxy-authorization", "proxy-connection", "te", "trailer", "upgrade",
   "authorization", "x-api-key", "cookie",
 ]);
+const APPROVED_FILE = process.env.APPROVED_FILE || "";
 const BROKER_MAX_BYTES = 256 * 1024;
 const BROKER_MAX_REPLY_BYTES = 2 * 1024 * 1024;
 const BROKER_TIMEOUT_MS = 90 * 1000;
@@ -88,6 +97,28 @@ const pending = [];
 function allowed(host) {
   host = host.toLowerCase().replace(/\.$/, "");
   return ALLOW.some((a) => host === a || host.endsWith("." + a));
+}
+
+// The hosts approved for the running conversation, re-read when the file
+// changes. Exact names only: approving a site doesn't approve its subdomains.
+let approvedCache = { mtimeMs: -1, hosts: new Set() };
+function approvedHosts(file = APPROVED_FILE) {
+  if (!file) return new Set();
+  let stat;
+  try {
+    stat = fs.statSync(file);
+  } catch {
+    return new Set();
+  }
+  if (stat.mtimeMs !== approvedCache.mtimeMs) {
+    const hosts = fs.readFileSync(file, "utf8").split("\n").map((h) => h.trim().toLowerCase()).filter(Boolean);
+    approvedCache = { mtimeMs: stat.mtimeMs, hosts: new Set(hosts) };
+  }
+  return approvedCache.hosts;
+}
+
+function approved(host, file = APPROVED_FILE) {
+  return approvedHosts(file).has(host.toLowerCase().replace(/\.$/, ""));
 }
 
 function privateAddress(ip) {
@@ -397,7 +428,8 @@ server.on("connect", async (req, client, head) => {
     client.end("HTTP/1.1 403 Forbidden\r\n\r\n");
   };
   if (port !== 443) return refuse("port");
-  if (!allowed(host)) return refuse("not on the allowlist");
+  const viaApproval = !allowed(host) && approved(host);
+  if (!allowed(host) && !viaApproval) return refuse("not on the allowlist");
   let address;
   try {
     ({ address } = await dns.lookup(host));
@@ -406,7 +438,7 @@ server.on("connect", async (req, client, head) => {
   }
   if (privateAddress(address)) return refuse("resolves to a private address " + address);
   const upstream = net.connect(port, address, () => {
-    log("allow", req.url, address);
+    log("allow", req.url, viaApproval ? `${address}, approved for this conversation` : address);
     client.write("HTTP/1.1 200 Connection Established\r\n\r\n");
     if (head && head.length) upstream.write(head);
     upstream.pipe(client);
@@ -423,5 +455,5 @@ if (require.main === module) {
 }
 
 module.exports = {
-  allowed, privateAddress, otlpPath, otlpLogBody, brokerName, brokerHeaders, runToken, modelPath, modelHeaders, server,
+  allowed, approved, privateAddress, otlpPath, otlpLogBody, brokerName, brokerHeaders, runToken, modelPath, modelHeaders, server,
 };

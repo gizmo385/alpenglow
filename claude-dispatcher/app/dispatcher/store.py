@@ -21,6 +21,7 @@ from dataclasses import asdict, dataclass
 
 import psycopg
 from psycopg.rows import dict_row
+from psycopg.types.json import Jsonb
 
 log = logging.getLogger("dispatcher.store")
 
@@ -80,6 +81,16 @@ ALTER TABLE runs ADD COLUMN IF NOT EXISTS changes TEXT;
 -- One active run per session: a reply can't start while the last one runs.
 CREATE UNIQUE INDEX IF NOT EXISTS runs_one_active_per_session
     ON runs (session_id) WHERE status IN ('queued', 'running');
+-- Sites the agent's egress proxy refused during a run, {host: count}.
+ALTER TABLE runs ADD COLUMN IF NOT EXISTS blocked JSONB;
+-- Sites someone approved on a run's page, for that conversation only.
+CREATE TABLE IF NOT EXISTS session_sites (
+    session_id  TEXT NOT NULL REFERENCES sessions (id) ON DELETE CASCADE,
+    host        TEXT NOT NULL,
+    approved_by TEXT,
+    approved_at TIMESTAMPTZ NOT NULL,
+    PRIMARY KEY (session_id, host)
+);
 """
 
 # More than this and the timeline says the rest is in SigNoz.
@@ -88,7 +99,7 @@ MAX_STEPS = 400
 COLUMNS = (
     "id", "profile", "trigger", "task_id", "title", "requested_by", "status", "created_at",
     "started_at", "finished_at", "turns", "cost_usd", "verdict", "result", "repo", "session_id", "request",
-    "changes",
+    "changes", "blocked",
 )
 CHANGES_MAX_CHARS = 1_000_000
 
@@ -121,6 +132,7 @@ class Run:
     session_id: str | None = None
     request: str | None = None
     changes: str | None = None
+    blocked: dict[str, int] | None = None
 
     def to_json(self, with_result: bool = True) -> dict:
         d = {k: _iso(v) for k, v in asdict(self).items()}
@@ -219,7 +231,25 @@ class Store:
     def set_changes(self, run_id: str, changes: str) -> None:
         self._execute("UPDATE runs SET changes = %s WHERE id = %s", (changes[:CHANGES_MAX_CHARS], run_id))
 
+    def set_blocked(self, run_id: str, blocked: dict[str, int]) -> None:
+        self._execute("UPDATE runs SET blocked = %s WHERE id = %s", (Jsonb(blocked), run_id))
+
     # ── sessions ──────────────────────────────────────────────────────────
+
+    def approve_site(self, session_id: str, host: str, approved_by: str | None) -> None:
+        self._execute(
+            "INSERT INTO session_sites (session_id, host, approved_by, approved_at) VALUES (%s, %s, %s, %s) "
+            "ON CONFLICT DO NOTHING",
+            (session_id, host, approved_by, now()),
+        )
+
+    def session_sites(self, session_id: str) -> list[dict]:
+        """Sites approved for a session, oldest first."""
+        rows = self._execute(
+            "SELECT host, approved_by, approved_at FROM session_sites WHERE session_id = %s ORDER BY approved_at, host",
+            (session_id,),
+        ).fetchall()
+        return [{k: _iso(v) for k, v in r.items()} for r in rows]
 
     def create_session(self, session: Session) -> None:
         d = asdict(session)

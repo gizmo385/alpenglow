@@ -44,6 +44,7 @@ import hashlib
 import hmac
 import json
 import logging
+import re
 import secrets
 import socket
 import threading
@@ -68,6 +69,10 @@ LABEL = "claude-dispatcher"
 OUT_NETWORK = "claude-egress-out"
 PROXY_PORT = 3128
 BROKER_MOUNT = "/brokers"
+APPROVED_DIR = "/approved"
+APPROVED_FILE = f"{APPROVED_DIR}/hosts"
+# A hostname someone may approve: letters, digits and hyphens in dotted labels.
+SITE = re.compile(r"(?=.{1,253}$)([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}")
 # Built-in tools that can write, run commands or send requests. Any an agent
 # doesn't list is disallowed outright, not just left unapproved.
 # Re-check this list when job/Dockerfile's CLAUDE_CODE_VERSION changes
@@ -93,6 +98,9 @@ class JobResult:
     state: bytes | None = None
     state_note: str = ""
     changes: str | None = None
+    # Hosts its egress proxy refused during the run, and how often (agents
+    # with approvals only).
+    blocked: dict[str, int] | None = None
 
 
 @dataclass(frozen=True)
@@ -102,6 +110,8 @@ class SessionIO:
 
     resume: str | None = None
     state: bytes | None = None
+    # Sites approved for this conversation, let through while it runs.
+    approved: tuple[str, ...] = ()
 
 
 def job_network(profile: Profile) -> str:
@@ -453,6 +463,8 @@ class Runner:
         image = self.images.egress_image()  # tagged by a hash of egress/
         brokers = self._broker_proxy_env(profile)
         model = {"MODEL_TOKEN": self.token, "RUN_TOKEN_KEY": run_token_key(self.token, profile.name)}
+        if profile.approvals:
+            model["APPROVED_FILE"] = APPROVED_FILE
         if self.model_upstream:
             model["MODEL_UPSTREAM"] = self.model_upstream
         # Hashed, so the label doesn't carry the token; a new token still
@@ -486,6 +498,8 @@ class Runner:
                 **brokers,
             },
             volumes={self.broker_dir: {"bind": BROKER_MOUNT, "mode": "ro"}} if brokers else None,
+            # Where set_approved writes this conversation's approved sites.
+            tmpfs={APPROVED_DIR: "rw,size=64k,uid=1000,gid=1000,mode=0700"} if profile.approvals else None,
             user="1000:1000",
             read_only=True,
             cap_drop=["ALL"],
@@ -509,6 +523,49 @@ class Runner:
             except NotFound:
                 pass
         return n
+
+    def set_approved(self, profile: Profile, hosts: tuple[str, ...] | list[str]) -> None:
+        """Let the agent's proxy through to these extra hosts (replacing any
+        before), or to none. Written into the proxy's own tmpfs, which it
+        re-reads on its next CONNECT."""
+        if not profile.approvals:
+            return
+        hosts = [h for h in hosts if SITE.fullmatch(h)]
+        try:
+            proxy = self.client.containers.get(proxy_name(profile))
+            code, out = proxy.exec_run(
+                ["sh", "-c", f'printf "%s" "$HOSTS" > {APPROVED_FILE}.new && mv {APPROVED_FILE}.new {APPROVED_FILE}'],
+                environment={"HOSTS": "\n".join(hosts)},
+                user="1000:1000",
+            )
+            if code != 0:
+                log.warning("couldn't set %s's approved sites: %s", profile.name, out.decode(errors="replace")[:200])
+        except NotFound:
+            pass  # no proxy yet: ensure_egress makes one, and the next run sets them
+
+    def blocked_hosts(self, profile: Profile, since: float, until: float) -> dict[str, int]:
+        """Hosts the agent's proxy refused as not allowed between two times,
+        with how often, from its log."""
+        try:
+            raw = self.client.containers.get(proxy_name(profile)).logs(
+                stdout=True, stderr=False, since=int(since), until=int(until) + 1
+            )
+        except NotFound:
+            return {}
+        counts: dict[str, int] = {}
+        for line in raw.decode(errors="replace").splitlines():
+            try:
+                entry = json.loads(line)
+            except ValueError:
+                continue
+            if not isinstance(entry, dict) or entry.get("verdict") != "deny":
+                continue
+            if entry.get("why") != "not on the allowlist":
+                continue
+            host = str(entry.get("host", "")).rsplit(":", 1)[0].lower().rstrip(".")
+            if SITE.fullmatch(host):
+                counts[host] = counts.get(host, 0) + 1
+        return counts
 
     def _broker_proxy_env(self, profile: Profile) -> dict[str, str]:
         """What an agent's proxy needs to relay to the brokers; empty for an
@@ -570,7 +627,11 @@ class Runner:
             options["entrypoint"] = ["sh", "-c", UNPACK, "claude"]
             options["environment"]["INPUT_BYTES"] = str(len(files))
         resume = session.resume if session is not None else None
+        if profile.approvals:
+            self.set_approved(profile, session.approved if session is not None else ())
+        wall_start = time.time()
         container = self.client.containers.create(command=command(profile, broker_token, resume), **options)
+        result: JobResult
         try:
             self._start_with_stdin(container, stdin)
             started = time.monotonic()
@@ -583,7 +644,8 @@ class Runner:
             except (ReadTimeout, RequestsConnectionError):
                 container.kill()
                 follower.join(timeout=5)
-                return JobResult(text=f"Stopped after {profile.timeout_minutes} minutes.", is_error=True)
+                result = JobResult(text=f"Stopped after {profile.timeout_minutes} minutes.", is_error=True)
+                return self._with_blocked(profile, result, wall_start)
             follower.join(timeout=10)
             stdout = container.logs(stdout=True, stderr=False).decode(errors="replace")
             extra: dict = {}
@@ -602,12 +664,25 @@ class Runner:
                 log.warning("run %s (%s) returned no result (exit %s, oom=%s): %s",
                             run_id, profile.name, code, oom, tail(stderr, 5))
                 result = no_result(stdout, stderr, code, oom)
-            return dataclasses.replace(result, **extra) if extra else result
+            result = dataclasses.replace(result, **extra) if extra else result
+            return self._with_blocked(profile, result, wall_start)
         finally:
             try:
                 container.remove(force=True)
             except NotFound:
                 pass
+            if profile.approvals:
+                self.set_approved(profile, ())  # approvals last only while the conversation runs
+
+    def _with_blocked(self, profile: Profile, result: JobResult, since: float) -> JobResult:
+        if not profile.approvals:
+            return result
+        try:
+            blocked = self.blocked_hosts(profile, since, time.time())
+        except Exception:
+            log.exception("couldn't read %s's refused sites", profile.name)
+            return result
+        return dataclasses.replace(result, blocked=blocked)
 
     @staticmethod
     def _follow(container, started: float, on_step: Callable[[Step, int], None] | None) -> None:

@@ -16,13 +16,27 @@ const assert = require("node:assert");
 const http = require("node:http");
 const crypto = require("node:crypto");
 const {
-  allowed, privateAddress, otlpPath, otlpLogBody, brokerName, runToken, modelPath, server,
+  allowed, approved, privateAddress, otlpPath, otlpLogBody, brokerName, runToken, modelPath, server,
 } = require("./egress-proxy.js");
 
 function mint(run, profile, expires, key = "run-key") {
   const sig = crypto.createHmac("sha256", key).update(`${run}.${profile}.${expires}`).digest("hex");
   return `${run}.${profile}.${expires}.${sig}`;
 }
+
+test("approved sites are exact names from the file, re-read when it changes", () => {
+  const fs = require("node:fs");
+  const file = path.join(os.tmpdir(), `approved-${process.pid}`);
+  assert.ok(!approved("ghcr.io", file));
+  fs.writeFileSync(file, "ghcr.io\nPKG.example.com\n");
+  assert.ok(approved("ghcr.io", file) && approved("GHCR.io.", file) && approved("pkg.example.com", file));
+  assert.ok(!approved("x.ghcr.io", file) && !approved("example.com", file));
+  fs.writeFileSync(file, "");
+  fs.utimesSync(file, new Date(), new Date(Date.now() + 5000));
+  assert.ok(!approved("ghcr.io", file));
+  fs.unlinkSync(file);
+  assert.ok(!approved("ghcr.io", file) && !approved("ghcr.io", ""));
+});
 
 test("allowlist matches hosts and subdomains only", () => {
   assert.ok(allowed("api.anthropic.com"));

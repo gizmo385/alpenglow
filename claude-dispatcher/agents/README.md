@@ -125,6 +125,21 @@ without a reply; a reply after that starts over and says so. Each reply
 counts as a run against the agent's and the global daily limits, and one
 session answers one message at a time.
 
+### Approving sites
+
+When a session agent's egress proxy refuses a site, the run page lists it
+with an **Allow** button. Allowing it lets that exact host (not its
+subdomains) through for the rest of that conversation only, including a run
+that's still going; reply "try again" and the agent can use it. Approvals
+live in the run table (who and when), never in `agent.yaml`: a site every
+conversation needs belongs in `egress`, as a reviewed change. The
+private-address check still applies to approved sites.
+
+Approvals are only offered to agents with `sessions: true`, no brokers (a
+site would be a way to send out what they read) and `max_concurrent: 1`
+(all of an agent's runs share its proxy, so with two at once one
+conversation's approvals would reach the other).
+
 A session agent can't have a Vikunja trigger (yet), since card comments
 don't continue a session. It can have brokers (`ops` does): what they
 returned stays in the saved transcript and rides along into later replies,
