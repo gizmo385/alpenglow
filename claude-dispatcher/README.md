@@ -158,7 +158,7 @@ says which, and over what (agents/README.md).
 How a job reaches them, and what stops it doing more:
 
 - The brokers run on the main daemon, as their own uid, with their own
-  `brokers.env` (only `BROKER_SECRET` and a database password), the
+  `.brokers_env` (only `BROKER_SECRET` and a database password), the
   `docker-broker` profile from `../docker-proxy/profiles.yaml` (containers
   list, inspect and logs only) and a database role that can read the id,
   status and profile of runs and nothing else.
@@ -204,12 +204,12 @@ Once:
 sudo useradd --system --no-create-home --shell /usr/sbin/nologin claude-brokers
 sudo install -d -o claude-brokers -g claude-brokers -m 0711 /var/lib/claude-brokers
 ./create_brokers_role.sh          # after the dispatcher has created the run table
-cp brokers.env.example brokers.env && chmod 600 brokers.env
+cp .brokers_env.example .brokers_env && chmod 600 .brokers_env
 ```
 
 Then set `BROKER_SECRET` (`openssl rand -hex 32`) to the same value in `.env`
-and `brokers.env`, `BROKERS_UID` (`id -u claude-brokers`) in `.env`, and the
-role's password as `PGPASSWORD` in `brokers.env`, and run
+and `.brokers_env`, `BROKERS_UID` (`id -u claude-brokers`) in `.env`, and the
+role's password as `PGPASSWORD` in `.brokers_env`, and run
 `sudo docker compose up -d --build`.
 
 ## Sessions

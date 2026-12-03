@@ -62,7 +62,7 @@ services:
               "--no-access-log"]
     user: "${BROKERS_UID:?set BROKERS_UID in .env}:${BROKERS_UID:?set BROKERS_UID in .env}"
     env_file:
-      - path: brokers.env
+      - path: .brokers_env
         required: true
     environment:
       AGENTS_PATH: /config/agents
