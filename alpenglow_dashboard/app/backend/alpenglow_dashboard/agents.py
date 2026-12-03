@@ -154,6 +154,8 @@ async def _get(path: str, params: dict | None = None) -> dict:
 
 class StartRun(BaseModel):
     request: str
+    # A session of an agent with `sessions: true` to reply in.
+    session: str | None = None
 
 
 @router.post("/{name}/runs", status_code=202)
@@ -164,11 +166,13 @@ async def start_run(name: str, body: StartRun, request: Request) -> dict:
         return {"id": "4f1c2a9b7e01"}
     if not dispatcher_token():
         raise HTTPException(status_code=409, detail="Not connected to the claude-dispatcher.")
+    if body.session is not None and not re.fullmatch(r"[0-9a-f]{12}", body.session):
+        raise HTTPException(status_code=422, detail="Not a session id.")
     identity = getattr(request.state, "identity", None)
-    return await _call(
-        "POST", "/runs",
-        body={"agent": name, "request": body.request, "requested_by": identity.user if identity else None},
-    )
+    payload = {"agent": name, "request": body.request, "requested_by": identity.user if identity else None}
+    if body.session is not None:
+        payload["session"] = body.session
+    return await _call("POST", "/runs", body=payload)
 
 
 @router.get("")
@@ -202,12 +206,14 @@ async def run(run_id: str) -> dict:
     steps = (await _get(f"/runs/{run_id}/steps"))["steps"]
     listing = await _get("/agents")
     agent = next((a for a in listing["agents"] if a["name"] == one["profile"]), None)
+    session = await _get(f"/sessions/{one['session_id']}") if one.get("session_id") else None
     return camel(
         {
             "enabled": True,
             "run": one,
             "steps": steps,
             "agent": agent,
+            "session": session,
             "card_url": card_link(one),
             "logs_url": signoz_logs_link(one),
         }

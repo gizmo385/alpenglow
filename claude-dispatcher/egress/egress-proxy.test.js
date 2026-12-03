@@ -6,10 +6,23 @@ const SOCKET = path.join(os.tmpdir(), `brokers-test-${process.pid}.sock`);
 process.env.BROKER_SOCKET = SOCKET;
 process.env.BROKER_PROXY_KEY = "proxy-key-for-test";
 process.env.BROKER_NAMES = "signoz,docker,BAD-NAME";
+const MODEL_PORT = 41000 + (process.pid % 1000);
+process.env.MODEL_TOKEN = "sk-ant-oat-real";
+process.env.RUN_TOKEN_KEY = "run-key";
+process.env.MODEL_UPSTREAM = `http://127.0.0.1:${MODEL_PORT}`;
+process.env.EGRESS_PROFILE = "assistant";
 const test = require("node:test");
 const assert = require("node:assert");
 const http = require("node:http");
-const { allowed, privateAddress, otlpPath, otlpLogBody, brokerName, server } = require("./egress-proxy.js");
+const crypto = require("node:crypto");
+const {
+  allowed, privateAddress, otlpPath, otlpLogBody, brokerName, runToken, modelPath, server,
+} = require("./egress-proxy.js");
+
+function mint(run, profile, expires, key = "run-key") {
+  const sig = crypto.createHmac("sha256", key).update(`${run}.${profile}.${expires}`).digest("hex");
+  return `${run}.${profile}.${expires}.${sig}`;
+}
 
 test("allowlist matches hosts and subdomains only", () => {
   assert.ok(allowed("api.anthropic.com"));
@@ -123,6 +136,79 @@ test("the relay builds its own request to the brokers' socket", async () => {
     assert.equal(got.headers["content-length"], String(body.length));
     assert.equal(got.headers.host, "brokers");
     for (const h of ["x-forwarded-for", "cookie", "transfer-encoding"]) assert.equal(got.headers[h], undefined, h);
+  } finally {
+    server.close();
+    upstream.close();
+  }
+});
+
+
+test("run tokens: signed, for this profile, not expired", () => {
+  const t = mint("0123456789ab", "assistant", 2000);
+  assert.equal(runToken(t, 1000), "0123456789ab");
+  assert.equal(runToken("Bearer " + t, 1000), "0123456789ab");
+  assert.equal(runToken(t, 2001), null); // expired
+  assert.equal(runToken(mint("0123456789ab", "ops", 2000), 1000), null); // another agent's
+  assert.equal(runToken(mint("0123456789ab", "assistant", 2000, "other"), 1000), null);
+  assert.equal(runToken(t.replace(".2000.", ".9999."), 1000), null);
+  for (const junk of ["", "x", "sk-ant-oat-real", undefined, t + "0"]) assert.equal(runToken(junk, 1000), null);
+});
+
+test("only /anthropic/v1/... is the model API", () => {
+  assert.equal(modelPath({ url: "/anthropic/v1/messages?beta=true" }), "/v1/messages?beta=true");
+  assert.equal(modelPath({ url: "/anthropic/v1/messages/count_tokens" }), "/v1/messages/count_tokens");
+  for (const url of ["/anthropic/api/oauth/profile", "/v1/messages", "/anthropic/v1/../admin", "/anthropic//v1/x"]) {
+    assert.equal(modelPath({ url }), null, url);
+  }
+});
+
+test("the model relay swaps the run token for the real one, streaming", async () => {
+  const seen = [];
+  const upstream = http.createServer((req, res) => {
+    let body = "";
+    req.on("data", (c) => (body += c));
+    req.on("end", () => {
+      seen.push({ url: req.url, headers: req.headers, body });
+      res.writeHead(200, { "content-type": "text/event-stream", "set-cookie": "x=y" });
+      res.write("event: message_start\n\n");
+      setTimeout(() => res.end("event: message_stop\n\n"), 20);
+    });
+  });
+  await new Promise((r) => upstream.listen(MODEL_PORT, "127.0.0.1", r));
+  await new Promise((r) => server.listen(0, "127.0.0.1", r));
+  const port = server.address().port;
+  const send = (headers) =>
+    new Promise((resolve, reject) => {
+      const r = http.request({ host: "127.0.0.1", port, method: "POST", path: "/anthropic/v1/messages?beta=true", headers },
+        (res) => {
+          let data = "";
+          res.on("data", (c) => (data += c));
+          res.on("end", () => resolve({ status: res.statusCode, data, headers: res.headers }));
+        });
+      r.on("error", reject);
+      r.end('{"model":"x"}');
+    });
+  try {
+    const token = mint("0123456789ab", "assistant", Math.floor(Date.now() / 1000) + 60);
+    const ok = await send({
+      authorization: `Bearer ${token}`, "anthropic-beta": "oauth-2025-04-20", "content-type": "application/json",
+      "x-api-key": "attacker", cookie: "a=b", "x-forwarded-for": "1.2.3.4",
+    });
+    assert.equal(ok.status, 200);
+    assert.equal(ok.data, "event: message_start\n\nevent: message_stop\n\n");
+    assert.equal(ok.headers["set-cookie"], undefined);
+    assert.equal(seen.length, 1);
+    assert.equal(seen[0].url, "/v1/messages?beta=true");
+    assert.equal(seen[0].body, '{"model":"x"}');
+    assert.equal(seen[0].headers.authorization, "Bearer sk-ant-oat-real");
+    assert.equal(seen[0].headers["anthropic-beta"], "oauth-2025-04-20");
+    for (const h of ["x-api-key", "cookie", "x-forwarded-for"]) assert.equal(seen[0].headers[h], undefined, h);
+    // No token, a forged one, or the real one: refused before reaching the API.
+    for (const auth of [undefined, "Bearer junk", "Bearer sk-ant-oat-real", `Bearer ${mint("0123456789ab", "ops", 9e9)}`]) {
+      const no = await send(auth ? { authorization: auth } : {});
+      assert.equal(no.status, 401, auth);
+    }
+    assert.equal(seen.length, 1);
   } finally {
     server.close();
     upstream.close();

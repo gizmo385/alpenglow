@@ -60,6 +60,26 @@ CREATE TABLE IF NOT EXISTS run_steps (
 );
 -- The repo snapshot a run read, as owner/name@commit (repos.py).
 ALTER TABLE runs ADD COLUMN IF NOT EXISTS repo TEXT;
+-- Sessions: runs of an agent with `sessions: true` that continue one
+-- conversation. The workspace and transcript between runs are a file in
+-- SESSIONS_PATH; this keeps what's needed to resume.
+CREATE TABLE IF NOT EXISTS sessions (
+    id             TEXT PRIMARY KEY,
+    profile        TEXT NOT NULL,
+    requested_by   TEXT,
+    created_at     TIMESTAMPTZ NOT NULL,
+    updated_at     TIMESTAMPTZ NOT NULL,
+    claude_session TEXT,
+    state_bytes    BIGINT
+);
+ALTER TABLE runs ADD COLUMN IF NOT EXISTS session_id TEXT REFERENCES sessions (id) ON DELETE SET NULL;
+-- The full request (title is its first line) and, for sessions, the change
+-- to the repo copy so far as a diff.
+ALTER TABLE runs ADD COLUMN IF NOT EXISTS request TEXT;
+ALTER TABLE runs ADD COLUMN IF NOT EXISTS changes TEXT;
+-- One active run per session: a reply can't start while the last one runs.
+CREATE UNIQUE INDEX IF NOT EXISTS runs_one_active_per_session
+    ON runs (session_id) WHERE status IN ('queued', 'running');
 """
 
 # More than this and the timeline says the rest is in SigNoz.
@@ -67,8 +87,10 @@ MAX_STEPS = 400
 
 COLUMNS = (
     "id", "profile", "trigger", "task_id", "title", "requested_by", "status", "created_at",
-    "started_at", "finished_at", "turns", "cost_usd", "verdict", "result", "repo",
+    "started_at", "finished_at", "turns", "cost_usd", "verdict", "result", "repo", "session_id", "request",
+    "changes",
 )
+CHANGES_MAX_CHARS = 1_000_000
 
 
 def now() -> dt.datetime:
@@ -96,12 +118,30 @@ class Run:
     verdict: str | None = None
     result: str | None = None
     repo: str | None = None
+    session_id: str | None = None
+    request: str | None = None
+    changes: str | None = None
 
     def to_json(self, with_result: bool = True) -> dict:
         d = {k: _iso(v) for k, v in asdict(self).items()}
         if not with_result:
-            d.pop("result")
+            for k in ("result", "request", "changes"):
+                d.pop(k)
         return d
+
+
+@dataclass(frozen=True)
+class Session:
+    id: str
+    profile: str
+    requested_by: str | None
+    created_at: dt.datetime
+    updated_at: dt.datetime
+    claude_session: str | None = None
+    state_bytes: int | None = None
+
+    def to_json(self) -> dict:
+        return {k: _iso(v) for k, v in asdict(self).items()}
 
 
 def _run(row: dict) -> Run:
@@ -175,6 +215,36 @@ class Store:
             "WHERE id = %s",
             ("failed" if failed else "done", now(), result[:RESULT_MAX_CHARS], turns, cost_usd, verdict, run_id),
         )
+
+    def set_changes(self, run_id: str, changes: str) -> None:
+        self._execute("UPDATE runs SET changes = %s WHERE id = %s", (changes[:CHANGES_MAX_CHARS], run_id))
+
+    # ── sessions ──────────────────────────────────────────────────────────
+
+    def create_session(self, session: Session) -> None:
+        d = asdict(session)
+        self._execute(f"INSERT INTO sessions ({', '.join(d)}) VALUES ({', '.join(['%s'] * len(d))})",
+                      tuple(d.values()))
+
+    def get_session(self, session_id: str) -> Session | None:
+        row = self._execute("SELECT * FROM sessions WHERE id = %s", (session_id,)).fetchone()
+        return Session(**row) if row else None
+
+    def save_session(self, session_id: str, claude_session: str | None, state_bytes: int | None) -> None:
+        """After a run: the conversation to resume next, and the saved
+        workspace's size (None when it couldn't be kept)."""
+        self._execute(
+            "UPDATE sessions SET updated_at = %s, claude_session = COALESCE(%s, claude_session), state_bytes = %s "
+            "WHERE id = %s",
+            (now(), claude_session, state_bytes, session_id),
+        )
+
+    def session_runs(self, session_id: str) -> list[Run]:
+        """A session's runs, oldest first."""
+        rows = self._execute(
+            "SELECT * FROM runs WHERE session_id = %s ORDER BY created_at, seq", (session_id,)
+        ).fetchall()
+        return [_run(r) for r in rows]
 
     def add_step(self, run_id: str, seq: int, at_ms: int, kind: str, text: str, tool: str | None = None) -> None:
         self._execute(

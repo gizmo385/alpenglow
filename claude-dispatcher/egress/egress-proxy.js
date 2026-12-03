@@ -26,13 +26,24 @@
 // agent's BROKER_PROXY_KEY, which the job never sees. One connection per
 // request, so nothing a job sends can be read as a second request.
 //
+// With MODEL_TOKEN set it also relays the model API, so the Claude token never
+// enters the job. The job runs Claude Code with ANTHROPIC_BASE_URL pointing
+// at /anthropic here and a per-run token in place of the real one. Requests
+// to /anthropic/v1/... carrying a run token signed with RUN_TOKEN_KEY, for
+// this profile and not expired, are sent to MODEL_UPSTREAM
+// (https://api.anthropic.com) with the real token swapped in; anything else
+// is refused. The job can't reach api.anthropic.com any other way: it isn't
+// on the CONNECT allowlist.
+//
 // Run by the dispatcher, one per job profile, on the job daemon:
 //   EGRESS_ALLOW=api.anthropic.com,github.com node egress-proxy.js
 
 "use strict";
 
+const crypto = require("node:crypto");
 const dns = require("node:dns").promises;
 const http = require("node:http");
+const https = require("node:https");
 const net = require("node:net");
 
 const PORT = Number(process.env.EGRESS_PORT || 3128);
@@ -51,6 +62,16 @@ const BROKER_NAMES = (process.env.BROKER_NAMES || "")
   .split(",")
   .map((n) => n.trim())
   .filter((n) => /^[a-z]+$/.test(n));
+const MODEL_TOKEN = process.env.MODEL_TOKEN || "";
+const RUN_TOKEN_KEY = process.env.RUN_TOKEN_KEY || "";
+const MODEL_UPSTREAM = new URL(process.env.MODEL_UPSTREAM || "https://api.anthropic.com");
+const MODEL_PREFIX = "/anthropic";
+// Headers not passed on to the model API: hop-by-hop ones, Host, and every
+// way of presenting a credential, since we add the real one.
+const MODEL_DROP = new Set([
+  "host", "connection", "keep-alive", "proxy-authorization", "proxy-connection", "te", "trailer", "upgrade",
+  "authorization", "x-api-key", "cookie",
+]);
 const BROKER_MAX_BYTES = 256 * 1024;
 const BROKER_MAX_REPLY_BYTES = 2 * 1024 * 1024;
 const BROKER_TIMEOUT_MS = 90 * 1000;
@@ -246,6 +267,81 @@ async function relayBroker(name, req, res) {
   });
 }
 
+// A run token: "<run id>.<profile>.<expires, unix seconds>.<hex HMAC-SHA256
+// of the first three with RUN_TOKEN_KEY>". Returns the run id, or null.
+function runToken(value, now = Date.now() / 1000, key = RUN_TOKEN_KEY, profile = PROFILE) {
+  if (!key || typeof value !== "string") return null;
+  const token = value.replace(/^Bearer\s+/i, "").trim();
+  const m = /^([0-9a-f]{12})\.([a-z0-9_-]{1,64})\.([0-9]{1,12})\.([0-9a-f]{64})$/.exec(token);
+  if (!m || m[2] !== profile || Number(m[3]) < now) return null;
+  const want = crypto.createHmac("sha256", key).update(`${m[1]}.${m[2]}.${m[3]}`).digest();
+  const got = Buffer.from(m[4], "hex");
+  return got.length === want.length && crypto.timingSafeEqual(got, want) ? m[1] : null;
+}
+
+// The model API path a request is for (without /anthropic), or null.
+function modelPath(req) {
+  if (!MODEL_TOKEN) return null;
+  let url;
+  try {
+    url = new URL(req.url, "http://relay");
+  } catch {
+    return null;
+  }
+  if (!url.pathname.startsWith(MODEL_PREFIX + "/v1/")) return null;
+  const path = url.pathname.slice(MODEL_PREFIX.length);
+  if (path.includes("..") || path.includes("//")) return null;
+  return path + url.search;
+}
+
+function modelHeaders(incoming) {
+  const headers = {};
+  for (const [name, value] of Object.entries(incoming)) {
+    if (!MODEL_DROP.has(name) && !name.startsWith("x-forwarded")) headers[name] = value;
+  }
+  headers.host = MODEL_UPSTREAM.host;
+  headers.authorization = `Bearer ${MODEL_TOKEN}`;
+  return headers;
+}
+
+// Streams both ways, so server-sent events arrive as they're written.
+function relayModel(path, req, res) {
+  const run = runToken(req.headers.authorization || req.headers["x-api-key"]);
+  if (!run) {
+    log("deny", "model api", "no valid run token");
+    return res.writeHead(401, { "content-type": "application/json" })
+      .end('{"type":"error","error":{"type":"authentication_error","message":"no valid run token"}}');
+  }
+  const client = MODEL_UPSTREAM.protocol === "http:" ? http : https;
+  const upstream = client.request(
+    {
+      protocol: MODEL_UPSTREAM.protocol,
+      hostname: MODEL_UPSTREAM.hostname,
+      port: MODEL_UPSTREAM.port || undefined,
+      path,
+      method: req.method,
+      headers: modelHeaders(req.headers),
+    },
+    (up) => {
+      const headers = { ...up.headers };
+      delete headers.connection;
+      delete headers["set-cookie"];
+      res.writeHead(up.statusCode || 502, headers);
+      up.pipe(res);
+      up.on("end", () => log("allow", "model api", `${req.method} ${path.split("?")[0]} ${up.statusCode} run ${run}`));
+    },
+  );
+  upstream.on("error", (err) => {
+    log("deny", "model api", "relay failed: " + err.message);
+    if (!res.headersSent) res.writeHead(502);
+    res.end();
+  });
+  // A job that hangs up mid-stream stops the upstream request too.
+  req.on("error", () => upstream.destroy());
+  res.on("close", () => upstream.destroy());
+  req.pipe(upstream);
+}
+
 async function relayOtlp(path, req, res) {
   const chunks = [];
   let size = 0;
@@ -268,6 +364,8 @@ async function relayOtlp(path, req, res) {
 }
 
 const server = http.createServer((req, res) => {
+  const model = modelPath(req);
+  if (model) return relayModel(model, req, res);
   const broker = brokerName(req);
   if (broker) {
     return relayBroker(broker, req, res).catch((err) => {
@@ -289,6 +387,9 @@ const server = http.createServer((req, res) => {
 });
 
 server.on("connect", async (req, client, head) => {
+  // Without a handler, a job resetting a refused connection would crash the
+  // proxy, and with it every request in flight.
+  client.on("error", () => {});
   const [host, portText] = (req.url || "").split(":");
   const port = Number(portText);
   const refuse = (why) => {
@@ -314,10 +415,13 @@ server.on("connect", async (req, client, head) => {
   upstream.on("error", () => client.destroy());
   client.on("error", () => upstream.destroy());
 });
+server.on("clientError", (err, socket) => socket.destroy());
 
 if (require.main === module) {
   server.listen(PORT, () => console.log(`egress proxy on :${PORT}, allowing ${ALLOW.join(", ")}`));
   if (OTLP_UPSTREAM) setInterval(flushLogs, LOG_FLUSH_MS).unref();
 }
 
-module.exports = { allowed, privateAddress, otlpPath, otlpLogBody, brokerName, brokerHeaders, server };
+module.exports = {
+  allowed, privateAddress, otlpPath, otlpLogBody, brokerName, brokerHeaders, runToken, modelPath, modelHeaders, server,
+};

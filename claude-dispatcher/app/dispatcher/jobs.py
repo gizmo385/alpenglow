@@ -21,6 +21,13 @@ An agent with ``brokers:`` gets them as MCP servers behind its egress proxy,
 which alone mounts the brokers' socket (``brokers/``). Each run gets its own
 token for them, valid for that run only.
 
+A session agent's runs (``sessions: true``) carry the workspace and Claude
+Code's transcript from one run to the next: the job prints them, as a
+gzipped tar after its result (``SESSION_SH``), the dispatcher keeps it, and
+the next run unpacks it before resuming the conversation with ``--resume``.
+The repo copy is a git repo from its first run, so the change so far comes
+back as a diff too.
+
 Every run has an id. With an OTLP upstream configured, jobs send Claude Code's
 telemetry through that proxy (see ``egress-proxy.js``), tagged
 ``job.profile``, ``job.id`` and ``job.trigger``, so one run can be found in
@@ -29,8 +36,12 @@ SigNoz from the id in its card comment.
 
 from __future__ import annotations
 
+import base64
+import binascii
+import dataclasses
 import datetime as dt
 import hashlib
+import hmac
 import json
 import logging
 import secrets
@@ -75,6 +86,22 @@ class JobResult:
     is_error: bool
     turns: int | None = None
     cost_usd: float | None = None
+    # Sessions: Claude Code's session id to resume, the workspace to carry to
+    # the next run (a gzipped tar), why it wasn't kept if it wasn't, and the
+    # repo copy's change so far.
+    session_id: str | None = None
+    state: bytes | None = None
+    state_note: str = ""
+    changes: str | None = None
+
+
+@dataclass(frozen=True)
+class SessionIO:
+    """What a session run starts from: the conversation to resume (None for
+    the first run) and the workspace the last run left (a gzipped tar)."""
+
+    resume: str | None = None
+    state: bytes | None = None
 
 
 def job_network(profile: Profile) -> str:
@@ -83,6 +110,31 @@ def job_network(profile: Profile) -> str:
 
 def proxy_name(profile: Profile) -> str:
     return f"claude-egress-{profile.name}"
+
+
+# ── model tokens ─────────────────────────────────────────────────────────
+#
+# A job never gets the real Claude token. It gets a run token,
+# "<run id>.<agent>.<expires>.<hmac>", and talks to the model API through its
+# agent's egress proxy at /anthropic. The proxy checks the run token and swaps
+# in the real one, so a token copied out of a job is good only through that
+# agent's proxy (which the job's network can reach and nothing else can),
+# only until the run's time limit, and is useless anywhere on the internet.
+# (egress/egress-proxy.js runToken checks the same format.)
+
+MODEL_PATH = "/anthropic"
+
+
+def run_token_key(secret: str, agent: str) -> str:
+    """The key an agent's proxy checks run tokens with, derived from the real
+    token so there's nothing new to configure; only that proxy holds it."""
+    return hmac.new(secret.encode(), ("run-token:" + agent).encode(), hashlib.sha256).hexdigest()
+
+
+def run_token(key: str, run_id: str, agent: str, lifetime_s: int, now: float | None = None) -> str:
+    expires = int((now if now is not None else time.time()) + lifetime_s)
+    payload = f"{run_id}.{agent}.{expires}"
+    return f"{payload}.{hmac.new(key.encode(), payload.encode(), hashlib.sha256).hexdigest()}"
 
 
 def mcp_config(profile: Profile, token: str) -> dict:
@@ -96,7 +148,7 @@ def mcp_config(profile: Profile, token: str) -> dict:
     }
 
 
-def command(profile: Profile, broker_token: str | None = None) -> list[str]:
+def command(profile: Profile, broker_token: str | None = None, resume: str | None = None) -> list[str]:
     """Claude's arguments. The prompt goes in on stdin (see ``Runner.run``):
     Linux refuses to start a program with any one argument over 128 KiB, and
     a card listing hundreds of findings is bigger than that."""
@@ -122,6 +174,8 @@ def command(profile: Profile, broker_token: str | None = None) -> list[str]:
         cmd += ["--model", profile.model]
     if profile.instructions:
         cmd += ["--append-system-prompt", profile.instructions]
+    if resume:
+        cmd += ["--resume", resume]
     return cmd
 
 
@@ -131,6 +185,92 @@ UNPACK = (
     'head -c "$INPUT_BYTES" | tar -x -f - -C /work --no-same-owner --no-same-permissions '
     '|| { echo "couldn\'t unpack the job\'s files into /work" >&2; exit 3; }; exec claude "$@"'
 )
+
+
+# Lines the session wrapper prints after Claude exits. Claude's own output is
+# stream-json, one JSON object per line, so none of it starts with these.
+END_MARK, CHANGES_MARK, STATE_MARK, DONE_MARK, TOO_BIG = (
+    "@@dispatcher-end@@", "@@dispatcher-changes@@", "@@dispatcher-state@@", "@@dispatcher-done@@", "@@too-big@@",
+)
+STATE_MAX_BYTES = 64 * 1024 * 1024  # gzipped
+CHANGES_MAX_BYTES = 1_000_000
+
+# For a session run. stdin holds, in order: the repo snapshot (INPUT_BYTES,
+# first run only), the last run's workspace (STATE_BYTES, later runs), then
+# the prompt. The first run makes the repo copy a git repo, so the change so
+# far is `git diff dispatcher-snapshot`. After Claude exits it prints that
+# diff and the workspace (/work and ~/.claude, where the transcript is), each
+# base64 after a marker line, and exits with Claude's code.
+SESSION_SH = f"""
+fail() {{ echo "$1" >&2; exit 3; }}
+if [ "${{INPUT_BYTES:-0}}" -gt 0 ]; then
+  head -c "$INPUT_BYTES" | tar -x -f - -C /work --no-same-owner --no-same-permissions \
+    || fail "couldn't unpack the repo into /work"
+fi
+if [ "${{STATE_BYTES:-0}}" -gt 0 ]; then
+  head -c "$STATE_BYTES" | tar -xz -f - -C / --no-same-owner || fail "couldn't restore the session's workspace"
+fi
+if [ -d /work/repo ] && [ ! -d /work/repo/.git ]; then
+  (cd /work/repo && git init -q && git add -A && git commit -q --allow-empty -m snapshot \
+    && git tag dispatcher-snapshot) >/dev/null 2>&1
+fi
+claude "$@"
+code=$?
+echo "{END_MARK} $code"
+echo "{CHANGES_MARK}"
+if git -C /work/repo rev-parse -q --verify dispatcher-snapshot >/dev/null 2>&1; then
+  git -C /work/repo add -A -N >/dev/null 2>&1
+  git -C /work/repo diff dispatcher-snapshot 2>/dev/null | head -c {CHANGES_MAX_BYTES} | base64
+fi
+echo "{STATE_MARK}"
+tar -cz -f /tmp/.state.tgz -C / --exclude=home/node/.claude/.credentials.json work home/node/.claude 2>/dev/null
+size=$(wc -c < /tmp/.state.tgz)
+if [ "$size" -le {STATE_MAX_BYTES} ]; then base64 /tmp/.state.tgz; else echo "{TOO_BIG} $size"; fi
+rm -f /tmp/.state.tgz
+echo "{DONE_MARK}"
+exit $code
+"""
+
+
+def split_session_output(stdout: str) -> tuple[str, str | None, bytes | None, str]:
+    """A session run's stdout as (Claude's output, the diff, the workspace,
+    why the workspace wasn't kept). Without the end marker (the job was
+    killed or the wrapper failed) there's no diff or workspace."""
+    head, mark, rest = stdout.partition("\n" + END_MARK)
+    if not mark:
+        if stdout.startswith(END_MARK):
+            head, rest = "", stdout[len(END_MARK):]
+        else:
+            return stdout, None, None, "the job stopped before saving its workspace"
+    if DONE_MARK not in rest:
+        return head, None, None, "the job stopped while saving its workspace"
+    sections: dict[str, list[str]] = {}
+    current = None
+    for line in rest.splitlines():
+        if line in (CHANGES_MARK, STATE_MARK, DONE_MARK):
+            current = line
+            sections[line] = []
+        elif current is not None:
+            sections[current].append(line)
+
+    def decode(lines: list[str]) -> bytes | None:
+        try:
+            return base64.b64decode("".join(lines), validate=True)
+        except (binascii.Error, ValueError):
+            return None
+
+    raw_changes = decode(sections.get(CHANGES_MARK, []))
+    changes = raw_changes.decode(errors="replace") if raw_changes else None
+    state_lines = sections.get(STATE_MARK, [])
+    if state_lines and state_lines[0].startswith(TOO_BIG):
+        size = state_lines[0].split()[-1]
+        mb = int(size) // (1024 * 1024) if size.isdigit() else "?"
+        return head, changes, None, (f"the workspace was {mb} MB gzipped, over the "
+                                     f"{STATE_MAX_BYTES // (1024 * 1024)} MB limit")
+    state = decode(state_lines)
+    if not state:
+        return head, changes, None, "the job didn't save its workspace"
+    return head, changes, state, ""
 
 
 def resource_attributes(profile: Profile, run_id: str, trigger: str = "") -> str:
@@ -172,7 +312,12 @@ def container_options(
         name=f"claude-job-{run_id}",
         user="1000:1000",
         environment={
+            # A run token (see run_token), never the real one.
             "CLAUDE_CODE_OAUTH_TOKEN": token,
+            "ANTHROPIC_BASE_URL": proxy + MODEL_PATH,
+            # Update checks, error reports and feature flags would go straight
+            # to api.anthropic.com, which the proxy no longer lets through.
+            "CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC": "1",
             "HTTPS_PROXY": proxy,
             "HTTP_PROXY": proxy,
             # The proxy itself is reached directly: telemetry and brokers.
@@ -229,6 +374,7 @@ def result_line(stdout: str) -> JobResult | None:
                 is_error=bool(data.get("is_error")),
                 turns=data.get("num_turns"),
                 cost_usd=data.get("total_cost_usd"),
+                session_id=data.get("session_id") if isinstance(data.get("session_id"), str) else None,
             )
     return None
 
@@ -265,8 +411,11 @@ class Runner:
         otlp_upstream: str | None = None,
         broker_secret: str = "",
         broker_dir: str = "",
+        model_upstream: str = "",
     ):
+        # The real Claude token. Only the egress proxies get it.
         self.token = token
+        self.model_upstream = model_upstream  # tests only; the proxy defaults to api.anthropic.com
         self.otlp_upstream = otlp_upstream
         # BROKER_SECRET, and the brokers' socket folder on the host, which
         # proxies of agents with brokers mount read-only.
@@ -295,11 +444,20 @@ class Runner:
         A proxy that's out of date is replaced, unless a job of this profile is
         still running through it: removing it would cut that job off, so it's
         kept until the next run finds the profile idle."""
-        allow = ",".join(profile.all_egress)
+        # The model API goes through the proxy's relay, so api.anthropic.com
+        # itself isn't on the CONNECT allowlist.
+        allow = ",".join(profile.egress)
         upstream = self.otlp_upstream or ""
         image = self.images.egress_image()  # tagged by a hash of egress/
         brokers = self._broker_proxy_env(profile)
-        digest = hashlib.sha256(f"{allow}|{upstream}|{image}|{sorted(brokers.items())}".encode()).hexdigest()[:12]
+        model = {"MODEL_TOKEN": self.token, "RUN_TOKEN_KEY": run_token_key(self.token, profile.name)}
+        if self.model_upstream:
+            model["MODEL_UPSTREAM"] = self.model_upstream
+        # Hashed, so the label doesn't carry the token; a new token still
+        # replaces the proxy.
+        digest = hashlib.sha256(
+            f"{allow}|{upstream}|{image}|{sorted(brokers.items())}|{sorted(model.items())}".encode()
+        ).hexdigest()[:12]
         jobs_net = self._network(job_network(profile), internal=True)
         self._network(OUT_NETWORK, internal=False)
         name = proxy_name(profile)
@@ -322,6 +480,7 @@ class Runner:
                 "EGRESS_PORT": str(PROXY_PORT),
                 "EGRESS_PROFILE": profile.name,
                 "OTLP_UPSTREAM": upstream,
+                **model,
                 **brokers,
             },
             volumes={self.broker_dir: {"bind": BROKER_MOUNT, "mode": "ro"}} if brokers else None,
@@ -370,10 +529,12 @@ class Runner:
         trigger: str = "",
         on_step: Callable[[Step, int], None] | None = None,
         files: bytes | None = None,
+        session: SessionIO | None = None,
     ) -> JobResult:
         """Run one job and return Claude's result. ``on_step`` gets each step
         as it happens, with the milliseconds since the job started. ``files``
-        is a tar unpacked into /work before Claude starts."""
+        is a tar unpacked into /work before Claude starts. ``session`` makes
+        it a session run, which resumes from it and returns the next one."""
         run_id = run_id or new_run_id()
         if profile.brokers.names and (not self.broker_secret or not self.broker_dir):
             return JobResult(text=f"{profile.name} has brokers, but BROKER_SECRET or BROKER_SOCKET_DIR isn't set.",
@@ -387,15 +548,29 @@ class Runner:
             # working when the run finishes.
             broker_token = tokens.mint(self.broker_secret, run_id, profile.name, profile.brokers.digest(),
                                        profile.timeout_minutes * 60 + 300)
+        # Good for as long as the run may take, plus slack.
+        model_token = run_token(run_token_key(self.token, profile.name), run_id, profile.name,
+                                profile.timeout_minutes * 60 + 300)
         options = container_options(
-            profile, self.token, image, telemetry=bool(self.otlp_upstream), run_id=run_id, trigger=trigger
+            profile, model_token, image, telemetry=bool(self.otlp_upstream), run_id=run_id, trigger=trigger
         )
-        if files:
+        stdin = (files or b"") + prompt.encode()
+        if session is not None:
+            options["entrypoint"] = ["sh", "-c", SESSION_SH, "claude"]
+            options["environment"].update({
+                "INPUT_BYTES": str(len(files or b"")),
+                "STATE_BYTES": str(len(session.state or b"")),
+                "GIT_AUTHOR_NAME": "Claude", "GIT_AUTHOR_EMAIL": "claude@localhost",
+                "GIT_COMMITTER_NAME": "Claude", "GIT_COMMITTER_EMAIL": "claude@localhost",
+            })
+            stdin = (files or b"") + (session.state or b"") + prompt.encode()
+        elif files:
             options["entrypoint"] = ["sh", "-c", UNPACK, "claude"]
             options["environment"]["INPUT_BYTES"] = str(len(files))
-        container = self.client.containers.create(command=command(profile, broker_token), **options)
+        resume = session.resume if session is not None else None
+        container = self.client.containers.create(command=command(profile, broker_token, resume), **options)
         try:
-            self._start_with_stdin(container, (files or b"") + prompt.encode())
+            self._start_with_stdin(container, stdin)
             started = time.monotonic()
             # Steps are read on the side; waiting for the exit (and the time
             # limit) works as it always has.
@@ -409,6 +584,10 @@ class Runner:
                 return JobResult(text=f"Stopped after {profile.timeout_minutes} minutes.", is_error=True)
             follower.join(timeout=10)
             stdout = container.logs(stdout=True, stderr=False).decode(errors="replace")
+            extra: dict = {}
+            if session is not None:
+                stdout, changes, state, note = split_session_output(stdout)
+                extra = {"changes": changes, "state": state, "state_note": note}
             result = result_line(stdout)
             if result is None:
                 stderr = container.logs(stdout=False, stderr=True).decode(errors="replace")
@@ -421,7 +600,7 @@ class Runner:
                 log.warning("run %s (%s) returned no result (exit %s, oom=%s): %s",
                             run_id, profile.name, code, oom, tail(stderr, 5))
                 result = no_result(stdout, stderr, code, oom)
-            return result
+            return dataclasses.replace(result, **extra) if extra else result
         finally:
             try:
                 container.remove(force=True)
@@ -440,16 +619,20 @@ class Runner:
         if on_step is None:
             return
         last = 0  # nanoseconds since the epoch of the last line handled
+        done = False
 
         def emit(raw: bytes) -> None:
-            nonlocal last
+            nonlocal last, done
             stamp, _, line = raw.partition(b" ")
             ns = docker_ns(stamp)
             if ns is not None:
                 if ns <= last:
                     return
                 last = ns
-            if not line.strip():
+            if not line.strip() or done:
+                return
+            if line.startswith(END_MARK.encode()):
+                done = True  # the rest is the session's diff and workspace
                 return
             for step in steps_from_line(line):
                 try:

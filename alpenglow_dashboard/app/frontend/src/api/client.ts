@@ -148,8 +148,8 @@ export const api = {
     const qs = q.toString();
     return request<Agents>(`/api/agents${qs ? `?${qs}` : ""}`);
   },
-  startAgentRun: (name: string, request: string) =>
-    mutate<{ id: string }>(`/api/agents/${encodeURIComponent(name)}/runs`, "POST", { request }),
+  startAgentRun: (name: string, request: string, session?: string) =>
+    mutate<{ id: string }>(`/api/agents/${encodeURIComponent(name)}/runs`, "POST", session ? { request, session } : { request }),
   agentRun: (id: string) => request<AgentRunDetail>(`/api/agents/runs/${encodeURIComponent(id)}`),
 
   /** SSE log stream; caller owns the EventSource lifecycle. */

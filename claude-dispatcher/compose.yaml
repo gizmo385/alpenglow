@@ -25,11 +25,15 @@ services:
       # The brokers' socket folder on the host, mounted read-only into the
       # egress proxies of agents with brokers. BROKER_SECRET comes from .env.
       BROKER_SOCKET_DIR: /var/lib/claude-brokers
+      # Session agents' workspaces between replies (app/dispatcher/sessions.py).
+      SESSIONS_PATH: /data/sessions
     volumes:
       - ./agents:/config/agents:ro
       - ./job:/build/job:ro
       - ./egress:/build/egress:ro
       - /run/user/${JOBS_UID}/docker.sock:/run/jobs-docker.sock
+      # Owned by the claude-jobs user (README "Sessions").
+      - /var/lib/claude-dispatcher/sessions:/data/sessions
     read_only: true
     cap_drop: [ALL]
     security_opt: [no-new-privileges]

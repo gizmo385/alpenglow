@@ -28,7 +28,9 @@ PROMPT_FILE = "prompt.md"
 DEFAULTS_FILE = "defaults.yaml"
 IMAGE_DIR = "image"
 
-AGENT_KEYS = {"description", "tools", "egress", "model", "limits", "runtime", "triggers", "output", "brokers", "inputs"}
+AGENT_KEYS = {
+    "description", "tools", "egress", "model", "limits", "runtime", "triggers", "output", "brokers", "inputs", "sessions",
+}
 DEFAULTS_KEYS = {"limits", "runtime"}
 LIMIT_KEYS = {"max_turns", "timeout_minutes", "memory", "cpus", "runs_per_day", "max_concurrent"}
 TRIGGER_KEYS = {"vikunja", "manual"}
@@ -46,6 +48,8 @@ SIGNOZ_METRIC_TOOLS = {"metric_names", "metrics"}
 DOCKER_TOOLS = ("containers", "inspect", "logs")
 REPO_KEYS = {"name", "ref", "paths"}
 
+# Names its containers, networks and run tokens.
+_AGENT_NAME = re.compile(r"[a-z0-9][a-z0-9_-]{0,63}")
 _REPO_NAME = re.compile(r"[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+")
 _REF = re.compile(r"[A-Za-z0-9_.][A-Za-z0-9_./-]{0,199}")
 
@@ -143,6 +147,9 @@ class Profile:
     repo: RepoInput | None = None
     # Credential brokers it may call, and what each lets it do (brokers/).
     brokers: Brokers = field(default_factory=Brokers)
+    # Whether a run from the dashboard opens a session that can be replied
+    # to: the next run resumes the conversation and the workspace.
+    sessions: bool = False
 
     @property
     def all_egress(self) -> tuple[str, ...]:
@@ -284,6 +291,8 @@ def _check_broker_agent(profile: Profile, projects: tuple[int, ...]) -> None:
 def load_agent(folder: Path, defaults: dict) -> tuple[Profile, tuple[int, ...]]:
     """One agent and the Vikunja projects that start it."""
     name = folder.name
+    if not _AGENT_NAME.fullmatch(name):
+        raise ValueError("an agent's folder name must be lowercase letters, digits, - and _")
     raw = _mapping(_read_yaml(folder / AGENT_FILE), AGENT_FILE, AGENT_KEYS)
     limits = {
         **_mapping(defaults.get("limits"), "defaults limits", LIMIT_KEYS),
@@ -321,10 +330,19 @@ def load_agent(folder: Path, defaults: dict) -> tuple[Profile, tuple[int, ...]]:
         manual=_bool(triggers.get("manual", False), "triggers.manual"),
         repo=_repo_input(inputs),
         brokers=_brokers(raw.get("brokers")),
+        sessions=_bool(raw.get("sessions", False), "sessions"),
     )
     projects = tuple(int(p) for p in _tuple(vikunja_in.get("projects")))
     if profile.brokers.names:
         _check_broker_agent(profile, projects)
+    if profile.sessions:
+        if not profile.manual:
+            raise ValueError("sessions: needs triggers.manual, since sessions start from the dashboard")
+        if projects:
+            raise ValueError("sessions: can't be combined with a Vikunja trigger yet")
+        # Brokers are fine: a broker agent already has no egress, no write
+        # tools and no cards (_check_broker_agent), so what it read riding
+        # along into later replies can only reach its answers, same as before.
     return profile, projects
 
 

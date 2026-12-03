@@ -26,9 +26,12 @@ from dispatcher.jobs import (
     Runner,
     command,
     container_options,
+    run_token,
+    run_token_key,
     no_result,
     parse_output,
     resource_attributes,
+    result_line,
 )
 from dispatcher import repos
 from dispatcher.cards import build_prompt, find_verdict, reply_text, verdict_color
@@ -173,7 +176,7 @@ REPO = Path(__file__).parents[2]
 def test_repo_agents_load_unchanged():
     """The ported agents behave as their profiles.yaml entries did."""
     cfg = config.load(REPO / "agents")
-    assert set(cfg.profiles) == {"security", "upgrade", "ops"}
+    assert set(cfg.profiles) == {"security", "upgrade", "ops", "assistant"}
     assert cfg.projects == {2: "upgrade", 5: "security"}
     users = ("chris@acbc.house", "adam@acbc.house")
     tools = ("WebSearch", "WebFetch", "Read", "Grep", "Glob")
@@ -189,9 +192,14 @@ def test_repo_agents_load_unchanged():
     ops = cfg.profiles["ops"]
     assert ops.brokers.names == ("signoz", "docker") and ops.manual and not ops.allowed_users
     assert ops.egress == () and set(ops.allowed_tools) <= {"Read", "Grep", "Glob"}
+    assert ops.sessions  # follow-up questions
     assert cfg.profiles["upgrade"].verdicts == ("Easy", "Needs care", "Hold")
     assert cfg.profiles["security"].verdicts == ("Not affected", "Waiting on upstream", "Next upgrade", "Act now")
     assert "docs.tandoor.dev" in cfg.profiles["upgrade"].egress and "nvd.nist.gov" in cfg.profiles["security"].egress
+    # The assistant is a session agent: dashboard only, no brokers, no cards.
+    a = cfg.profiles["assistant"]
+    assert a.sessions and a.manual and a.brokers.names == () and "assistant" not in cfg.projects.values()
+    assert a.repo == config.RepoInput(repo="gizmo385/alpenglow")
 
 
 # ── images ──────────────────────────────────────────────────────────────────
@@ -423,8 +431,37 @@ def test_egress_proxy_runs_from_its_own_image():
     egress_runner(c).ensure_egress(Profile(name="test", egress=("github.com",)))
     created = c.created[0]
     assert created["image"] == "claude-egress:new" and "entrypoint" not in created
-    assert created["environment"]["EGRESS_ALLOW"] == "api.anthropic.com,github.com"
-    assert created["environment"]["EGRESS_PROFILE"] == "test"
+    env = created["environment"]
+    # The model API goes through the proxy's relay, not CONNECT.
+    assert env["EGRESS_ALLOW"] == "github.com"
+    assert env["EGRESS_PROFILE"] == "test"
+    assert env["MODEL_TOKEN"] == "tok" and env["RUN_TOKEN_KEY"] == run_token_key("tok", "test")
+    # The label is a hash; it doesn't carry the token.
+    assert "tok" not in str(created["labels"])
+
+
+def test_a_new_claude_token_replaces_the_proxy():
+    c = EgressContainers()
+    egress_runner(c).ensure_egress(Profile(name="test"))
+    label = c.created[0]["labels"]["claude-dispatcher.allow"]
+    old = FakeProxy({"claude-dispatcher.allow": label})
+    c2 = EgressContainers(existing=old)
+    Runner("new-tok", FakeImages(egress="claude-egress:new"), client=EgressClient(c2),
+           otlp_upstream="https://otlp.example").ensure_egress(Profile(name="test"))
+    assert old.removed
+
+
+def test_jobs_get_a_run_token_not_the_claude_token():
+    key = run_token_key("real", "test")
+    assert key != run_token_key("real", "other") and key != run_token_key("other", "test")
+    token = run_token(key, "a1b2c3d4e5f6", "test", 600, now=1_000)
+    run, agent, expires, sig = token.split(".")
+    assert (run, agent, expires) == ("a1b2c3d4e5f6", "test", "1600")
+    assert sig == hmac.new(key.encode(), b"a1b2c3d4e5f6.test.1600", hashlib.sha256).hexdigest()
+    env = container_options(Profile(name="test"), token, "claude-job:abc")["environment"]
+    assert env["CLAUDE_CODE_OAUTH_TOKEN"] == token
+    assert env["ANTHROPIC_BASE_URL"] == "http://claude-egress-test:3128/anthropic"
+    assert env["CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC"] == "1"
 
 
 def test_a_new_proxy_image_replaces_an_idle_proxy():
@@ -715,9 +752,11 @@ class FakeRunner:
         self.result = result
         self.prompts: list[str] = []
         self.runs: list[tuple[str, str]] = []
+        self.sessions: list = []
 
-    def run(self, profile, prompt, run_id="", trigger="", on_step=None, files=None):
+    def run(self, profile, prompt, run_id="", trigger="", on_step=None, files=None, session=None):
         self.prompts.append(prompt)
+        self.sessions.append(session)
         self.runs.append((run_id, trigger))
         if on_step:
             on_step(Step("start", "Started"), 0)
@@ -947,7 +986,7 @@ def test_a_busy_profile_doesnt_hold_up_others():
     order = []
 
     class SlowRunner(FakeRunner):
-        def run(self, profile, prompt, run_id="", trigger="", on_step=None, files=None):
+        def run(self, profile, prompt, run_id="", trigger="", on_step=None, files=None, session=None):
             order.append(profile.name)
             return self.result
 
@@ -1156,3 +1195,202 @@ def test_run_job_copies_the_repo_in(monkeypatch):
     run = d.store.get(run_id)
     assert run.status == "failed" and "Couldn't copy the repo into the job: GitHub answered 503" in run.result
     assert len(r.prompts) == 1  # no job ran
+
+
+# ── sessions ────────────────────────────────────────────────────────────────
+
+
+def _state_tgz(files: dict[str, bytes]) -> bytes:
+    import io
+    import tarfile
+
+    buf = io.BytesIO()
+    with tarfile.open(fileobj=buf, mode="w:gz") as tar:
+        for name, data in files.items():
+            info = tarfile.TarInfo(name)
+            info.size = len(data)
+            tar.addfile(info, io.BytesIO(data))
+    return buf.getvalue()
+
+
+def test_split_session_output():
+    import base64
+
+    from dispatcher.jobs import split_session_output
+
+    state = _state_tgz({"work/notes.txt": b"hi"})
+    diff = "diff --git a/x b/x\n+new\n"
+    out = "\n".join([
+        '{"type":"system"}', '{"type":"result","result":"Done.","session_id":"abc"}',
+        "@@dispatcher-end@@ 0", "@@dispatcher-changes@@", base64.encodebytes(diff.encode()).decode().strip(),
+        "@@dispatcher-state@@", base64.encodebytes(state).decode().strip(), "@@dispatcher-done@@", "",
+    ])
+    head, changes, got, note = split_session_output(out)
+    assert head.endswith('"session_id":"abc"}') and changes == diff and got == state and note == ""
+    assert result_line(head).session_id == "abc"
+    # Killed before the wrapper finished, or a workspace over the limit.
+    assert split_session_output('{"result":"x"}')[2:] == (None, "the job stopped before saving its workspace")
+    assert split_session_output(out.split("@@dispatcher-done@@")[0])[2] is None
+    big = out.replace(base64.encodebytes(state).decode().strip(), "@@too-big@@ 99999999")
+    assert "95 MB gzipped" in split_session_output(big)[3]
+    # No repo: an empty diff section.
+    nodiff = "@@dispatcher-end@@ 1\n@@dispatcher-changes@@\n@@dispatcher-state@@\n" + \
+        base64.b64encode(state).decode() + "\n@@dispatcher-done@@\n"
+    assert split_session_output(nodiff)[1:3] == (None, state)
+
+
+def test_session_runs_use_the_wrapper_and_resume():
+    from dispatcher.jobs import SESSION_SH, SessionIO
+
+    calls = {}
+
+    class C:
+        def __init__(self):
+            self.status = "exited"
+
+        def wait(self, timeout):
+            return {"StatusCode": 0}
+
+        def logs(self, stdout=True, stderr=False, **kw):
+            return b'{"result": "ok", "session_id": "s2"}\n' if stdout else b""
+
+        def remove(self, force=False):
+            pass
+
+    class Containers:
+        def create(self, command, **options):
+            calls["command"], calls["options"] = command, options
+            return C()
+
+    class Client:
+        containers = Containers()
+
+    class Imgs:
+        def job_image(self, *a):
+            return "img"
+
+    r = Runner("tok", images=Imgs(), client=Client())
+    r.ensure_egress = lambda p: None
+    r._start_with_stdin = lambda c, data: calls.setdefault("stdin", data)
+    res = r.run(Profile(name="a"), "hello", run_id="r1", files=b"TAR", session=SessionIO("s1", b"STATE"))
+    assert calls["options"]["entrypoint"] == ["sh", "-c", SESSION_SH, "claude"]
+    env = calls["options"]["environment"]
+    assert (env["INPUT_BYTES"], env["STATE_BYTES"]) == ("3", "5") and calls["stdin"] == b"TARSTATEhello"
+    assert calls["command"][-2:] == ["--resume", "s1"]
+    # No end marker came back (this fake skips the wrapper), so nothing to keep.
+    assert res.text == "ok" and res.state is None and "before saving" in res.state_note
+
+
+def test_session_config(tmp_path):
+    folder = tmp_path / "a"
+    folder.mkdir()
+    for text, why in [("sessions: true\n", "triggers.manual"),
+                      ("sessions: true\ntriggers: {manual: true, vikunja: {projects: [3]}}\n", "Vikunja"),
+                      ("sessions: yes please\n", "sessions")]:
+        (folder / "agent.yaml").write_text(text)
+        with pytest.raises((ValueError, TypeError), match=why):
+            config.load_agent(folder, {})
+    (folder / "agent.yaml").write_text("sessions: true\ntriggers: {manual: true}\n")
+    assert config.load_agent(folder, {})[0].sessions
+
+
+def test_a_session_resumes_with_its_workspace(tmp_path):
+    from dispatcher.sessions import SessionFiles
+
+    d, _, r = make(manual=True, sessions=True)
+    d.sessions = SessionFiles(tmp_path / "sessions", keep_days=14)
+    r.result = JobResult("Which file?", False, 1, 0.01, session_id="claude-1", state=b"WS1", changes="diff1")
+    run, code, _ = d.accept_manual("test", "Fix the typo", "chris")
+    assert code == 202 and run.session_id and run.request == "Fix the typo"
+    asyncio.run(d.handle_manual(run, "Fix the typo"))
+    first_io = r.sessions[-1]
+    assert first_io.resume is None and first_io.state is None and "This is a conversation" in r.prompts[-1]
+    assert d.sessions.load(run.session_id) == b"WS1" and d.store.get(run.id).changes == "diff1"
+    sess = d.store.get_session(run.session_id)
+    assert (sess.claude_session, sess.state_bytes) == ("claude-1", 3)
+
+    # Busy: a reply can't start while the last message is being answered.
+    d.store.start(run.id)
+    d.store._execute("UPDATE runs SET status = 'running' WHERE id = %s", (run.id,))
+    assert d.accept_manual("test", "README.md", "chris", run.session_id)[1] == 409
+    d.store.finish(run.id, failed=False, result="Which file?")
+
+    r.result = JobResult("Fixed.", False, 1, 0.01, session_id="claude-2", state=b"WS2", changes="diff2")
+    reply, code, _ = d.accept_manual("test", "README.md", "chris", run.session_id)
+    assert code == 202 and reply.session_id == run.session_id
+    asyncio.run(d.handle_manual(reply, "README.md"))
+    io = r.sessions[-1]
+    assert (io.resume, io.state) == ("claude-1", b"WS1") and r.prompts[-1] == "chris replied:\n\nREADME.md"
+    assert d.sessions.load(run.session_id) == b"WS2"
+    assert [x.id for x in d.store.session_runs(run.session_id)] == [run.id, reply.id]
+
+    # A run that couldn't save its workspace leaves the session as it was.
+    r.result = JobResult("Partial.", False, 1, 0.01, session_id="claude-3", state_note="the job stopped while saving")
+    again, _, _ = d.accept_manual("test", "more", "chris", run.session_id)
+    asyncio.run(d.handle_manual(again, "more"))
+    assert d.store.get_session(run.session_id).claude_session == "claude-2"
+    assert "wasn't kept" in d.store.get(again.id).result
+
+    # The saved workspace expired: the next reply starts over, saying so.
+    (tmp_path / "sessions" / f"{run.session_id}.tgz").unlink()
+    later, _, _ = d.accept_manual("test", "and now?", "chris", run.session_id)
+    asyncio.run(d.handle_manual(later, "and now?"))
+    assert r.sessions[-1].resume is None and "expired" in r.prompts[-1] and "and now?" in r.prompts[-1]
+
+    # Wrong agent, unknown session, an agent without sessions.
+    assert d.accept_manual("test", "x", "chris", "000000000000")[1] == 404
+    d2, _, _ = make(manual=True)
+    assert d2.accept_manual("test", "x", "chris", run.session_id)[1] == 422
+    d3, _, _ = make(manual=True, sessions=True)
+    assert d3.accept_manual("test", "x", "chris")[1] == 409  # no SESSIONS_PATH
+
+
+def test_sessions_api(tmp_path):
+    from dispatcher.sessions import SessionFiles
+
+    d, _, r = make(manual=True, sessions=True)
+    d.sessions = SessionFiles(tmp_path / "s")
+    r.result = JobResult("Hi.", False, 1, 0.01, session_id="c1", state=b"WS", changes="d")
+    auth = {"Authorization": "Bearer t0k"}
+    with TestClient(create_app(d, SECRET, runs_token="t0k")) as client:
+        rid = client.post("/runs", json={"agent": "test", "request": "Hello"}, headers=auth).json()["id"]
+        for _ in range(100):
+            one = client.get(f"/runs/{rid}", headers=auth).json()
+            if one["status"] == "done":
+                break
+            time.sleep(0.02)
+        sid = one["session_id"]
+        assert one["changes"] == "d" and one["request"] == "Hello"
+        body = client.get(f"/sessions/{sid}", headers=auth).json()
+        assert body["session"]["profile"] == "test" and [x["result"] for x in body["runs"]] == ["Hi."]
+        assert client.get("/sessions/nope", headers=auth).status_code == 404
+        assert client.post("/runs", json={"agent": "test", "request": "x", "session": "../x"},
+                           headers=auth).status_code == 422
+        assert client.get("/agents", headers=auth).json()["agents"][0]["sessions"] is True
+        listed = client.get("/runs", headers=auth).json()["runs"][0]
+        assert listed["session_id"] == sid and "request" not in listed
+
+
+def test_session_files(tmp_path):
+    import os as _os
+
+    from dispatcher.sessions import SessionFiles
+
+    f = SessionFiles(tmp_path / "s", keep_days=1)
+    f.save("0123456789ab", b"x")
+    assert f.load("0123456789ab") == b"x" and f.load("ba9876543210") is None
+    assert oct((tmp_path / "s" / "0123456789ab.tgz").stat().st_mode & 0o777) == "0o600"
+    with pytest.raises(ValueError):
+        f.save("../etc", b"x")
+    old = tmp_path / "s" / "0123456789ab.tgz"
+    _os.utime(old, (0, 0))
+    assert f.prune() == 1 and f.load("0123456789ab") is None
+
+
+def test_agent_names_are_safe_for_containers_and_tokens(tmp_path):
+    folder = tmp_path / "My.Agent"
+    folder.mkdir()
+    (folder / "agent.yaml").write_text("triggers: {manual: true}\n")
+    (folder / "prompt.md").write_text("hi\n")
+    with pytest.raises(ValueError, match="folder name"):
+        config.load_agent(folder, {})

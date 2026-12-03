@@ -521,6 +521,18 @@ export interface AgentRun {
   /** The repo snapshot it read, "owner/name@commit". */
   repo?: string | null;
   result?: string | null;
+  /** The session it belongs to, for agents with `sessions`. */
+  sessionId?: string | null;
+  /** The full request (title is its first line). Detail call only. */
+  request?: string | null;
+  /** Sessions: the repo copy's change so far, as a diff. Detail call only. */
+  changes?: string | null;
+}
+
+export interface AgentSession {
+  session: { id: string; profile: string; requestedBy: string | null; createdAt: string; updatedAt: string };
+  /** Oldest first, each with its request and result. */
+  runs: AgentRun[];
 }
 
 export interface AgentInfo {
@@ -549,6 +561,8 @@ export interface AgentInfo {
   };
   /** `manual`: it can be started from the Run button. */
   triggers: { vikunja: { projects: number[]; users: string[] }; manual: boolean };
+  /** Runs from the dashboard open a session that can be replied to. */
+  sessions?: boolean;
   output: {
     vikunja: {
       buckets: { working: string; replied: string };
@@ -588,6 +602,7 @@ export type AgentRunDetail =
       run: AgentRun;
       steps: AgentStep[];
       agent: AgentInfo | null;
+      session?: AgentSession | null;
       cardUrl: string | null;
       logsUrl: string;
     };
