@@ -396,8 +396,9 @@ export function AgentRun() {
               <p className={views.placeholder}>No answer was recorded.</p>
             )}
           </Card>
-          {run.changes && <Changes diff={run.changes} />}
+          {/* Right under the answer, so a long diff doesn't push it out of sight. */}
           {canReply && agent && run.sessionId && <ReplyBox agent={agent} sessionId={run.sessionId} />}
+          {run.changes && <Changes diff={run.changes} />}
           {agent?.sessions && run.sessionId && latest && latest.id !== run.id && (
             <p className={styles.sideNote}>
               This conversation carried on: <Link to={`/agents/runs/${latest.id}`}>the latest reply</Link>.

@@ -41,6 +41,7 @@ import binascii
 import dataclasses
 import datetime as dt
 import hashlib
+import hmac
 import json
 import logging
 import secrets
@@ -109,6 +110,31 @@ def job_network(profile: Profile) -> str:
 
 def proxy_name(profile: Profile) -> str:
     return f"claude-egress-{profile.name}"
+
+
+# ── model tokens ─────────────────────────────────────────────────────────
+#
+# A job never gets the real Claude token. It gets a run token,
+# "<run id>.<agent>.<expires>.<hmac>", and talks to the model API through its
+# agent's egress proxy at /anthropic. The proxy checks the run token and swaps
+# in the real one, so a token copied out of a job is good only through that
+# agent's proxy (which the job's network can reach and nothing else can),
+# only until the run's time limit, and is useless anywhere on the internet.
+# (egress/egress-proxy.js runToken checks the same format.)
+
+MODEL_PATH = "/anthropic"
+
+
+def run_token_key(secret: str, agent: str) -> str:
+    """The key an agent's proxy checks run tokens with, derived from the real
+    token so there's nothing new to configure; only that proxy holds it."""
+    return hmac.new(secret.encode(), ("run-token:" + agent).encode(), hashlib.sha256).hexdigest()
+
+
+def run_token(key: str, run_id: str, agent: str, lifetime_s: int, now: float | None = None) -> str:
+    expires = int((now if now is not None else time.time()) + lifetime_s)
+    payload = f"{run_id}.{agent}.{expires}"
+    return f"{payload}.{hmac.new(key.encode(), payload.encode(), hashlib.sha256).hexdigest()}"
 
 
 def mcp_config(profile: Profile, token: str) -> dict:
@@ -286,7 +312,12 @@ def container_options(
         name=f"claude-job-{run_id}",
         user="1000:1000",
         environment={
+            # A run token (see run_token), never the real one.
             "CLAUDE_CODE_OAUTH_TOKEN": token,
+            "ANTHROPIC_BASE_URL": proxy + MODEL_PATH,
+            # Update checks, error reports and feature flags would go straight
+            # to api.anthropic.com, which the proxy no longer lets through.
+            "CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC": "1",
             "HTTPS_PROXY": proxy,
             "HTTP_PROXY": proxy,
             # The proxy itself is reached directly: telemetry and brokers.
@@ -380,8 +411,11 @@ class Runner:
         otlp_upstream: str | None = None,
         broker_secret: str = "",
         broker_dir: str = "",
+        model_upstream: str = "",
     ):
+        # The real Claude token. Only the egress proxies get it.
         self.token = token
+        self.model_upstream = model_upstream  # tests only; the proxy defaults to api.anthropic.com
         self.otlp_upstream = otlp_upstream
         # BROKER_SECRET, and the brokers' socket folder on the host, which
         # proxies of agents with brokers mount read-only.
@@ -410,11 +444,20 @@ class Runner:
         A proxy that's out of date is replaced, unless a job of this profile is
         still running through it: removing it would cut that job off, so it's
         kept until the next run finds the profile idle."""
-        allow = ",".join(profile.all_egress)
+        # The model API goes through the proxy's relay, so api.anthropic.com
+        # itself isn't on the CONNECT allowlist.
+        allow = ",".join(profile.egress)
         upstream = self.otlp_upstream or ""
         image = self.images.egress_image()  # tagged by a hash of egress/
         brokers = self._broker_proxy_env(profile)
-        digest = hashlib.sha256(f"{allow}|{upstream}|{image}|{sorted(brokers.items())}".encode()).hexdigest()[:12]
+        model = {"MODEL_TOKEN": self.token, "RUN_TOKEN_KEY": run_token_key(self.token, profile.name)}
+        if self.model_upstream:
+            model["MODEL_UPSTREAM"] = self.model_upstream
+        # Hashed, so the label doesn't carry the token; a new token still
+        # replaces the proxy.
+        digest = hashlib.sha256(
+            f"{allow}|{upstream}|{image}|{sorted(brokers.items())}|{sorted(model.items())}".encode()
+        ).hexdigest()[:12]
         jobs_net = self._network(job_network(profile), internal=True)
         self._network(OUT_NETWORK, internal=False)
         name = proxy_name(profile)
@@ -437,6 +480,7 @@ class Runner:
                 "EGRESS_PORT": str(PROXY_PORT),
                 "EGRESS_PROFILE": profile.name,
                 "OTLP_UPSTREAM": upstream,
+                **model,
                 **brokers,
             },
             volumes={self.broker_dir: {"bind": BROKER_MOUNT, "mode": "ro"}} if brokers else None,
@@ -504,8 +548,11 @@ class Runner:
             # working when the run finishes.
             broker_token = tokens.mint(self.broker_secret, run_id, profile.name, profile.brokers.digest(),
                                        profile.timeout_minutes * 60 + 300)
+        # Good for as long as the run may take, plus slack.
+        model_token = run_token(run_token_key(self.token, profile.name), run_id, profile.name,
+                                profile.timeout_minutes * 60 + 300)
         options = container_options(
-            profile, self.token, image, telemetry=bool(self.otlp_upstream), run_id=run_id, trigger=trigger
+            profile, model_token, image, telemetry=bool(self.otlp_upstream), run_id=run_id, trigger=trigger
         )
         stdin = (files or b"") + prompt.encode()
         if session is not None:

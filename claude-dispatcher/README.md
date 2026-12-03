@@ -16,17 +16,23 @@ Vikunja ──webhook──▶ dispatcher ──job daemon (rootless)──▶ c
 | Boundary | How |
 |---|---|
 | No host root | Jobs run on a separate **rootless** Docker daemon owned by the `claude-jobs` user. The dispatcher only has that daemon's socket, never the main one. |
-| No secrets | Nothing from the host is mounted. Agents with brokers reach SigNoz and Docker only through read-only brokers that hold the access (see [Brokers](#brokers)). The only secret a job gets is the Claude token. An agent with `inputs.repo` gets a copy of that repo downloaded from GitHub, so only committed files, never the server's checkout or its `.env` files. |
+| No secrets | Nothing from the host is mounted. Agents with brokers reach SigNoz and Docker only through read-only brokers that hold the access (see [Brokers](#brokers)). A job never gets the Claude token either (see below). An agent with `inputs.repo` gets a copy of that repo downloaded from GitHub, so only committed files, never the server's checkout or its `.env` files. |
 | Container | uid 1000, `cap_drop: ALL`, `no-new-privileges`, read-only root, tmpfs for `$HOME` and `/work`, memory/CPU/PID limits, time limit. Optional gVisor (`runtime: runsc` in `agents/defaults.yaml` or an agent). |
 | Images | The dispatcher builds the job and proxy images on the job daemon from `job/`, `egress/` and an agent's `image/`, all reviewed in git. Builds can reach the internet (npm, Docker Hub); jobs can't. |
-| Network | Each agent has an internal network with no route out. Its egress proxy allows HTTPS only to `api.anthropic.com` plus the agent's `egress` hosts, and refuses any name that resolves to a LAN, loopback or Tailnet address. |
+| Network | Each agent has an internal network with no route out. Its egress proxy relays the model API (below) and allows HTTPS only to the agent's `egress` hosts, and refuses any name that resolves to a LAN, loopback or Tailnet address. |
 | Telemetry | Every run has an id, shown in its card comments and on its telemetry. With `OTLP_UPSTREAM` set, the egress proxy relays `POST /v1/metrics`, `/v1/logs` and `/v1/traces` (up to 4 MiB each) to that one URL and nothing else, so this opens no path to the internet. Logs and spans include full prompts (card text), tool inputs and tool results, so anyone who can read SigNoz can read what jobs saw and did, and the OTLP endpoint has no auth on the tailnet. A job could still forge its own telemetry, which at worst skews a dashboard or pollutes the logs. The proxy also sends its own allow and deny decisions there as logs. |
 | Who can start jobs | Webhooks must carry Vikunja's HMAC signature. A card's **project** picks its agent (`triggers.vikunja.projects` in `agents/<name>/agent.yaml`); a card can't choose. `triggers.vikunja.users` limits who can start each agent. |
 | Runaway use | `JOBS_PER_DAY` and `MAX_CONCURRENT_JOBS` in `.env`, and optionally `runs_per_day` and `max_concurrent` per agent; one job per card at a time. They're counted from the run table, so a restart doesn't reset them. |
 | Untrusted output | Claude's reply is posted as escaped text, never HTML, and a reply can't start with `@claude`, so it can't trigger another job. |
 
-The job can read its own Claude token. The egress allowlist is what stops a
-prompt-injected job from sending it anywhere else.
+A job never sees the real Claude token. It gets a run token instead
+(`<run>.<agent>.<expires>.<signature>`) and talks to the model API through its
+egress proxy at `http://claude-egress-<agent>:3128/anthropic`. The proxy checks
+the run token against a key only it holds, swaps in the real token, and
+relays to `api.anthropic.com`; `api.anthropic.com` isn't on the CONNECT
+allowlist at all. So a run token a prompt-injected job leaks works only from
+inside that agent's network and only until the run's time limit, and is
+worthless anywhere else.
 
 ## Setup
 

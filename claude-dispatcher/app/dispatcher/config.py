@@ -48,6 +48,8 @@ SIGNOZ_METRIC_TOOLS = {"metric_names", "metrics"}
 DOCKER_TOOLS = ("containers", "inspect", "logs")
 REPO_KEYS = {"name", "ref", "paths"}
 
+# Names its containers, networks and run tokens.
+_AGENT_NAME = re.compile(r"[a-z0-9][a-z0-9_-]{0,63}")
 _REPO_NAME = re.compile(r"[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+")
 _REF = re.compile(r"[A-Za-z0-9_.][A-Za-z0-9_./-]{0,199}")
 
@@ -289,6 +291,8 @@ def _check_broker_agent(profile: Profile, projects: tuple[int, ...]) -> None:
 def load_agent(folder: Path, defaults: dict) -> tuple[Profile, tuple[int, ...]]:
     """One agent and the Vikunja projects that start it."""
     name = folder.name
+    if not _AGENT_NAME.fullmatch(name):
+        raise ValueError("an agent's folder name must be lowercase letters, digits, - and _")
     raw = _mapping(_read_yaml(folder / AGENT_FILE), AGENT_FILE, AGENT_KEYS)
     limits = {
         **_mapping(defaults.get("limits"), "defaults limits", LIMIT_KEYS),

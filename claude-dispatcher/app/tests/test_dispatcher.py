@@ -26,6 +26,8 @@ from dispatcher.jobs import (
     Runner,
     command,
     container_options,
+    run_token,
+    run_token_key,
     no_result,
     parse_output,
     resource_attributes,
@@ -428,8 +430,37 @@ def test_egress_proxy_runs_from_its_own_image():
     egress_runner(c).ensure_egress(Profile(name="test", egress=("github.com",)))
     created = c.created[0]
     assert created["image"] == "claude-egress:new" and "entrypoint" not in created
-    assert created["environment"]["EGRESS_ALLOW"] == "api.anthropic.com,github.com"
-    assert created["environment"]["EGRESS_PROFILE"] == "test"
+    env = created["environment"]
+    # The model API goes through the proxy's relay, not CONNECT.
+    assert env["EGRESS_ALLOW"] == "github.com"
+    assert env["EGRESS_PROFILE"] == "test"
+    assert env["MODEL_TOKEN"] == "tok" and env["RUN_TOKEN_KEY"] == run_token_key("tok", "test")
+    # The label is a hash; it doesn't carry the token.
+    assert "tok" not in str(created["labels"])
+
+
+def test_a_new_claude_token_replaces_the_proxy():
+    c = EgressContainers()
+    egress_runner(c).ensure_egress(Profile(name="test"))
+    label = c.created[0]["labels"]["claude-dispatcher.allow"]
+    old = FakeProxy({"claude-dispatcher.allow": label})
+    c2 = EgressContainers(existing=old)
+    Runner("new-tok", FakeImages(egress="claude-egress:new"), client=EgressClient(c2),
+           otlp_upstream="https://otlp.example").ensure_egress(Profile(name="test"))
+    assert old.removed
+
+
+def test_jobs_get_a_run_token_not_the_claude_token():
+    key = run_token_key("real", "test")
+    assert key != run_token_key("real", "other") and key != run_token_key("other", "test")
+    token = run_token(key, "a1b2c3d4e5f6", "test", 600, now=1_000)
+    run, agent, expires, sig = token.split(".")
+    assert (run, agent, expires) == ("a1b2c3d4e5f6", "test", "1600")
+    assert sig == hmac.new(key.encode(), b"a1b2c3d4e5f6.test.1600", hashlib.sha256).hexdigest()
+    env = container_options(Profile(name="test"), token, "claude-job:abc")["environment"]
+    assert env["CLAUDE_CODE_OAUTH_TOKEN"] == token
+    assert env["ANTHROPIC_BASE_URL"] == "http://claude-egress-test:3128/anthropic"
+    assert env["CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC"] == "1"
 
 
 def test_a_new_proxy_image_replaces_an_idle_proxy():
@@ -1353,3 +1384,12 @@ def test_session_files(tmp_path):
     old = tmp_path / "s" / "0123456789ab.tgz"
     _os.utime(old, (0, 0))
     assert f.prune() == 1 and f.load("0123456789ab") is None
+
+
+def test_agent_names_are_safe_for_containers_and_tokens(tmp_path):
+    folder = tmp_path / "My.Agent"
+    folder.mkdir()
+    (folder / "agent.yaml").write_text("triggers: {manual: true}\n")
+    (folder / "prompt.md").write_text("hi\n")
+    with pytest.raises(ValueError, match="folder name"):
+        config.load_agent(folder, {})
