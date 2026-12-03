@@ -125,9 +125,12 @@ without a reply; a reply after that starts over and says so. Each reply
 counts as a run against the agent's and the global daily limits, and one
 session answers one message at a time.
 
-A session agent can't have brokers or a Vikunja trigger (yet): whatever a
-broker returned would ride along in every later reply, and card comments
-don't continue a session.
+A session agent can't have a Vikunja trigger (yet), since card comments
+don't continue a session. It can have brokers (`ops` does): what they
+returned stays in the saved transcript and rides along into later replies,
+but a broker agent has no egress or write tools, so it can still only reach
+the answer on the run page. That transcript sits in `SESSIONS_PATH`, readable
+only by the dispatcher, until it expires.
 
 ## Repo inputs
 

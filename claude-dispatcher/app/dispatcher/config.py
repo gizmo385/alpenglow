@@ -340,9 +340,9 @@ def load_agent(folder: Path, defaults: dict) -> tuple[Profile, tuple[int, ...]]:
             raise ValueError("sessions: needs triggers.manual, since sessions start from the dashboard")
         if projects:
             raise ValueError("sessions: can't be combined with a Vikunja trigger yet")
-        if profile.brokers.names:
-            raise ValueError("sessions: can't be combined with brokers: what a broker returned would be carried "
-                             "into every later reply")
+        # Brokers are fine: a broker agent already has no egress, no write
+        # tools and no cards (_check_broker_agent), so what it read riding
+        # along into later replies can only reach its answers, same as before.
     return profile, projects
 
 

@@ -21,6 +21,9 @@ triggers:
   # The dashboard's Run button only. No Vikunja project, so cards can't start it.
   manual: true
 
+# Each run opens a conversation you can reply to with follow-up questions.
+sessions: true
+
 inputs:
   repo:
     name: gizmo385/alpenglow

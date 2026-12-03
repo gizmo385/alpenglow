@@ -783,7 +783,7 @@ def _mock_agents() -> list[dict]:
                                    "metrics": ["*"], "maxHours": 48},
                         "docker": {"allow": ["containers", "inspect", "logs"], "containers": ["*"],
                                    "logLines": 300}},
-               triggers={"vikunja": {"projects": [], "users": []}, "manual": True},
+               triggers={"vikunja": {"projects": [], "users": []}, "manual": True}, sessions=True,
                output={"vikunja": {"buckets": {"working": "", "replied": ""}, "verdicts": []}})
     assistant = _mock_agent("assistant", "Answers questions about the home server and makes changes in a copy of "
                             "its repo. Replies continue the conversation.", 0,

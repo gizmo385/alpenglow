@@ -192,6 +192,7 @@ def test_repo_agents_load_unchanged():
     ops = cfg.profiles["ops"]
     assert ops.brokers.names == ("signoz", "docker") and ops.manual and not ops.allowed_users
     assert ops.egress == () and set(ops.allowed_tools) <= {"Read", "Grep", "Glob"}
+    assert ops.sessions  # follow-up questions
     assert cfg.profiles["upgrade"].verdicts == ("Easy", "Needs care", "Hold")
     assert cfg.profiles["security"].verdicts == ("Not affected", "Waiting on upstream", "Next upgrade", "Act now")
     assert "docs.tandoor.dev" in cfg.profiles["upgrade"].egress and "nvd.nist.gov" in cfg.profiles["security"].egress
