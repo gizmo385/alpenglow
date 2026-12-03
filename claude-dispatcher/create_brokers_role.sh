@@ -4,7 +4,7 @@
 # use it to check that a token's run is still running (README "Brokers").
 #
 # Run once, after the dispatcher has started (it creates the runs table), and
-# put the printed password in brokers.env as PGPASSWORD.
+# put the printed password in .brokers_env as PGPASSWORD.
 #
 # Usage: ./create_brokers_role.sh
 
@@ -38,5 +38,5 @@ GRANT SELECT (id, status, profile) ON runs TO claude_brokers;
 SQL
 
 echo ""
-echo "Put this in brokers.env:"
+echo "Put this in .brokers_env:"
 echo "PGPASSWORD=${PASSWORD}"
