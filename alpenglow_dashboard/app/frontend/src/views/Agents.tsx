@@ -2,7 +2,8 @@
  *
  * Each agent card shows what it may do (tools, sites), what starts it, where
  * its answer goes, and its last run and week. Below, every run, newest first,
- * filterable by agent and status; a row opens the run's page. Data comes from
+ * filterable by agent and status; a row opens the run's page. A conversation's
+ * runs share one row (opening the conversation), which unfolds to each run. Data comes from
  * the dispatcher's run table through /api/agents, polled every 10s.
  *
  * Agents are defined in git (claude-dispatcher/agents/<name>/), so nothing
@@ -41,7 +42,9 @@ import {
   Verdict,
   agentTitle,
   cost,
+  duration,
   took,
+  tookSecs,
   triggerOf,
 } from "./agents/bits";
 import styles from "./agents/agents.module.css";
@@ -88,7 +91,8 @@ function Summary({ agent }: { agent: AgentInfo }) {
         )}
       </span>
       <span className={styles.chip} title={sites.length ? sites.join("\n") : undefined}>
-        <GlobeIcon size={12} /> {sites.length === 0 ? "No internet" : `${sites.length} site${sites.length === 1 ? "" : "s"}`}
+        <GlobeIcon size={12} />{" "}
+        {sites.length === 0 ? "No internet" : `${sites.length} site${sites.length === 1 ? "" : "s"}`}
       </span>
       {brokers.length > 0 && (
         <span className={`${styles.chip} ${styles.chipSafe}`}>
@@ -118,7 +122,11 @@ function AgentCard({ agent, onRun }: { agent: AgentInfo; onRun: () => void }) {
           <p className={styles.agentDesc}>{agent.description}</p>
         </div>
         {agent.triggers.manual && (
-          <Button variant="primary" onClick={onRun} title={`Start a ${agentTitle(agent.name)} run with your own request`}>
+          <Button
+            variant="primary"
+            onClick={onRun}
+            title={`Start a ${agentTitle(agent.name)} run with your own request`}
+          >
             <PlayIcon size={13} weight="fill" /> {agent.sessions ? "Ask" : "Run"}
           </Button>
         )}
@@ -153,8 +161,8 @@ function AgentCard({ agent, onRun }: { agent: AgentInfo; onRun: () => void }) {
           <div className={styles.capRow}>
             <span className={styles.capLabel}>Sandbox</span>
             <span className={styles.capNone}>
-              <LockIcon size={11} /> {agent.runtime === "runsc" ? "gVisor" : "rootless Docker"} · {l.memory} · {l.cpus} CPU ·{" "}
-              {l.timeoutMinutes} min · {l.maxTurns} turns · {agent.model ?? "default model"}
+              <LockIcon size={11} /> {agent.runtime === "runsc" ? "gVisor" : "rootless Docker"} · {l.memory} · {l.cpus}{" "}
+              CPU · {l.timeoutMinutes} min · {l.maxTurns} turns · {agent.model ?? "default model"}
             </span>
           </div>
           {projects.length > 0 && (
@@ -215,12 +223,12 @@ function AgentCard({ agent, onRun }: { agent: AgentInfo; onRun: () => void }) {
   );
 }
 
-function RunRow({ run, agent }: { run: AgentRun; agent: AgentInfo | undefined }) {
+function RunRow({ run, agent, inner }: { run: AgentRun; agent: AgentInfo | undefined; inner?: boolean }) {
   const navigate = useNavigate();
   const open = () => navigate(`/agents/runs/${run.id}`);
   return (
     <tr
-      className={styles.runRow}
+      className={`${styles.runRow} ${inner ? styles.innerRow : ""}`}
       onClick={open}
       onKeyDown={(e) => e.key === "Enter" && open()}
       tabIndex={0}
@@ -249,6 +257,103 @@ function RunRow({ run, agent }: { run: AgentRun; agent: AgentInfo | undefined })
         {run.status === "failed" ? <span className={styles.errText}>Failed</span> : <Verdict run={run} agent={agent} />}
       </td>
     </tr>
+  );
+}
+
+/** Runs listed together: one conversation's runs (newest first), or a lone run. */
+type RunGroup = { key: string; runs: AgentRun[] };
+
+/** The runs list, newest first, with each conversation's runs folded into one
+ * group placed where its newest run is. */
+function groupRuns(runs: AgentRun[]): RunGroup[] {
+  const out: RunGroup[] = [];
+  const bySession = new Map<string, RunGroup>();
+  for (const r of runs) {
+    if (!r.sessionId) {
+      out.push({ key: r.id, runs: [r] });
+      continue;
+    }
+    let g = bySession.get(r.sessionId);
+    if (!g) {
+      g = { key: `s-${r.sessionId}`, runs: [] };
+      bySession.set(r.sessionId, g);
+      out.push(g);
+    }
+    g.runs.push(r);
+  }
+  return out;
+}
+
+/** A conversation of several runs: one row for the whole of it (opens the
+ * conversation page), unfolding to a row per run. */
+function ConversationRows({ runs, agent }: { runs: AgentRun[]; agent: AgentInfo | undefined }) {
+  const navigate = useNavigate();
+  const [unfolded, setUnfolded] = useState(false);
+  const latest = runs[0];
+  const first = runs[runs.length - 1];
+  const open = () => navigate(`/agents/runs/${latest.id}`);
+  const secs = runs.reduce((n, r) => n + (tookSecs(r) ?? 0), 0);
+  const turns = runs.reduce((n, r) => n + (r.turns ?? 0), 0);
+  const spent = runs.some((r) => r.costUsd != null) ? runs.reduce((n, r) => n + (r.costUsd ?? 0), 0) : null;
+  const replies = runs.length - 1;
+  return (
+    <>
+      <tr
+        className={`${styles.runRow} ${styles.convRow}`}
+        onClick={open}
+        onKeyDown={(e) => e.key === "Enter" && open()}
+        tabIndex={0}
+        aria-label={`Conversation: ${first.title}, ${runs.length} runs`}
+      >
+        <td className={styles.runId}>
+          <button
+            type="button"
+            className={styles.fold}
+            aria-expanded={unfolded}
+            aria-label={unfolded ? "Hide its runs" : "Show its runs"}
+            onClick={(e) => {
+              e.stopPropagation();
+              setUnfolded(!unfolded);
+            }}
+            onKeyDown={(e) => e.stopPropagation()}
+          >
+            {unfolded ? <CaretDownIcon size={12} /> : <CaretRightIcon size={12} />}
+            <ChatsIcon size={13} /> {runs.length} runs
+          </button>
+        </td>
+        <td>
+          <RunStatusPill status={latest.status} />
+        </td>
+        <td>
+          <span className={styles.runAgent}>
+            <AgentIcon name={latest.profile} size={14} /> {agentTitle(latest.profile)}
+          </span>
+        </td>
+        <td className={styles.runInput}>
+          <div className={styles.convTitle}>{first.title || "—"}</div>
+          <div className={styles.convLatest}>
+            {replies} {replies === 1 ? "reply" : "replies"} · latest: {latest.title || "—"}
+          </div>
+        </td>
+        <td>
+          <Trigger {...triggerOf(first)} />
+        </td>
+        <td className={styles.num} title={new Date(latest.createdAt).toLocaleString()}>
+          {relativeAgo(latest.createdAt)}
+        </td>
+        <td className={styles.num}>{runs.some((r) => r.startedAt) ? duration(secs) : "—"}</td>
+        <td className={styles.num}>{turns || "—"}</td>
+        <td className={styles.num}>{cost(spent)}</td>
+        <td>
+          {latest.status === "failed" ? (
+            <span className={styles.errText}>Failed</span>
+          ) : (
+            <Verdict run={latest} agent={agent} />
+          )}
+        </td>
+      </tr>
+      {unfolded && runs.map((r) => <RunRow key={r.id} run={r} agent={agent} inner />)}
+    </>
   );
 }
 
@@ -291,11 +396,18 @@ function RunDialog({
   const full = agent.limits.runsPerDay != null ? agent.runsToday >= agent.limits.runsPerDay : quota.used >= quota.limit;
   return (
     <div className={styles.backdrop} onClick={onClose}>
-      <div className={styles.dialog} onClick={(e) => e.stopPropagation()} role="dialog" aria-label={`Run ${agent.name}`}>
+      <div
+        className={styles.dialog}
+        onClick={(e) => e.stopPropagation()}
+        role="dialog"
+        aria-label={`Run ${agent.name}`}
+      >
         <div className={styles.dialogHead}>
           <AgentIcon name={agent.name} />
           <div>
-            <div className={styles.agentName}>{agent.sessions ? "Ask" : "Run"} {agentTitle(agent.name)}</div>
+            <div className={styles.agentName}>
+              {agent.sessions ? "Ask" : "Run"} {agentTitle(agent.name)}
+            </div>
             <div className={styles.agentMeta}>{agent.description}</div>
           </div>
           <Button variant="icon" onClick={onClose} aria-label="Close">
@@ -329,8 +441,8 @@ function RunDialog({
             <div className={styles.scopeHead}>This run can</div>
             <ul>
               <li>
-                <CubeIcon size={13} /> Run in its sandbox with {agent.limits.memory}, {agent.limits.timeoutMinutes} min and{" "}
-                {agent.limits.maxTurns} turns, using {agent.tools.join(", ")}
+                <CubeIcon size={13} /> Run in its sandbox with {agent.limits.memory}, {agent.limits.timeoutMinutes} min
+                and {agent.limits.maxTurns} turns, using {agent.tools.join(", ")}
               </li>
               <li>
                 <GlobeIcon size={13} /> Reach {sites.length ? sites.join(", ") : "only the Claude API"}
@@ -340,7 +452,8 @@ function RunDialog({
               {agent.sessions
                 ? "The answer shows on the run's page, where you can reply and it carries on with the same files. "
                 : "It has no card, so the answer stays on the run's page. "}
-              Changing any of this is a reviewed change to agents/{agent.name}/agent.yaml.
+              Changing any of this is a reviewed change to agents/{agent.name}
+              /agent.yaml.
             </div>
           </div>
           {error && <p className={styles.dialogError}>{error}</p>}
@@ -412,7 +525,12 @@ export function Agents() {
         </div>
         {data && (
           <div className={styles.headActions}>
-            <a className="btn btn-ghost" href={`${data.signozUrl}/logs/logs-explorer`} target="_blank" rel="noopener noreferrer">
+            <a
+              className="btn btn-ghost"
+              href={`${data.signozUrl}/logs/logs-explorer`}
+              target="_blank"
+              rel="noopener noreferrer"
+            >
               <ArrowSquareOutIcon size={14} /> Logs in SigNoz
             </a>
           </div>
@@ -475,13 +593,18 @@ export function Agents() {
             </tr>
           </thead>
           <tbody>
-            {runs.map((r) => (
-              <RunRow key={r.id} run={r} agent={byName.get(r.profile)} />
-            ))}
+            {groupRuns(runs).map((g) =>
+              g.runs.length === 1 ? (
+                <RunRow key={g.key} run={g.runs[0]} agent={byName.get(g.runs[0].profile)} />
+              ) : (
+                <ConversationRows key={g.key} runs={g.runs} agent={byName.get(g.runs[0].profile)} />
+              ),
+            )}
             {data && runs.length === 0 && (
               <tr>
                 <td colSpan={10} className={styles.emptyRow}>
-                  No runs{agentFilter || statusFilter ? " match these filters" : " yet"}.
+                  No runs
+                  {agentFilter || statusFilter ? " match these filters" : " yet"}.
                 </td>
               </tr>
             )}

@@ -47,7 +47,10 @@ export function triggerOf(run: AgentRun): { kind: TriggerKind; label: string } {
   }
   if (run.trigger === "dashboard") {
     const who = run.requestedBy ? run.requestedBy.split("@")[0] : null;
-    return { kind: "button", label: who ? `Run button · ${who}` : "Run button" };
+    return {
+      kind: "button",
+      label: who ? `Run button · ${who}` : "Run button",
+    };
   }
   if (run.trigger.startsWith("cron")) return { kind: "cron", label: "Schedule" };
   return { kind: "button", label: run.trigger };
@@ -83,7 +86,11 @@ export function RunStatusPill({ status }: { status: RunStatus }) {
   const s = STATUS[status];
   return (
     <span className={`${styles.status} ${s.cls}`}>
-      <s.I size={13} weight={status === "running" ? "bold" : "fill"} className={status === "running" ? styles.spin : ""} />
+      <s.I
+        size={13}
+        weight={status === "running" ? "bold" : "fill"}
+        className={status === "running" ? styles.spin : ""}
+      />
       {s.label}
     </span>
   );
@@ -103,10 +110,19 @@ export function Verdict({ run, agent }: { run: AgentRun; agent: AgentInfo | null
 }
 
 /** How long a run took, or has been going: "3m 32s". */
-export function took(run: AgentRun, now = Date.now()): string {
-  if (!run.startedAt) return "—";
+/** How long a run took (or has been running), in seconds; null if not started. */
+export function tookSecs(run: AgentRun, now = Date.now()): number | null {
+  if (!run.startedAt) return null;
   const end = run.finishedAt ? Date.parse(run.finishedAt) : now;
-  const secs = Math.max(0, Math.round((end - Date.parse(run.startedAt)) / 1000));
+  return Math.max(0, Math.round((end - Date.parse(run.startedAt)) / 1000));
+}
+
+export function took(run: AgentRun, now = Date.now()): string {
+  const secs = tookSecs(run, now);
+  return secs == null ? "—" : duration(secs);
+}
+
+export function duration(secs: number): string {
   if (secs < 60) return `${secs}s`;
   const m = Math.floor(secs / 60);
   if (m < 60) return `${m}m ${secs % 60}s`;

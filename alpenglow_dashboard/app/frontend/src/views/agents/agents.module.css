@@ -92,6 +92,13 @@
 .runId { font-family: var(--font-mono); color: var(--color-neutral-500); font-size: 12px; }
 .runAgent { display: inline-flex; align-items: center; gap: 8px; color: var(--color-neutral-200); }
 .runInput { color: var(--color-text); }
+.fold { display: inline-flex; align-items: center; gap: 5px; padding: 2px 4px; margin-left: -4px; font: inherit; color: inherit; background: none; border: 0; border-radius: 5px; cursor: pointer; }
+.fold:hover { color: var(--color-neutral-200); background: rgba(255, 255, 255, 0.06); }
+.convRow td { vertical-align: middle; }
+.convTitle { overflow: hidden; text-overflow: ellipsis; max-width: 560px; }
+.convLatest { margin-top: 2px; font-size: 12px; color: var(--color-neutral-500); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 560px; }
+.innerRow td { background: rgba(255, 255, 255, 0.02); }
+.innerRow td:first-child { padding-left: 34px; }
 .num { text-align: right; color: var(--color-neutral-400); font-variant-numeric: tabular-nums; }
 th.num { text-align: right; }
 .verdict { display: inline-flex; align-items: center; gap: 6px; color: var(--color-neutral-200); }
