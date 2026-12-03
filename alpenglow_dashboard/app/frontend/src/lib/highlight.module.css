@@ -1,0 +1,29 @@
+/* Syntax colours for highlight.js output, tuned for the dark surface. Scoped
+ * under .hl (:global hljs-* classes) so they don't leak into the rest of the app. */
+
+.hl :global(.hljs-keyword),
+.hl :global(.hljs-selector-tag),
+.hl :global(.hljs-built_in),
+.hl :global(.hljs-meta .hljs-keyword) { color: #c4a7ff; }
+.hl :global(.hljs-string),
+.hl :global(.hljs-regexp),
+.hl :global(.hljs-addition) { color: #a5d6a7; }
+.hl :global(.hljs-number),
+.hl :global(.hljs-literal),
+.hl :global(.hljs-symbol) { color: #f6c177; }
+.hl :global(.hljs-comment),
+.hl :global(.hljs-quote) { color: #7d8293; font-style: italic; }
+.hl :global(.hljs-title),
+.hl :global(.hljs-title.function_),
+.hl :global(.hljs-section) { color: #8ec5ff; }
+.hl :global(.hljs-attr),
+.hl :global(.hljs-attribute),
+.hl :global(.hljs-property),
+.hl :global(.hljs-variable),
+.hl :global(.hljs-template-variable) { color: #f0a6c9; }
+.hl :global(.hljs-type),
+.hl :global(.hljs-title.class_),
+.hl :global(.hljs-params) { color: #e7d8b0; }
+.hl :global(.hljs-meta),
+.hl :global(.hljs-bullet),
+.hl :global(.hljs-tag) { color: #9ab0c4; }

@@ -782,7 +782,14 @@ _MOCK_RESULTS = {
     "5a1b2c3d4e02": (
         "Done: the healthcheck now asks `/api/v1/health` with Node's `fetch`, and falls back to the old `wget` on `/`.\n\n"
         "- I also added `start_period: 20s`, since the first check ran before migrations finished.\n"
-        "- The diff is below. It isn't pushed anywhere until you open a pull request from it."
+        "- The diff is below. It isn't pushed anywhere until you open a pull request from it.\n\n"
+        "The new check:\n\n"
+        "```yaml\n"
+        "healthcheck:\n"
+        "  test: [\"CMD-SHELL\", \"node -e \\\"fetch('http://localhost:3000/api/v1/health')\\\" || wget -q --spider http://localhost:3000/\"]\n"
+        "  interval: 30s\n"
+        "  start_period: 20s  # migrations\n"
+        "```"
     ),
     "7c2e91d04ab5": (
         "Immich's server ran out of memory at 2:14 AM Mountain (09:14 UTC) while generating thumbnails for a big "

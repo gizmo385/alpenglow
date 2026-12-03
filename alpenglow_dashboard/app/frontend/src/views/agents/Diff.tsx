@@ -1,46 +1,12 @@
 /* A unified diff (git diff output) shown file by file, unified or side by
- * side, with syntax highlighting picked from each file's extension.
- *
- * highlight.js escapes the code it's given and returns only its own <span>s,
- * so setting its output as HTML can't inject markup from the diff. */
+ * side, with syntax highlighting picked from each file's extension
+ * (lib/highlight.ts, whose output is safe to set as HTML). */
 
 import { type ReactNode, useMemo, useState } from "react";
 import { CaretDownIcon, CaretRightIcon, ColumnsIcon, RowsIcon } from "@phosphor-icons/react";
-import hljs from "highlight.js/lib/core";
-import bash from "highlight.js/lib/languages/bash";
-import css from "highlight.js/lib/languages/css";
-import dockerfile from "highlight.js/lib/languages/dockerfile";
-import go from "highlight.js/lib/languages/go";
-import ini from "highlight.js/lib/languages/ini";
-import javascript from "highlight.js/lib/languages/javascript";
-import json from "highlight.js/lib/languages/json";
-import markdown from "highlight.js/lib/languages/markdown";
-import python from "highlight.js/lib/languages/python";
-import rust from "highlight.js/lib/languages/rust";
-import sql from "highlight.js/lib/languages/sql";
-import typescript from "highlight.js/lib/languages/typescript";
-import xml from "highlight.js/lib/languages/xml";
-import yaml from "highlight.js/lib/languages/yaml";
-
+import { highlight, languageOf } from "../../lib/highlight";
+import hlStyles from "../../lib/highlight.module.css";
 import styles from "./diff.module.css";
-
-const LANGS = { bash, css, dockerfile, go, ini, javascript, json, markdown, python, rust, sql, typescript, xml, yaml };
-for (const [name, lang] of Object.entries(LANGS)) hljs.registerLanguage(name, lang);
-
-const BY_EXT: Record<string, string> = {
-  py: "python", ts: "typescript", tsx: "typescript", js: "javascript", jsx: "javascript", mjs: "javascript",
-  cjs: "javascript", json: "json", yaml: "yaml", yml: "yaml", sh: "bash", bash: "bash", css: "css", go: "go",
-  rs: "rust", sql: "sql", md: "markdown", html: "xml", xml: "xml", svg: "xml", toml: "ini", ini: "ini",
-  conf: "ini", env: "bash", example: "bash",
-};
-
-export function languageOf(path: string): string | null {
-  const base = path.split("/").pop() ?? "";
-  if (/^Dockerfile/i.test(base) || /\.dockerfile$/i.test(base)) return "dockerfile";
-  if (/^\.?env(\.|$)/.test(base)) return "bash";
-  const ext = base.includes(".") ? base.split(".").pop()!.toLowerCase() : "";
-  return BY_EXT[ext] ?? null;
-}
 
 type Line = { kind: "ctx" | "add" | "del"; text: string; old?: number; new?: number };
 type Hunk = { header: string; lines: Line[] };
@@ -109,9 +75,7 @@ function highlighter(lang: string | null): (text: string) => string {
   return (text) => {
     let out = cache.get(text);
     if (out === undefined) {
-      out = lang
-        ? hljs.highlight(text, { language: lang, ignoreIllegals: true }).value
-        : text.replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
+      out = highlight(text, lang);
       cache.set(text, out);
     }
     return out;
@@ -214,7 +178,7 @@ export function Diff({ diff, title, children }: { diff: string; title: string; c
     }
   };
   return (
-    <div className={styles.diff}>
+    <div className={`${styles.diff} ${hlStyles.hl}`}>
       <div className={styles.head}>
         <div className="card-kicker">{title}</div>
         <span className={styles.summary}>
