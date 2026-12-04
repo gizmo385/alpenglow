@@ -235,25 +235,27 @@ function RunRow({ run, agent, inner }: { run: AgentRun; agent: AgentInfo | undef
       aria-label={`Run ${run.id}: ${run.title}`}
     >
       <td className={styles.runId}>{run.id}</td>
-      <td>
+      <td className={styles.colStatus}>
         <RunStatusPill status={run.status} />
       </td>
-      <td>
+      <td className={styles.colAgent}>
         <span className={styles.runAgent}>
           <AgentIcon name={run.profile} size={14} /> {agentTitle(run.profile)}
         </span>
       </td>
-      <td className={styles.runInput}>{run.title || "—"}</td>
-      <td>
+      <td className={styles.runInput} title={run.title || undefined}>
+        <div className={styles.cardText}>{run.title || "—"}</div>
+      </td>
+      <td className={styles.colTrigger}>
         <Trigger {...triggerOf(run)} />
       </td>
-      <td className={styles.num} title={new Date(run.createdAt).toLocaleString()}>
+      <td className={`${styles.num} ${styles.colStarted}`} title={new Date(run.createdAt).toLocaleString()}>
         {relativeAgo(run.createdAt)}
       </td>
-      <td className={styles.num}>{took(run)}</td>
-      <td className={styles.num}>{run.turns ?? "—"}</td>
-      <td className={styles.num}>{cost(run.costUsd)}</td>
-      <td>
+      <td className={`${styles.num} ${styles.colExtra}`}>{took(run)}</td>
+      <td className={`${styles.num} ${styles.colExtra}`}>{run.turns ?? "—"}</td>
+      <td className={`${styles.num} ${styles.colExtra}`}>{cost(run.costUsd)}</td>
+      <td className={styles.colResult}>
         {run.status === "failed" ? <span className={styles.errText}>Failed</span> : <Verdict run={run} agent={agent} />}
       </td>
     </tr>
@@ -321,30 +323,32 @@ function ConversationRows({ runs, agent }: { runs: AgentRun[]; agent: AgentInfo 
             <ChatsIcon size={13} /> {runs.length} runs
           </button>
         </td>
-        <td>
+        <td className={styles.colStatus}>
           <RunStatusPill status={latest.status} />
         </td>
-        <td>
+        <td className={styles.colAgent}>
           <span className={styles.runAgent}>
             <AgentIcon name={latest.profile} size={14} /> {agentTitle(latest.profile)}
           </span>
         </td>
         <td className={styles.runInput}>
-          <div className={styles.convTitle}>{first.title || "—"}</div>
-          <div className={styles.convLatest}>
+          <div className={styles.cardText} title={first.title || undefined}>
+            {first.title || "—"}
+          </div>
+          <div className={styles.convLatest} title={latest.title || undefined}>
             {replies} {replies === 1 ? "reply" : "replies"} · latest: {latest.title || "—"}
           </div>
         </td>
-        <td>
+        <td className={styles.colTrigger}>
           <Trigger {...triggerOf(first)} />
         </td>
-        <td className={styles.num} title={new Date(latest.createdAt).toLocaleString()}>
+        <td className={`${styles.num} ${styles.colStarted}`} title={new Date(latest.createdAt).toLocaleString()}>
           {relativeAgo(latest.createdAt)}
         </td>
-        <td className={styles.num}>{runs.some((r) => r.startedAt) ? duration(secs) : "—"}</td>
-        <td className={styles.num}>{turns || "—"}</td>
-        <td className={styles.num}>{cost(spent)}</td>
-        <td>
+        <td className={`${styles.num} ${styles.colExtra}`}>{runs.some((r) => r.startedAt) ? duration(secs) : "—"}</td>
+        <td className={`${styles.num} ${styles.colExtra}`}>{turns || "—"}</td>
+        <td className={`${styles.num} ${styles.colExtra}`}>{cost(spent)}</td>
+        <td className={styles.colResult}>
           {latest.status === "failed" ? (
             <span className={styles.errText}>Failed</span>
           ) : (
@@ -486,7 +490,7 @@ export function Agents() {
 
   if (data && !data.enabled) {
     return (
-      <div className={`${views.page} ${views.wide}`}>
+      <div className={views.page}>
         <div className={views.pageHead}>
           <div>
             <h1>Agents</h1>
@@ -508,7 +512,7 @@ export function Agents() {
   const runFor = agents.find((a) => a.name === params.get("run") && a.triggers.manual);
 
   return (
-    <div className={`${views.page} ${views.wide}`}>
+    <div className={views.page}>
       <div className={views.pageHead}>
         <div>
           <h1>Agents</h1>
@@ -580,15 +584,15 @@ export function Agents() {
         <table className={styles.runsTable}>
           <thead>
             <tr>
-              <th>Run</th>
+              <th className={styles.runId}>Run</th>
               <th>Status</th>
               <th>Agent</th>
-              <th>Card</th>
+              <th className={styles.runInput}>Card</th>
               <th>Started by</th>
               <th className={styles.num}>Started</th>
-              <th className={styles.num}>Took</th>
-              <th className={styles.num}>Turns</th>
-              <th className={styles.num}>Cost</th>
+              <th className={`${styles.num} ${styles.colExtra}`}>Took</th>
+              <th className={`${styles.num} ${styles.colExtra}`}>Turns</th>
+              <th className={`${styles.num} ${styles.colExtra}`}>Cost</th>
               <th>Result</th>
             </tr>
           </thead>

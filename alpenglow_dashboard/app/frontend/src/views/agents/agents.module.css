@@ -91,12 +91,44 @@
 .runRow:last-child td { border-bottom: none; }
 .runId { font-family: var(--font-mono); color: var(--color-neutral-500); font-size: 12px; }
 .runAgent { display: inline-flex; align-items: center; gap: 8px; color: var(--color-neutral-200); }
-.runInput { color: var(--color-text); }
+/* The Card column takes whatever width the other columns leave, and its text
+   ends in an ellipsis instead of widening the table (full text on hover). The
+   max-width: 0 stops its content from setting the column's minimum width. */
+.runInput { color: var(--color-text); width: 100%; max-width: 0; min-width: 240px; }
+.cardText { overflow: hidden; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; white-space: normal; overflow-wrap: anywhere; }
+/* Laptop widths: Took, Turns and Cost give their room to the Card column
+   (the run page still shows them). */
+@media (max-width: 1600px) {
+  .runsTable .colExtra { display: none; }
+}
+/* Phone: each run is a small stacked block instead of a ten-column row:
+   status, agent and age on top, the card text across the full width, then
+   who started it and the result. */
+@media (max-width: 720px) {
+  .runsTable thead { display: none; }
+  .runsTable tr.runRow {
+    display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center;
+    column-gap: 10px; row-gap: 6px; padding: 11px 14px;
+    border-bottom: 1px solid color-mix(in srgb, var(--color-divider) 60%, transparent);
+  }
+  .runsTable tr.runRow:last-child { border-bottom: none; }
+  .runsTable tr.runRow td { padding: 0; border: none; background: none; white-space: normal; }
+  .runsTable tr.runRow:hover { background: color-mix(in srgb, var(--color-neutral-900) 60%, transparent); }
+  .runsTable tr.innerRow { background: rgba(255, 255, 255, 0.02); padding-left: 28px; }
+  .runsTable tr.runRow .colStatus { grid-row: 1; grid-column: 1; }
+  .runsTable tr.runRow .colAgent { grid-row: 1; grid-column: 2; }
+  .runsTable tr.runRow .colStarted { grid-row: 1; grid-column: 3; }
+  .runsTable tr.runRow .runInput { grid-row: 2; grid-column: 1 / -1; width: auto; max-width: none; min-width: 0; }
+  .runsTable tr.runRow .colTrigger { grid-row: 3; grid-column: 1 / 3; justify-self: start; }
+  .runsTable tr.runRow .colResult { grid-row: 3; grid-column: 3; justify-self: end; }
+  .runsTable tr.runRow:not(.convRow) .runId { display: none; }
+  .runsTable tr.convRow .runId { grid-row: 4; grid-column: 1 / -1; }
+  .runsTable tr.runRow .colResult:empty { display: none; }
+}
 .fold { display: inline-flex; align-items: center; gap: 5px; padding: 2px 4px; margin-left: -4px; font: inherit; color: inherit; background: none; border: 0; border-radius: 5px; cursor: pointer; }
 .fold:hover { color: var(--color-neutral-200); background: rgba(255, 255, 255, 0.06); }
 .convRow td { vertical-align: middle; }
-.convTitle { overflow: hidden; text-overflow: ellipsis; max-width: 560px; }
-.convLatest { margin-top: 2px; font-size: 12px; color: var(--color-neutral-500); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 560px; }
+.convLatest { margin-top: 2px; font-size: 12px; color: var(--color-neutral-500); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .innerRow td { background: rgba(255, 255, 255, 0.02); }
 .innerRow td:first-child { padding-left: 34px; }
 .num { text-align: right; color: var(--color-neutral-400); font-variant-numeric: tabular-nums; }
