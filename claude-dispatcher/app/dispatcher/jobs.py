@@ -178,6 +178,13 @@ def command(profile: Profile, broker_token: str | None = None, resume: str | Non
     ]
     if disallowed := [t for t in RISKY_TOOLS if t not in profile.allowed_tools]:
         cmd += ["--disallowedTools", ",".join(disallowed)]
+    if "WebFetch" in profile.allowed_tools:
+        # WebFetch asks Anthropic whether a domain is safe before fetching it,
+        # which the egress proxy refuses (only the model relay reaches
+        # api.anthropic.com), so every fetch would fail. The proxy's allowlist
+        # is what limits where a job can go. A flag, because Claude Code
+        # ignores this key in settings files inside the launch folder.
+        cmd += ["--settings", json.dumps({"skipWebFetchPreflight": True})]
     if broker_token:
         cmd += ["--mcp-config", json.dumps(mcp_config(profile, broker_token)), "--strict-mcp-config"]
     if profile.model:
