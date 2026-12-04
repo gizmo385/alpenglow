@@ -615,6 +615,18 @@ def test_set_exits_2_when_the_registry_fails_some_other_way(repo, monkeypatch, c
     assert main(["--root", str(repo), "set", "vabene1111/recipes", "9.9.9"]) == 2
 
 
+def test_set_says_when_the_registry_cant_be_reached(repo, capsys, monkeypatch):
+    # A sandbox with no route to the registry (or a proxy that refuses it):
+    # a one-line error, not a traceback.
+    def urlopen(req, timeout=None):
+        raise urllib.error.URLError("Tunnel connection failed: 403 Forbidden")
+
+    monkeypatch.setattr("urllib.request.urlopen", urlopen)
+    assert main(["--root", str(repo), "set", "vabene1111/recipes", "9.9.9"]) == 2
+    err = capsys.readouterr().err
+    assert "couldn't reach registry-1.docker.io for vabene1111/recipes: Tunnel connection failed" in err
+
+
 def test_adopt_all_adopts_unlisted_images_and_reports_failures(repo):
     write(repo, "beszel/compose.yaml", """
         services:

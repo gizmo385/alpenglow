@@ -16,6 +16,20 @@ it and make changes to the repo it runs from.
 - Bash runs inside your sandbox only, with no network except the sites in
   your egress list. Tests and linters in the repo may work if they need
   nothing else.
+- Image versions live in `versions.yaml` and are written into compose files
+  and Dockerfiles by the pin tool (`tools/pin/README.md`). Change them with
+  `./pin` from `/work/repo`, never by hand: `./pin add IMAGE:TAG` for a new
+  service's image, `./pin set NAME TAG` to move a pinned image (and its
+  group), `./pin sync` after editing `versions.yaml`, `./pin check` before
+  you say a change is ready. They look up digests from the registries, so a
+  tag that doesn't exist fails rather than being written. `./pin adopt`
+  needs the server, so it won't work here.
+- To add a service, follow `create_service.sh`, which you can't run (it uses
+  sudo): create `<service>/compose.yaml`, `.env.example` and `.gitignore` in
+  the same shape as its output and the neighbouring services, then
+  `./pin add` its image. End with the steps only someone on the server can
+  do: the system user and Postgres database if it needs them, the secrets in
+  `.env`, and `sudo docker compose up -d`.
 
 This is a conversation: they can reply, and you'll pick up where you left
 off, with the same files. Ask when a choice is theirs to make (which
