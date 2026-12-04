@@ -9,6 +9,7 @@ import datetime as dt
 import hmac
 import logging
 import os
+import re
 from pathlib import Path
 
 import docker
@@ -237,9 +238,16 @@ class Dispatcher:
                 result = self._keep_session(session_id, run_id, result)
             return result
 
-    async def pull_request(self, session_id: str, requested_by: str | None) -> tuple[int, str, dict | None]:
+    async def pull_request(
+        self, session_id: str, requested_by: str | None, title: str | None = None,
+        description: str | None = None, link: str | None = None,
+    ) -> tuple[int, str, dict | None]:
         """Open a draft pull request from a session's changes, or add them
-        to the one it already has. Started by a person on the run page."""
+        to the one it already has. Started by a person on the run page, who
+        may have written the title and description (a new pull request only:
+        an existing one keeps its own). Without them they come from what was
+        asked. Either way a footer says where it came from, linking to the
+        conversation at ``link``."""
         sess = self.store.get_session(session_id)
         if sess is None:
             return 404, "no such session", None
@@ -259,16 +267,22 @@ class Dispatcher:
             return 409, "this conversation has no repo copy", None
         repo, commit = started.split("@", 1)
         first = runs[0]
-        title = (first.request or first.title or "Changes from the assistant").strip().splitlines()[0][:120]
-        asks = "\n".join(f"- {(r.request or r.title or '').strip().splitlines()[0][:200]}" for r in runs if r.request)
+        title = (title or "").strip().splitlines()[0][:120] if (title or "").strip() else ""
+        title = title or (first.request or first.title or "Changes from the assistant").strip().splitlines()[0][:120]
+        description = (description or "").strip()
+        if not description:
+            asks = "\n".join(f"- {(r.request or r.title or '').strip().splitlines()[0][:200]}" for r in runs if r.request)
+            description = f"What was asked:\n\n{asks}"
+        conversation = f"[conversation]({link})" if link and re.fullmatch(r"https?://[^\s()<>]+", link) else "conversation"
         body = "\n".join([
-            f"Opened by {requested_by or 'someone'} from a conversation with the {profile.name} agent "
-            f"(session `{session_id}`), started from `{started}`.",
+            description[:60000],
             "",
-            "What was asked:",
-            asks,
+            "---",
+            f"Written by Claude (the {profile.name} agent) in a sandbox: review it like any outside contribution. "
+            f"Opened by {requested_by or 'someone'} from this {conversation} "
+            f"(session `{session_id}`, started from `{started}`).",
             "",
-            "Written by an agent in a sandbox: review it like any outside contribution.",
+            "🤖 Generated with [Claude Code](https://claude.com/claude-code)",
         ])
         try:
             pr = await asyncio.to_thread(
@@ -732,7 +746,9 @@ def create_app(dispatcher: Dispatcher | None = None, secret: str | None = None, 
         except ValueError:
             body = {}
         by = body.get("requested_by") if isinstance(body, dict) and isinstance(body.get("requested_by"), str) else None
-        code, why, pr = await d.pull_request(session_id, by)
+        text = {k: body.get(k) if isinstance(body, dict) and isinstance(body.get(k), str) else None
+                for k in ("title", "description", "link")}
+        code, why, pr = await d.pull_request(session_id, by, **text)
         if pr is None:
             raise HTTPException(status_code=code, detail=why)
         return pr

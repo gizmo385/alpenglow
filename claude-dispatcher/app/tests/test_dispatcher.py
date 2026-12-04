@@ -1590,6 +1590,18 @@ def test_opening_a_pull_request_from_a_session(tmp_path, monkeypatch):
     sess = d.store.get_session(run.session_id)
     assert (sess.pr_number, sess.pr_url) == (9, "https://github.com/gizmo385/alpenglow/pull/9")
 
+    # A title and description written in the dialog replace the defaults; the footer stays.
+    d.store.set_pull_request(run.session_id, None, None)
+    link = "https://dash.example/agents/runs/" + run.id
+    asyncio.run(d.pull_request(run.session_id, "chris", "My title\nignored", "My **description**", link))
+    call = d.github.calls[-1]
+    assert call["title"] == "My title" and call["body"].startswith("My **description**\n")
+    assert f"[conversation]({link})" in call["body"] and "Generated with [Claude Code]" in call["body"]
+    assert "What was asked" not in call["body"]
+    asyncio.run(d.pull_request(run.session_id, "chris", None, None, "javascript:alert(1)"))
+    assert "javascript:" not in d.github.calls[-1]["body"]
+    d.store.set_pull_request(run.session_id, 9, "https://github.com/gizmo385/alpenglow/pull/9")
+
     # The next click updates the same one.
     assert asyncio.run(d.pull_request(run.session_id, "chris"))[1] == "updated"
     assert d.github.calls[-1]["existing"] == 9

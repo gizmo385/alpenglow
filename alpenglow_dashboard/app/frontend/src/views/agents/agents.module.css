@@ -262,3 +262,10 @@ th.num { text-align: right; }
 .prRow { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; padding: 8px 0 2px; }
 .prRow .stepNote { margin-left: auto; }
 .prLink { display: inline-flex; align-items: center; gap: 6px; font-size: 13px; font-weight: 500; }
+
+/* ── pull request dialog: Write / Preview ── */
+.fieldTabs { display: flex; align-items: center; gap: 4px; }
+.fieldTabs .fieldLabel { margin-right: auto; }
+.fieldTabs .btn { padding: 2px 9px; font-size: 12.5px; }
+.tabOn { color: var(--color-neutral-100); background: var(--color-bg); }
+.prPreview { height: 17.5em; overflow-y: auto; font-size: 13px; }
