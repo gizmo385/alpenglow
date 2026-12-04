@@ -150,11 +150,11 @@ export const api = {
   },
   startAgentRun: (name: string, request: string, session?: string) =>
     mutate<{ id: string }>(`/api/agents/${encodeURIComponent(name)}/runs`, "POST", session ? { request, session } : { request }),
-  pullRequest: (session: string) =>
+  pullRequest: (session: string, text: { title?: string; description?: string; link?: string } = {}) =>
     mutate<{ number: number; url: string; created: boolean }>(
       `/api/agents/sessions/${encodeURIComponent(session)}/pull-request`,
       "POST",
-      {},
+      text,
     ),
   approveSite: (session: string, host: string) =>
     mutate<{ ok: boolean; detail: string }>(`/api/agents/sessions/${encodeURIComponent(session)}/sites`, "POST", { host }),

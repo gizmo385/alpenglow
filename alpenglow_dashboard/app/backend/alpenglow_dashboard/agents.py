@@ -185,8 +185,17 @@ async def start_run(name: str, body: StartRun, request: Request) -> dict:
     return await _call("POST", "/runs", body=payload)
 
 
+class OpenPullRequest(BaseModel):
+    # Written in the dialog; used for a new pull request only. Blank: the
+    # dispatcher derives them from what was asked.
+    title: str | None = None
+    description: str | None = None
+    # The conversation's page, for the footer.
+    link: str | None = None
+
+
 @router.post("/sessions/{session_id}/pull-request")
-async def pull_request(session_id: str, request: Request) -> dict:
+async def pull_request(session_id: str, request: Request, body: OpenPullRequest | None = None) -> dict:
     if not re.fullmatch(r"[0-9a-f]{12}", session_id):
         raise HTTPException(status_code=404, detail="Not found.")
     if mock.mock_enabled():
@@ -194,8 +203,8 @@ async def pull_request(session_id: str, request: Request) -> dict:
     if not dispatcher_token():
         raise HTTPException(status_code=409, detail="Not connected to the claude-dispatcher.")
     identity = getattr(request.state, "identity", None)
-    return await _call("POST", f"/sessions/{session_id}/pull-request",
-                       body={"requested_by": identity.user if identity else None})
+    payload = {"requested_by": identity.user if identity else None, **(body.model_dump() if body else {})}
+    return await _call("POST", f"/sessions/{session_id}/pull-request", body=payload)
 
 
 class ApproveSite(BaseModel):
