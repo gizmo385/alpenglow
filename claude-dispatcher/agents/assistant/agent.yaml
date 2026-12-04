@@ -4,8 +4,9 @@
 #
 # It works on a copy of what's committed (no .env files) and can't push: its
 # changes show on the run page as a diff, and a person opens a pull request
-# from there (README "Pull requests"). Its egress is the model API plus docs sites;
-# WebSearch runs on Anthropic's side, so it needs none.
+# from there (README "Pull requests"). Its egress is the model API, GitHub, docs
+# sites and the container registries ./pin reads; WebSearch runs on
+# Anthropic's side, so it needs none.
 description: Answers questions about the home server and makes changes in a copy of its repo. Replies continue the conversation.
 tools: [Read, Grep, Glob, Edit, Write, MultiEdit, Bash, WebSearch, WebFetch]
 egress:
@@ -14,6 +15,13 @@ egress:
   - docs.docker.com
   - docs.python.org
   - developer.mozilla.org
+  # Container registries, read-only (no credentials): ./pin set and ./pin add
+  # look up tags and digests here.
+  - registry-1.docker.io
+  - auth.docker.io
+  - ghcr.io
+  - lscr.io
+  - quay.io
 limits:
   max_turns: 60
   timeout_minutes: 30

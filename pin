@@ -6,6 +6,13 @@ ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 UV_VERSION=0.13.7
 CACHE="${XDG_CACHE_HOME:-$HOME/.cache}/pin"
 
+# PIN_PYTHON: a Python that already has pin's dependencies (the agent job
+# image sets it). Run pin's code from this checkout with it; nothing is fetched.
+if [[ -n "${PIN_PYTHON:-}" ]]; then
+    export PYTHONPATH="$ROOT/tools/pin/src${PYTHONPATH:+:$PYTHONPATH}"
+    exec "$PIN_PYTHON" -c 'import sys; from pin.cli import main; sys.exit(main())' --root "$ROOT" "$@"
+fi
+
 # Use uv from PATH, or fetch a private copy for a user who doesn't have it.
 if command -v uv >/dev/null 2>&1; then
     UV=uv

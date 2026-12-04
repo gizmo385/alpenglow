@@ -17,6 +17,10 @@ and skips the `exclude` directories.
 Run it from anywhere in the repo with the `./pin` wrapper. It uses
 [uv](https://docs.astral.sh/uv/) from `PATH`, or downloads the version it pins
 into `~/.cache/pin` if there isn't one. Each user's environment lives there too.
+With `PIN_PYTHON` set to a Python that has pin's dependencies, it runs pin's
+code from the checkout with that instead and fetches nothing; the agent job
+image (`claude-dispatcher/job/Dockerfile`) sets it, so agents can run `./pin`
+on their repo copy.
 
 ## Commands
 

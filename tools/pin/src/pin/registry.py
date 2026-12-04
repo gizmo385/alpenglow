@@ -9,6 +9,7 @@ That digest is the multi-arch index digest when the tag has one, which is what
 
 from __future__ import annotations
 
+import functools
 import json
 import re
 import urllib.error
@@ -29,6 +30,24 @@ MANIFEST_TYPES = ", ".join(
 )
 
 _CHALLENGE_RE = re.compile(r'(\w+)="([^"]*)"')
+
+
+def _reachable(fn):
+    """Network failures (no DNS, refused by a proxy, timed out) as a
+    RegistryError naming the image, not a traceback."""
+
+    @functools.wraps(fn)
+    def wrapper(name: str, *args, **kwargs):
+        try:
+            return fn(name, *args, **kwargs)
+        except RegistryError:
+            raise
+        except (urllib.error.URLError, OSError) as err:
+            reason = getattr(err, "reason", None) or err
+            host = split_name(parse_ref(name).name)[0]
+            raise RegistryError(f"couldn't reach {host} for {name}: {reason}") from err
+
+    return wrapper
 
 
 class RegistryError(Exception):
@@ -76,6 +95,7 @@ def _token(host: str, repo: str, timeout: float) -> str | None:
     return body.get("token") or body.get("access_token")
 
 
+@_reachable
 def resolve_digest(name: str, tag: str, timeout: float = 20.0) -> str:
     """The digest ``name:tag`` points at right now."""
     host, repo = split_name(parse_ref(name).name)
@@ -102,6 +122,7 @@ def resolve_digest(name: str, tag: str, timeout: float = 20.0) -> str:
 _LINK_RE = re.compile(r"<([^>]+)>")
 
 
+@_reachable
 def list_tags(name: str, timeout: float = 20.0) -> list[str]:
     """Every tag of ``name``, in the order the registry lists them (paginated)."""
     host, repo = split_name(parse_ref(name).name)
