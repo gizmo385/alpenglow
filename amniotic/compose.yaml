@@ -2,7 +2,7 @@ services:
   amniotic:
     container_name: amniotic
     hostname: amniotic
-    image: fmtr/amniotic:v1.10.3@sha256:12ff3c67ff2b29d0058bcfceaf687a2dbeaec754028b5a10b33750a9ff63347f 
+    image: fmtr/amniotic:v1.10.4@sha256:3f5f368d01f96886305edb39c9c35b7b64a2c9a9c502f43216f9dd9259417996 
     restart: unless-stopped
 
     # Expose container port to host

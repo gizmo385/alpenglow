@@ -88,8 +88,8 @@ images:
     tag: 0.44.0
     digest: sha256:7da31d62e6c46ee8b61280f872801e429ec6f3db81bb23aca11c83863939cade
   ghcr.io/music-assistant/server:
-    tag: 2.10.14
-    digest: sha256:7a2c25e78ed47ee2752c6b6e0667e561f9c40195dd1f017d0adf20dedb7ad8e0
+    tag: 2.10.15
+    digest: sha256:cb79972cb4b0ee5bc34430fdfc068d0b28cf839922a5999cb8e22166c9a56cb8
   jellyfin/jellyfin:
     tag: '12.4'
     digest: sha256:fea863d0cd9ec445985d9c75fc6ed64e38a1d2766cf0c250a33d553f4fc1b771
@@ -127,8 +127,8 @@ images:
     tag: v1.4.0
     digest: sha256:bd849cd5e0f7f89bf38943d7988c5facfd603d9813c4c089fcff8ed121f718bb
   fmtr/amniotic:
-    tag: v1.10.3
-    digest: sha256:12ff3c67ff2b29d0058bcfceaf687a2dbeaec754028b5a10b33750a9ff63347f
+    tag: v1.10.4
+    digest: sha256:3f5f368d01f96886305edb39c9c35b7b64a2c9a9c502f43216f9dd9259417996
   grafana/alloy:
     tag: v1.22.0
     digest: sha256:9acc2529bc1edb7f5b2bd801dd8334ebc80c158e3a9e5526ecd7c9a273d43189
@@ -148,8 +148,8 @@ images:
     tag: 35.0.3
     digest: sha256:8b59ac6b521409e84ae084429f1cc9e4b381aa39d836ac38f7a03e9fb913fd9f
   ollama/ollama:
-    tag: 0.40.19
-    digest: sha256:7e8c7ba387b11b09dcce1eff1118b1ab433564ed263434a7730c209f2ee346f4
+    tag: 0.40.20
+    digest: sha256:41533952898761147bfd18506b99c9a0481121ac9a2d9c006c9c53a8e9153535
     policy: auto-eligible
     auto:
       max_bump: major
@@ -162,8 +162,8 @@ images:
     tag: 2.1.2-alpine
     digest: sha256:75d6662dee52c947dc9dd9c29f1d8d7ffef78ddaf38001caa09755681e8bbc98
   twentycrm/twenty:
-    tag: v2.65.0
-    digest: sha256:12ba515d431a7bc24b843fc7d9f4888ae432969023dea4d5c00c7c19f2545f9f
+    tag: v2.66.2
+    digest: sha256:5da2d4850bdeca70e1600b7bbab2dde698a278c61bfc9c923f55f05785c91a7f
   ghcr.io/immich-app/immich-server:
     tag: v3.4.2
     digest: sha256:fc880c1bf665b4aab1e74c15e56ab871225989cd546536e6b77e771869af06bd
@@ -200,28 +200,28 @@ images:
     tag: v2.1.20
     digest: sha256:9d4e4c1408f71f669ffdc34836d801442dddd7c176838c6d129938d2c1bd95b1
   signoz/signoz:
-    tag: v0.152.0
-    digest: sha256:27ed50b3a022f72646675082c65b3011a00df28568488faada71a664651e5387
+    tag: v0.153.0
+    digest: sha256:61dd615805faeb916f71179d8f0d673b92abe1d2b721e2af565a2d69d203015e
     compatibility:
       - signoz/signoz-otel-collector (versioned separately; check the release notes for the collector version SigNoz expects)
       - signoz/ingester/ingester.yaml and signoz/clickhouse/ (config is hand-maintained since leaving Foundry)
   signoz/signoz-otel-collector:
-    tag: v0.144.19
-    digest: sha256:0d1fbafa9ee8aecc9fead3d577362d04a771158f3622d0e3fcde792017f5faae
+    tag: v0.166.0
+    digest: sha256:304876ba20a1da1f018bc63a0404fc51a4281159585fd1d557ed7de2affffac2
     compatibility:
       - signoz/signoz (versioned separately)
       - signoz/ingester/ingester.yaml
   clickhouse/clickhouse-server:
-    tag: 26.11.5
-    digest: sha256:32c69c954eaaf66b5a37522f9883b918131f126209caa913af97b81f705d2da9
+    tag: 26.11.9
+    digest: sha256:e47ce7b84f9a2308207c2da565311711397310dd70842a673ad157928008ff50
     group: clickhouse
     reason: SigNoz's telemetry store
     compatibility:
       - The ClickHouse version SigNoz supports (SigNoz release notes and issues)
       - signoz/clickhouse/config-0-0.yaml (allow_simdjson must stay 1)
   clickhouse/clickhouse-keeper:
-    tag: 26.11.5
-    digest: sha256:daa150ed49c137a3c4f4f4d1ae07b2ad4cbb2679f8f593b715e20cd328b98989
+    tag: 26.11.9
+    digest: sha256:e8d3a038f1c1cb2c42c712b00036a6735b5e100bb4a2665436c5f4c6a0ef84d8
     group: clickhouse
     reason: Moves with clickhouse/clickhouse-server
   johly/airtrail:
