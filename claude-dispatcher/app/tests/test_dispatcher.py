@@ -353,6 +353,12 @@ def test_container_is_locked_down():
     assert opts["stdin_open"] and "detach" not in opts
 
 
+def test_webfetch_skips_the_domain_check_only_when_it_is_allowed():
+    fetch = command(Profile(name="test", allowed_tools=("Read", "WebFetch")))
+    assert json.loads(fetch[fetch.index("--settings") + 1]) == {"skipWebFetchPreflight": True}
+    assert "--settings" not in command(Profile(name="test", allowed_tools=("Read",)))
+
+
 def test_telemetry_is_opt_in_and_tagged_with_the_run():
     p = Profile(name="test")
     assert "CLAUDE_CODE_ENABLE_TELEMETRY" not in container_options(p, "tok", "claude-job:abc")["environment"]
@@ -1583,6 +1589,18 @@ def test_opening_a_pull_request_from_a_session(tmp_path, monkeypatch):
     assert "Opened by chris" in call["body"] and "- Fix the healthcheck" in call["body"] and call["existing"] is None
     sess = d.store.get_session(run.session_id)
     assert (sess.pr_number, sess.pr_url) == (9, "https://github.com/gizmo385/alpenglow/pull/9")
+
+    # A title and description written in the dialog replace the defaults; the footer stays.
+    d.store.set_pull_request(run.session_id, None, None)
+    link = "https://dash.example/agents/runs/" + run.id
+    asyncio.run(d.pull_request(run.session_id, "chris", "My title\nignored", "My **description**", link))
+    call = d.github.calls[-1]
+    assert call["title"] == "My title" and call["body"].startswith("My **description**\n")
+    assert f"[conversation]({link})" in call["body"] and "Generated with [Claude Code]" in call["body"]
+    assert "What was asked" not in call["body"]
+    asyncio.run(d.pull_request(run.session_id, "chris", None, None, "javascript:alert(1)"))
+    assert "javascript:" not in d.github.calls[-1]["body"]
+    d.store.set_pull_request(run.session_id, 9, "https://github.com/gizmo385/alpenglow/pull/9")
 
     # The next click updates the same one.
     assert asyncio.run(d.pull_request(run.session_id, "chris"))[1] == "updated"

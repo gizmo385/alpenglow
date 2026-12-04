@@ -673,8 +673,8 @@ _MOCK_RUNS = [
     # id, agent, title, status, minutes ago, took (s), turns, cost, verdict
     ("4f1c2a9b7e01", "security", "Servo: 46 open security findings", "running", 2, None, None, None, None),
     ("a83e5d10c2f4", "upgrade", "tandoor: 2.1.3 → 2.1.4", "queued", 1, None, None, None, None),
-    ("5a1b2c3d4e02", "assistant", "Fix it there too, and keep the old path as a fallback", "done", 6, 74, 9, 0.21, None),
-    ("5a1b2c3d4e01", "assistant", "Why does Linkwarden's healthcheck use wget?", "done", 12, 58, 7, 0.16, None),
+    ("5a1b2c3d4e02", "assistant", "Fix it there too, and keep the old path as a fallback in case the API route is missing on older builds of the image we still pin", "done", 6, 74, 9, 0.21, None),
+    ("5a1b2c3d4e01", "assistant", "Why does Linkwarden's healthcheck use wget? It looks like the image ships curl too, and the API has a /health route we could hit instead of the login page", "done", 12, 58, 7, 0.16, None),
     ("7c2e91d04ab5", "ops", "Why did Immich restart last night?", "done", 20, 96, 11, 0.42, None),
     ("dcdeee175c3c", "security", "Servo: 46 open security findings", "done", 55, 212, 14, 0.61, "Waiting on upstream"),
     ("9b20e4c7a1d3", "upgrade", "jellyfin: 10.11.2 → 10.11.4", "done", 180, 141, 9, 0.38, "Easy"),

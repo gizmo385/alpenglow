@@ -15,7 +15,7 @@ services:
   # back to SigNoz's own login, drop the four SIGNOZ_USER_ROOT/IDENTN entries;
   # users, dashboards and API keys are untouched.
   signoz-signoz-0:
-    image: signoz/signoz:v0.152.0@sha256:27ed50b3a022f72646675082c65b3011a00df28568488faada71a664651e5387
+    image: signoz/signoz:v0.153.0@sha256:61dd615805faeb916f71179d8f0d673b92abe1d2b721e2af565a2d69d203015e
     container_name: signoz-signoz-0
     restart: unless-stopped
     # Shared Postgres DSN (SIGNOZ_SQLSTORE_POSTGRES_DSN) and the root user.
@@ -52,7 +52,7 @@ services:
   # OTLP into ClickHouse. Only Alloy talks to it, over signoz-network. Its
   # pipelines are nop until SigNoz pushes config over OpAMP (opamp.yaml).
   ingester:
-    image: signoz/signoz-otel-collector:v0.144.19@sha256:0d1fbafa9ee8aecc9fead3d577362d04a771158f3622d0e3fcde792017f5faae
+    image: signoz/signoz-otel-collector:v0.166.0@sha256:304876ba20a1da1f018bc63a0404fc51a4281159585fd1d557ed7de2affffac2
     restart: unless-stopped
     entrypoint: ["/bin/sh"]
     command:
@@ -74,7 +74,7 @@ services:
   # One-shot: creates and migrates the ClickHouse schema, then exits. Runs on
   # every `up`, so a SigNoz upgrade's migrations happen here.
   signoz-telemetrystore-migrator:
-    image: signoz/signoz-otel-collector:v0.144.19@sha256:0d1fbafa9ee8aecc9fead3d577362d04a771158f3622d0e3fcde792017f5faae
+    image: signoz/signoz-otel-collector:v0.166.0@sha256:304876ba20a1da1f018bc63a0404fc51a4281159585fd1d557ed7de2affffac2
     container_name: signoz-telemetrystore-migrator
     restart: on-failure
     entrypoint: ["/bin/sh"]
@@ -93,7 +93,7 @@ services:
 
   # Telemetry storage (see clickhouse/config-0-0.yaml for the CPU trims).
   signoz-telemetrystore-clickhouse-0-0:
-    image: clickhouse/clickhouse-server:26.11.5@sha256:32c69c954eaaf66b5a37522f9883b918131f126209caa913af97b81f705d2da9
+    image: clickhouse/clickhouse-server:26.11.9@sha256:e47ce7b84f9a2308207c2da565311711397310dd70842a673ad157928008ff50
     container_name: signoz-telemetrystore-clickhouse-0-0
     restart: unless-stopped
     depends_on:
@@ -121,7 +121,7 @@ services:
   # One-shot: fetches SigNoz's histogramQuantile UDF (clickhouse/functions.yaml)
   # into the user-scripts volume.
   signoz-telemetrystore-clickhouse-user-scripts:
-    image: clickhouse/clickhouse-server:26.11.5@sha256:32c69c954eaaf66b5a37522f9883b918131f126209caa913af97b81f705d2da9
+    image: clickhouse/clickhouse-server:26.11.9@sha256:e47ce7b84f9a2308207c2da565311711397310dd70842a673ad157928008ff50
     container_name: signoz-telemetrystore-clickhouse-user-scripts
     restart: on-failure
     command:
@@ -142,7 +142,7 @@ services:
       - signoz-network
 
   signoz-telemetrykeeper-clickhousekeeper-0:
-    image: clickhouse/clickhouse-keeper:26.11.5@sha256:daa150ed49c137a3c4f4f4d1ae07b2ad4cbb2679f8f593b715e20cd328b98989
+    image: clickhouse/clickhouse-keeper:26.11.9@sha256:e8d3a038f1c1cb2c42c712b00036a6735b5e100bb4a2665436c5f4c6a0ef84d8
     container_name: signoz-telemetrykeeper-clickhousekeeper-0
     restart: unless-stopped
     entrypoint:

@@ -83,9 +83,12 @@ def _ms(value: str | None) -> int | None:
     return int(dt.datetime.fromisoformat(value).timestamp() * 1000)
 
 
-def signoz_logs_link(run: dict) -> str:
-    """SigNoz's Logs explorer filtered to one run (``job.id``), over the time
-    it ran with five minutes either side."""
+def signoz_logs_link(run: dict, session_runs: list[dict] | None = None) -> str:
+    """SigNoz's Logs explorer filtered to one run (``job.id``), or to every run
+    of its conversation, over the time they ran with five minutes either side."""
+    runs = [r for r in session_runs or [] if re.fullmatch(r"[0-9a-f]{1,32}", str(r.get("id")))] or [run]
+    ids = ", ".join(f"'{r['id']}'" for r in runs)
+    expression = f"job.id IN ({ids})" if len(runs) > 1 else f"job.id = '{runs[0]['id']}'"
     query = {
         "queryType": "builder",
         "builder": {
@@ -95,7 +98,7 @@ def signoz_logs_link(run: dict) -> str:
                     "queryName": "A",
                     "aggregateOperator": "noop",
                     "aggregateAttribute": {"key": ""},
-                    "filter": {"expression": f"job.id = '{run['id']}'"},
+                    "filter": {"expression": expression},
                     "filters": {"items": [], "op": "AND"},
                     "expression": "A",
                     "disabled": False,
@@ -107,11 +110,13 @@ def signoz_logs_link(run: dict) -> str:
             ],
             "queryFormulas": [],
         },
-        "id": str(uuid.uuid5(uuid.NAMESPACE_URL, run["id"])),
+        "id": str(uuid.uuid5(uuid.NAMESPACE_URL, ids)),
     }
     url = f"{signoz_url()}/logs/logs-explorer?compositeQuery={quote(json.dumps(query, separators=(',', ':')))}"
-    start = _ms(run.get("started_at") or run.get("created_at"))
-    end = _ms(run.get("finished_at")) or int(dt.datetime.now(dt.UTC).timestamp() * 1000)
+    now = int(dt.datetime.now(dt.UTC).timestamp() * 1000)
+    starts = [_ms(r.get("started_at") or r.get("created_at")) for r in runs]
+    start = min((t for t in starts if t), default=None)
+    end = max(_ms(r.get("finished_at")) or now for r in runs)  # unfinished: up to now
     if start:
         pad = 5 * 60 * 1000
         url += f"&startTime={start - pad}&endTime={end + pad}"
@@ -180,8 +185,17 @@ async def start_run(name: str, body: StartRun, request: Request) -> dict:
     return await _call("POST", "/runs", body=payload)
 
 
+class OpenPullRequest(BaseModel):
+    # Written in the dialog; used for a new pull request only. Blank: the
+    # dispatcher derives them from what was asked.
+    title: str | None = None
+    description: str | None = None
+    # The conversation's page, for the footer.
+    link: str | None = None
+
+
 @router.post("/sessions/{session_id}/pull-request")
-async def pull_request(session_id: str, request: Request) -> dict:
+async def pull_request(session_id: str, request: Request, body: OpenPullRequest | None = None) -> dict:
     if not re.fullmatch(r"[0-9a-f]{12}", session_id):
         raise HTTPException(status_code=404, detail="Not found.")
     if mock.mock_enabled():
@@ -189,8 +203,8 @@ async def pull_request(session_id: str, request: Request) -> dict:
     if not dispatcher_token():
         raise HTTPException(status_code=409, detail="Not connected to the claude-dispatcher.")
     identity = getattr(request.state, "identity", None)
-    return await _call("POST", f"/sessions/{session_id}/pull-request",
-                       body={"requested_by": identity.user if identity else None})
+    payload = {"requested_by": identity.user if identity else None, **(body.model_dump() if body else {})}
+    return await _call("POST", f"/sessions/{session_id}/pull-request", body=payload)
 
 
 class ApproveSite(BaseModel):
@@ -251,6 +265,6 @@ async def run(run_id: str) -> dict:
             "agent": agent,
             "session": session,
             "card_url": card_link(one),
-            "logs_url": signoz_logs_link(one),
+            "logs_url": signoz_logs_link(one, (session or {}).get("runs")),
         }
     )

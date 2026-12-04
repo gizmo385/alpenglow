@@ -235,8 +235,11 @@ someone opens a pull request from it. `SESSION_KEEP_DAYS` in `.env` (default
 A session agent with `inputs.repo` can't push. Once someone has read its diff
 on the run page, **Open pull request** there has the dispatcher commit the
 session's repo copy to a `claude/<agent>-<session>` branch and open a draft
-PR; later replies get **Update pull request**, which adds a commit to the same
-branch. It goes through a GitHub App whose key only the dispatcher can read
+PR (the button opens a dialog with a title and description to edit first, and
+the dispatcher adds a footer saying Claude wrote it, with a link to the
+conversation; left blank, they come from what was asked); later replies get
+**Update pull request**, which adds a commit to the same branch and leaves the
+title and description alone. It goes through a GitHub App whose key only the dispatcher can read
 (`app/dispatcher/github_app.py`), with a token for that one repo and only
 contents and pull requests. No job ever gets the key or a token.
 

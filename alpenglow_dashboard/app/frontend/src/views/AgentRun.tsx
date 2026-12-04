@@ -30,6 +30,7 @@ import {
   WrenchIcon,
   PaperPlaneRightIcon,
   UserIcon,
+  XIcon,
 } from "@phosphor-icons/react";
 
 import { ApiError, api } from "../api/client";
@@ -424,18 +425,21 @@ function Changes({
   const [error, setError] = useState<string | null>(null);
   const [note, setNote] = useState<string | null>(null);
   const pr = session.session.prNumber ? { number: session.session.prNumber, url: session.session.prUrl ?? "" } : null;
-  const open = async () => {
+  const [writing, setWriting] = useState(false);
+  const open = async (text: { title?: string; description?: string } = {}) => {
     setSending(true);
     setError(null);
     setNote(null);
     try {
-      const got = await api.pullRequest(session.session.id);
+      const got = await api.pullRequest(session.session.id, { ...text, link: window.location.href });
       setNote(
         got.created ? `Opened draft pull request #${got.number}.` : `Added the latest changes to #${got.number}.`,
       );
+      setWriting(false);
       onChange();
     } catch (e) {
       setError(e instanceof ApiError ? e.detail : "Couldn't open the pull request.");
+      setWriting(false);
     } finally {
       setSending(false);
     }
@@ -461,7 +465,11 @@ function Changes({
                       ? "Adds a commit with the changes since."
                       : "Opens a draft on a claude/ branch for you to review.")}
               </span>
-              <button className="btn btn-primary" onClick={() => void open()} disabled={sending || busy}>
+              <button
+                className="btn btn-primary"
+                onClick={() => (pr ? void open() : setWriting(true))}
+                disabled={sending || busy}
+              >
                 <GitPullRequestIcon size={14} />{" "}
                 {sending ? "Working…" : pr ? "Update pull request" : "Open pull request"}
               </button>
@@ -471,7 +479,114 @@ function Changes({
           )}
         </div>
       </Diff>
+      {writing && (
+        <PullRequestDialog session={session} sending={sending} onClose={() => setWriting(false)} onOpen={open} />
+      )}
     </Card>
+  );
+}
+
+/** The title and description for a new pull request. They start from the
+ *  first request and the agent's last answer, which is usually its suggested
+ *  description; the dispatcher adds the footer (written by Claude, link back
+ *  here). */
+function PullRequestDialog({
+  session,
+  sending,
+  onClose,
+  onOpen,
+}: {
+  session: AgentSession;
+  sending: boolean;
+  onClose: () => void;
+  onOpen: (text: { title: string; description: string }) => Promise<void>;
+}) {
+  const first = session.runs[0];
+  const last = session.runs[session.runs.length - 1];
+  const [title, setTitle] = useState(((first?.request ?? first?.title ?? "").trim().split("\n")[0] ?? "").slice(0, 120));
+  const [description, setDescription] = useState((last?.result ?? "").trim());
+  const [preview, setPreview] = useState(false);
+  const box = useRef<HTMLInputElement>(null);
+
+  useEffect(() => {
+    box.current?.focus();
+    const onKey = (e: KeyboardEvent) => e.key === "Escape" && onClose();
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [onClose]);
+
+  return (
+    <div className={styles.backdrop} onClick={onClose}>
+      <div
+        className={styles.dialog}
+        onClick={(e) => e.stopPropagation()}
+        role="dialog"
+        aria-label="Open pull request"
+      >
+        <div className={styles.dialogHead}>
+          <div>
+            <div className={styles.agentName}>Open pull request</div>
+            <div className={styles.agentMeta}>
+              A draft for you to review. It ends with a note that Claude wrote it, with a link to this conversation.
+            </div>
+          </div>
+          <button className="btn btn-ghost" onClick={onClose} aria-label="Close">
+            <XIcon size={16} />
+          </button>
+        </div>
+        <div className={styles.dialogBody}>
+          <label className={styles.field}>
+            <span className={styles.fieldLabel}>Title</span>
+            <input
+              ref={box}
+              className="input"
+              value={title}
+              maxLength={120}
+              onChange={(e) => setTitle(e.target.value)}
+            />
+          </label>
+          <div className={styles.field}>
+            <div className={styles.fieldTabs}>
+              <span className={styles.fieldLabel}>Description (Markdown). Starts as the agent's last answer.</span>
+              <button
+                className={`btn btn-ghost ${preview ? "" : styles.tabOn}`}
+                onClick={() => setPreview(false)}
+              >
+                Write
+              </button>
+              <button className={`btn btn-ghost ${preview ? styles.tabOn : ""}`} onClick={() => setPreview(true)}>
+                Preview
+              </button>
+            </div>
+            {preview ? (
+              <div className={`input ${styles.prPreview}`}>
+                {description.trim() ? <Markdown text={description} /> : <span className={styles.stepNote}>Nothing to preview.</span>}
+              </div>
+            ) : (
+              <textarea
+                className={`input ${styles.replyBox}`}
+                rows={12}
+                value={description}
+                onChange={(e) => setDescription(e.target.value)}
+              />
+            )}
+          </div>
+        </div>
+        <div className={styles.dialogFoot}>
+          <span className={styles.quota} />
+          <button className="btn btn-ghost" onClick={onClose}>
+            Cancel
+          </button>
+          <button
+            className="btn btn-primary"
+            onClick={() => void onOpen({ title, description })}
+            disabled={sending || !title.trim()}
+          >
+            <GitPullRequestIcon size={14} /> {sending ? "Opening…" : "Open draft"}
+          </button>
+        </div>
+      </div>
+    </div>
   );
 }
 
