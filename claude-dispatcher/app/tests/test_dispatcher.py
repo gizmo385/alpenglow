@@ -353,6 +353,12 @@ def test_container_is_locked_down():
     assert opts["stdin_open"] and "detach" not in opts
 
 
+def test_webfetch_skips_the_domain_check_only_when_it_is_allowed():
+    fetch = command(Profile(name="test", allowed_tools=("Read", "WebFetch")))
+    assert json.loads(fetch[fetch.index("--settings") + 1]) == {"skipWebFetchPreflight": True}
+    assert "--settings" not in command(Profile(name="test", allowed_tools=("Read",)))
+
+
 def test_telemetry_is_opt_in_and_tagged_with_the_run():
     p = Profile(name="test")
     assert "CLAUDE_CODE_ENABLE_TELEMETRY" not in container_options(p, "tok", "claude-job:abc")["environment"]
