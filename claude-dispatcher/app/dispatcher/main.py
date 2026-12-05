@@ -29,6 +29,7 @@ from .cards import (
 from .config import Config, Profile
 from .images import Images
 from .github_app import GitHubApp, GitHubError
+from .holds import SiteHolds
 from .jobs import SITE, JobResult, Runner, SessionIO, new_run_id
 from .sessions import SESSION_ID, SessionFiles
 from .steps import Step
@@ -50,9 +51,13 @@ SESSION_NOTE = (
     "you can't push or open pull requests yourself, but they can open one from the diff once they've read it."
 )
 APPROVALS_NOTE = (
-    "Sites outside your allowlist are refused by your egress proxy. If you need one, say which host and why in "
-    "your final message: {who} can allow it for this conversation, and then you can try again."
+    "Sites outside your allowlist go through your egress proxy, which asks {who} and waits up to a minute for an "
+    "answer, so a request to a new site can be slow. If it's refused, nobody allowed it in time: don't retry it "
+    "or look for a way around it. Say which host and why in your final message; once it's allowed, the "
+    "conversation continues from there."
 )
+# The reply sent for someone who allows a site after the run that wanted it has ended.
+CONTINUE_REPLY = "{host} is allowed now. Carry on from where you stopped."
 
 
 def build_reply_prompt(request: str, requested_by: str | None) -> str:
@@ -157,6 +162,8 @@ class Dispatcher:
         # Runs wait here, queued, for a free slot: one global, one per profile.
         self.slots = asyncio.Semaphore(max_concurrent)
         self.profile_slots = {name: asyncio.Semaphore(p.max_concurrent) for name, p in cfg.profiles.items()}
+        # The sites held for a person in each session's running run.
+        self.live_holds: dict[str, SiteHolds] = {}
 
     async def _move(self, trigger: Trigger, bucket: str) -> None:
         if not bucket:
@@ -201,10 +208,12 @@ class Dispatcher:
                 state = self.sessions.load(session_id) if sess and sess.claude_session else None
                 approved = (tuple(site["host"] for site in self.store.session_sites(session_id))
                             if profile.approvals else ())
+                denied = (tuple(site["host"] for site in self.store.session_blocked_sites(session_id))
+                          if profile.approvals else ())
                 if state is not None:
-                    io = SessionIO(resume=sess.claude_session, state=state, approved=approved)
+                    io = SessionIO(resume=sess.claude_session, state=state, approved=approved, denied=denied)
                 else:
-                    io = SessionIO(approved=approved)
+                    io = SessionIO(approved=approved, denied=denied)
                     # Nothing to resume: start over, with what was said so
                     # far if this isn't the first message.
                     recap = build_recap(self.store.session_runs(session_id), run_id)
@@ -228,10 +237,18 @@ class Dispatcher:
                 self.store.set_repo(run_id, snapshot.label)
                 files = snapshot.tar
                 prompt = repos.prompt_note(snapshot, profile.repo) + "\n\n" + prompt
-            result = await asyncio.to_thread(
-                self.runner.run, profile, prompt, run_id=run_id, trigger=trigger,
-                on_step=StepRecorder(self.store, run_id), files=files, session=io,
-            )
+            holds = None
+            if profile.approvals and session_id is not None:
+                holds = SiteHolds(on_change=lambda sites: self.store.set_holds(run_id, sites))
+                self.live_holds[session_id] = holds
+            try:
+                result = await asyncio.to_thread(
+                    self.runner.run, profile, prompt, run_id=run_id, trigger=trigger,
+                    on_step=StepRecorder(self.store, run_id), files=files, session=io, holds=holds,
+                )
+            finally:
+                if session_id is not None and self.live_holds.get(session_id) is holds:
+                    self.live_holds.pop(session_id, None)
             if result.blocked is not None:
                 self.store.set_blocked(run_id, result.blocked)
             if io is not None and session_id is not None:
@@ -297,26 +314,60 @@ class Dispatcher:
                  pr.number, requested_by)
         return 200, ("opened" if pr.created else "updated"), {"number": pr.number, "url": pr.url, "created": pr.created}
 
-    async def approve_site(self, session_id: str, host: str, approved_by: str | None) -> tuple[int, str]:
-        """Let a session's agent reach ``host`` for the rest of that
-        conversation. A run already going gets it straight away."""
-        host = host.strip().lower().rstrip(".")
+    def _site_session(self, session_id: str, host: str) -> tuple[int, str, Profile | None]:
+        """Check that a session's agent can have ``host`` approved or blocked."""
         sess = self.store.get_session(session_id)
         if sess is None:
-            return 404, "no such session"
+            return 404, "no such session", None
         profile = self.cfg.profiles.get(sess.profile)
         if profile is None:
-            return 404, f"agent {sess.profile} no longer exists"
+            return 404, f"agent {sess.profile} no longer exists", None
         if not profile.approvals:
-            return 422, f"{profile.name} can't have sites approved"
+            return 422, f"{profile.name} can't have sites approved", None
         if not SITE.fullmatch(host):
-            return 422, "not a host name"
+            return 422, "not a host name", None
+        return 200, "", profile
+
+    def running(self, session_id: str) -> bool:
+        return any(r.status == "running" for r in self.store.session_runs(session_id))
+
+    async def approve_site(self, session_id: str, host: str, approved_by: str | None) -> tuple[int, str]:
+        """Let a session's agent reach ``host`` for the rest of that
+        conversation. A run already going gets it straight away, including a
+        request its proxy is holding for an answer."""
+        host = host.strip().lower().rstrip(".")
+        code, why, profile = self._site_session(session_id, host)
+        if profile is None:
+            return code, why
         self.store.approve_site(session_id, host, approved_by)
         log.info("session %s: %s approved %s", session_id, approved_by, host)
-        if any(r.status == "running" for r in self.store.session_runs(session_id)):
+        if self.running(session_id):
             hosts = [site["host"] for site in self.store.session_sites(session_id)]
+            denied = [site["host"] for site in self.store.session_blocked_sites(session_id)]
             await asyncio.to_thread(self.runner.set_approved, profile, hosts)
+            await asyncio.to_thread(self.runner.set_denied, profile, denied)
+            if holds := self.live_holds.get(session_id):
+                holds.answer(host, "allowed", approved_by)
         return 200, f"{host} allowed for this conversation"
+
+    async def block_site(self, session_id: str, host: str, blocked_by: str | None) -> tuple[int, str]:
+        """Keep ``host`` blocked for the rest of a session's conversation: a
+        request its proxy is holding is refused at once, and later ones
+        without asking. Undoes an approval of it."""
+        host = host.strip().lower().rstrip(".")
+        code, why, profile = self._site_session(session_id, host)
+        if profile is None:
+            return code, why
+        self.store.block_site(session_id, host, blocked_by)
+        log.info("session %s: %s kept %s blocked", session_id, blocked_by, host)
+        if self.running(session_id):
+            hosts = [site["host"] for site in self.store.session_sites(session_id)]
+            denied = [site["host"] for site in self.store.session_blocked_sites(session_id)]
+            await asyncio.to_thread(self.runner.set_denied, profile, denied)
+            await asyncio.to_thread(self.runner.set_approved, profile, hosts)
+            if holds := self.live_holds.get(session_id):
+                holds.answer(host, "blocked", blocked_by)
+        return 200, f"{host} kept blocked for this conversation"
 
     def _keep_session(self, session_id: str, run_id: str, result: JobResult) -> JobResult:
         """Save what a session run left for the next one. Without a new
@@ -739,6 +790,7 @@ def create_app(
             "session": sess.to_json(),
             "runs": [{**r.to_json(), "changes": None} for r in runs],
             "sites": d.store.session_sites(session_id),
+            "blocked_sites": d.store.session_blocked_sites(session_id),
             "approvals": bool(profile and profile.approvals),
             # Whether the Open pull request button can work for it.
             "pull_requests": bool(d.github and profile and profile.repo),
@@ -762,9 +814,7 @@ def create_app(
             raise HTTPException(status_code=code, detail=why)
         return pr
 
-    @app.post("/sessions/{session_id}/sites")
-    async def approve_site(session_id: str, request: Request) -> dict:
-        """Approve a site for one conversation (the run page's Allow button)."""
+    async def site_body(session_id: str, request: Request, by_key: str) -> tuple[Dispatcher, dict, str | None]:
         d = check_runs_auth(request)
         if not SESSION_ID.fullmatch(session_id):
             raise HTTPException(status_code=404)
@@ -773,9 +823,42 @@ def create_app(
         except ValueError:
             raise HTTPException(status_code=400, detail="expected JSON") from None
         if not isinstance(body, dict) or not isinstance(body.get("host"), str):
-            raise HTTPException(status_code=422, detail="expected {host, approved_by?}")
-        by = body.get("approved_by") if isinstance(body.get("approved_by"), str) else None
+            raise HTTPException(status_code=422, detail=f"expected {{host, {by_key}?}}")
+        by = body.get(by_key) if isinstance(body.get(by_key), str) else None
+        return d, body, by
+
+    @app.post("/sessions/{session_id}/sites")
+    async def approve_site(session_id: str, request: Request) -> dict:
+        """Approve a site for one conversation (Allow on the run page or in
+        Discord). A request the agent's proxy is holding goes through. With
+        ``continue: true`` and nothing running, the conversation continues
+        with a reply saying the site is allowed; the new run's id is
+        returned as ``run``."""
+        d, body, by = await site_body(session_id, request, "approved_by")
         code, why = await d.approve_site(session_id, body["host"], by)
+        if code != 200:
+            raise HTTPException(status_code=code, detail=why)
+        out: dict = {"ok": True, "detail": why, "run": None}
+        if body.get("continue") is True and not d.running(session_id):
+            sess = d.store.get_session(session_id)
+            reply = CONTINUE_REPLY.format(host=body["host"].strip().lower().rstrip("."))
+            run, code, why = d.accept_manual(sess.profile, reply, by, session_id)
+            if run is not None:
+                task = asyncio.create_task(d.handle_manual(run, reply))
+                state["tasks"].add(task)
+                task.add_done_callback(state["tasks"].discard)
+                out["run"] = run.id
+            else:
+                out["detail"] += f"; couldn't continue: {why}"
+        return out
+
+    @app.post("/sessions/{session_id}/sites/block")
+    async def block_site(session_id: str, request: Request) -> dict:
+        """Keep a site blocked for one conversation (Keep blocked on the run
+        page or in Discord). A request the proxy is holding is refused at
+        once, and it isn't asked about again in this conversation."""
+        d, body, by = await site_body(session_id, request, "blocked_by")
+        code, why = await d.block_site(session_id, body["host"], by)
         if code != 200:
             raise HTTPException(status_code=code, detail=why)
         return {"ok": True, "detail": why}

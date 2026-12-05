@@ -529,6 +529,18 @@ export interface AgentRun {
   changes?: string | null;
   /** Sites its egress proxy refused during the run, with how often. */
   blocked?: Record<string, number> | null;
+  /** Sites its egress proxy held for a person during the run (agents with approvals). */
+  holds?: SiteHold[] | null;
+}
+
+/** A site the egress proxy held while it asked a person. `waiting` until
+ *  `until`, then `allowed`, `blocked` (kept blocked) or `refused` (no answer). */
+export interface SiteHold {
+  host: string;
+  state: "waiting" | "allowed" | "blocked" | "refused";
+  since: string | null;
+  until: string | null;
+  by: string | null;
 }
 
 export interface AgentSession {
@@ -545,6 +557,8 @@ export interface AgentSession {
   runs: AgentRun[];
   /** Sites approved for this conversation. */
   sites?: { host: string; approvedBy: string | null; approvedAt: string }[];
+  /** Sites kept blocked for this conversation. */
+  blockedSites?: { host: string; blockedBy: string | null; blockedAt: string }[];
   /** Whether its agent can have sites approved. */
   approvals?: boolean;
   /** Whether a pull request can be opened from its changes. */
