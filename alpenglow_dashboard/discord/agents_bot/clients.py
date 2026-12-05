@@ -45,11 +45,16 @@ class Dispatcher:
     async def limits(self) -> dict:
         return (await self._call("GET", "/agents")).get("limits", {})
 
-    async def start(self, agent: str, request: str, requested_by: str, session: str | None = None) -> str:
-        """Start a run; with ``session``, a reply in that conversation."""
+    async def start(self, agent: str, request: str, requested_by: str, session: str | None = None,
+                    model: str | None = None) -> str:
+        """Start a run; with ``session``, a reply in that conversation. With
+        ``model``, one of the agent's ``models`` (in a conversation it sticks
+        for the turns after)."""
         payload = {"agent": agent, "request": request, "requested_by": requested_by}
         if session:
             payload["session"] = session
+        if model:
+            payload["model"] = model
         body = await self._call("POST", "/runs", json=payload)
         return body["id"]
 

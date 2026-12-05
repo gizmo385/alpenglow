@@ -37,7 +37,9 @@ to you by someone else, tying their Discord account to your login.
 ## What it posts
 
 - **Commands:** `/agents run` (a modal: pick the agent, type the prompt, up
-  to 4,000 characters), `/agents status`, `/agents whoami`, `/agents link`,
+  to 4,000 characters, and optionally a model the agent allows), `/agents
+  model` (in a conversation's thread: switch the model for the next
+  replies), `/agents status`, `/agents whoami`, `/agents link`,
   and **Apps → Ask an agent** on any message, which opens the same modal with
   that message quoted.
 - **The run message:** the ask, quoted, then the agent's name and an
@@ -69,14 +71,25 @@ Conversations need a text channel: they can't start inside a thread or a DM.
 
 ### Pull requests
 
-When a turn leaves changes in the agent's repo copy, its answer carries the
-diff so far as `changes.diff`. If the agent has a repo and the dispatcher's
+When a turn changes the agent's repo copy, its answer carries the diff so
+far as `changes.diff`. A turn whose diff is the same as the one before (it
+only talked) has neither the file nor the button. If the agent has a repo and the dispatcher's
 GitHub App is set up, the answer also has **Open pull request**: it asks
 for a title (the first ask, by default) and an optional description, then
 opens a draft on a `claude/` branch, the same as the run page's button.
 Once there's a pull request the button reads **Update pull request** and
-adds the changes since, keeping its title and description. The pull request
+adds the changes since, keeping its title and description. After it's
+merged, the next turn starts from a fresh copy of main (carrying over
+anything changed since the pull request), so the diff holds only the new
+work and the button opens a new pull request. The pull request
 links back to the conversation on the dashboard.
+
+### Models
+
+A model picked in the modal or with `/agents model` shows in the footer
+(`assistant · opus · ✓ …`). In a conversation it sticks until switched
+again. The first reply after a switch re-reads the whole conversation at
+full price, because the prompt cache is per model.
 
 ## Safeguards
 

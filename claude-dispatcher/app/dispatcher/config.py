@@ -29,7 +29,7 @@ DEFAULTS_FILE = "defaults.yaml"
 IMAGE_DIR = "image"
 
 AGENT_KEYS = {
-    "description", "tools", "egress", "model", "limits", "runtime", "triggers", "output", "brokers", "inputs", "sessions",
+    "description", "tools", "egress", "model", "models", "limits", "runtime", "triggers", "output", "brokers", "inputs", "sessions",
 }
 DEFAULTS_KEYS = {"limits", "runtime"}
 LIMIT_KEYS = {"max_turns", "timeout_minutes", "memory", "cpus", "runs_per_day", "max_concurrent"}
@@ -121,6 +121,9 @@ class Profile:
     egress: tuple[str, ...] = ()
     allowed_users: tuple[str, ...] = ()  # Vikunja usernames; empty = anyone on the project
     model: str | None = None
+    # Other models a person may pick for a run or a conversation (Claude
+    # Code's --model: an alias like "opus" or a full model id).
+    models: tuple[str, ...] = ()
     max_turns: int = 30
     timeout_minutes: int = 15
     memory: str = "2g"
@@ -296,6 +299,22 @@ def _check_broker_agent(profile: Profile, projects: tuple[int, ...]) -> None:
                          "and its reply would land on a card")
 
 
+_MODEL = re.compile(r"[a-z0-9][a-z0-9.\-\[\]]{0,63}")
+
+
+def allows_model(profile: "Profile", model: str) -> bool:
+    """Whether a person may run ``profile`` with ``model``."""
+    return model in profile.models or model == profile.model
+
+
+def _models(raw) -> tuple[str, ...]:
+    models = _tuple(raw)
+    for m in models:
+        if not _MODEL.fullmatch(m):
+            raise ValueError(f"models: {m!r} isn't a model name (an alias like opus, or a model id)")
+    return models
+
+
 def load_agent(folder: Path, defaults: dict) -> tuple[Profile, tuple[int, ...]]:
     """One agent and the Vikunja projects that start it."""
     name = folder.name
@@ -323,6 +342,7 @@ def load_agent(folder: Path, defaults: dict) -> tuple[Profile, tuple[int, ...]]:
         egress=_tuple(raw.get("egress")),
         allowed_users=_tuple(vikunja_in.get("users")),
         model=raw.get("model"),
+        models=_models(raw.get("models")),
         max_turns=int(limits.get("max_turns", Profile.max_turns)),
         timeout_minutes=int(limits.get("timeout_minutes", Profile.timeout_minutes)),
         memory=str(limits.get("memory", Profile.memory)),

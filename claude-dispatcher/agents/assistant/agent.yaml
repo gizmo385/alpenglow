@@ -9,6 +9,9 @@
 # Anthropic's side, so it needs none.
 description: Answers questions about the home server and makes changes in a copy of its repo. Replies continue the conversation.
 tools: [Read, Grep, Glob, Edit, Write, MultiEdit, Bash, WebSearch, WebFetch]
+# Models a person may pick for a run or a conversation (Run modal, /agents
+# model in a thread). Unset model: Claude Code\'s default, Sonnet.
+models: [sonnet, opus, haiku]
 egress:
   - github.com              # release notes, issues, other projects' code
   - githubusercontent.com
