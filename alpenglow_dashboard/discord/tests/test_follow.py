@@ -33,7 +33,7 @@ async def test_publishes_progress_then_the_answer():
     final = await follow(d, "r1", "upgrade", "Is it safe?", publish, poll=0, min_gap=0)
     assert final["status"] == "done"
     assert seen[0][0].endswith("*reading a.py*")
-    assert seen[-1] == ("> **upgrade** · Is it safe?\nAll good.\n-# ✓ Read a file, Ran a code search", "done")
+    assert seen[-1] == ("> Is it safe?\nAll good.\n-# upgrade · ✓ Read a file, Ran a code search", "done")
 
 
 async def test_rate_limits_edits_but_always_publishes_the_end():

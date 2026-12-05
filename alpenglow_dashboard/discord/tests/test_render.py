@@ -23,7 +23,7 @@ def test_split_respects_the_limit_and_reopens_fences():
 
 def test_run_messages_while_running_and_when_done():
     msgs, attach = render.run_messages("upgrade", "Is immich safe?\nmore", {"status": "running"}, [])
-    assert msgs == ["> **upgrade** · Is immich safe?\n-# ◌ *starting*"] and attach is None
+    assert msgs == ["> Is immich safe?\n-# upgrade · ◌ *starting*"] and attach is None
     run = {"status": "done", "result": "Verdict: Easy\n\nFine.", "blocked": {"pypi.org": 3},
            "started_at": "2026-12-05T07:58:00+00:00", "finished_at": "2026-12-05T07:59:10+00:00", "cost_usd": 0.437}
     steps = [{"seq": 0, "kind": "tool", "tool": "Read", "text": "a.py"}]
@@ -31,8 +31,8 @@ def test_run_messages_while_running_and_when_done():
     assert attach is None
     # The answer comes straight after the question; what it did, the time and
     # the cost are a footer.
-    assert msgs == ["> **upgrade** · Is immich safe?\nVerdict: Easy\n\nFine.\n"
-                    "-# ✓ Read a file · 1 min · $0.44\n"
+    assert msgs == ["> Is immich safe?\nVerdict: Easy\n\nFine.\n"
+                    "-# upgrade · ✓ Read a file · 1 min · $0.44\n"
                     "-# Refused: pypi.org (3×). Add a site to this agent's egress in agent.yaml to allow it."]
 
 

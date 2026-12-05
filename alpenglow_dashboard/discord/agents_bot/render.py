@@ -118,10 +118,16 @@ def split(text: str, limit: int = LIMIT) -> list[str]:
     return [c for c in chunks if c.strip()]
 
 
-def header(agent: str, request: str) -> str:
+def header(request: str) -> str:
     """The question, quoted, so it reads apart from the answer under it."""
     first = activity.cut(request.splitlines()[0] if request.strip() else "", 150)
-    return f"> **{activity.escape(agent)}** · {activity.escape(first)}"
+    return f"> {activity.escape(first)}"
+
+
+def status_line(agent: str, steps: list[dict], status: str) -> str:
+    """The activity line with the agent's name in front, as subtext:
+    ``-# upgrade · ✓ Read 3 files``."""
+    return activity.line(steps, status).replace("-# ", f"-# {activity.escape(agent)} · ", 1)
 
 
 def refused_note(blocked: dict[str, int] | None) -> str:
@@ -150,9 +156,9 @@ def took(run: dict) -> str:
     return " · ".join(bits)
 
 
-def footer(run: dict, steps: list[dict]) -> str:
-    """The finished run's subtext: what it did, then time and cost."""
-    line = activity.line(steps, run.get("status", "done"))
+def footer(agent: str, run: dict, steps: list[dict]) -> str:
+    """The finished run's subtext: which agent, what it did, then time and cost."""
+    line = status_line(agent, steps, run.get("status", "done"))
     extra = took(run)
     return f"{line} · {extra}" if extra else line
 
@@ -162,18 +168,18 @@ def run_messages(agent: str, request: str, run: dict, steps: list[dict]) -> tupl
     goes) and any that follow it, plus the whole answer as a file's text when
     it's too long to post.
 
-    While it runs there's one message, the quoted question over the activity
-    line. When it's done the answer follows the question directly, and the
+    While it runs there's one message, the quoted question over the agent's
+    name and activity line. When it's done the answer follows the question directly, and the
     activity line moves to the end as a footer with the time and cost."""
-    head = header(agent, request)
+    head = header(request)
     if run.get("status") not in ("done", "failed"):
-        return ["\n".join([head, activity.line(steps, run.get("status", "queued"))])], None
+        return ["\n".join([head, status_line(agent, steps, run.get("status", "queued"))])], None
     answer = clean(run.get("result") or "(no answer)")
     attach = None
     if len(answer) > ATTACH_OVER:
         attach = answer
         answer = split(answer, LIMIT - 400)[0] + "\n\n-# The full answer is attached as answer.md."
-    tail = "\n".join(t for t in (footer(run, steps), refused_note(run.get("blocked"))) if t)
+    tail = "\n".join(t for t in (footer(agent, run, steps), refused_note(run.get("blocked"))) if t)
     parts = split(answer, LIMIT - len(head) - 1)
     messages = ["\n".join([head, parts[0]]), *parts[1:]]
     if len(messages[-1]) + len(tail) + 1 <= LIMIT:

@@ -1,7 +1,7 @@
 # Discord bot for the agents
 
 `/agents run` in Discord starts a run of one of the dispatcher's agents and
-answers in the channel: one message that quotes the question and shows what
+answers in the channel: one message that quotes the question and shows which agent and what
 the agent is doing while it works, then the answer under the question with a
 footer of what it did, how long it took and what it cost. Nobody is pinged. It's
 another client of the dispatcher's runs API, like the dashboard's Run button,
