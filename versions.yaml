@@ -186,8 +186,8 @@ images:
       # latest has moved. 15m is the shortest pin allows.
       every: 15m
   nicolargo/glances:
-    tag: 4.5.9
-    digest: sha256:1d994d181732cfbf68b7c5826a1f71b89624e3eaaa2fe28b28048b2f61b200d7
+    tag: 5.0.0
+    digest: sha256:7630ccc497abc4a0713df64ae1b05d181c218394846c2bb85f655271221c9446
     policy: auto-eligible
     auto:
       max_bump: major

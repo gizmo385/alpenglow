@@ -1,12 +1,13 @@
 """Glances integration (work package B4).
 
-Data source: the Glances v4 REST API at ``GLANCES_URL`` (``glances:61208`` on the
+Data source: the Glances v5 REST API at ``GLANCES_URL`` (``glances:61208`` on the
 caddy network), verified live:
-- ``/api/4/load``   → ``{min1,min5,min15,cpucore}``            → host load fields
-- ``/api/4/cpu``    → ``{total, ...}``                          → host cpuPct
-- ``/api/4/mem``    → ``{total,used}``                          → host mem
-- ``/api/4/memswap``→ ``{total,used}``                          → host swap
-- ``/api/4/fs``     → ``[{device_name,mnt_point,size,used,percent}]`` → fs bars
+- ``/api/5/load``   → ``{min1,min5,min15,cpucore}``            → host load fields
+- ``/api/5/cpu``    → ``{total, ...}``                          → host cpuPct
+- ``/api/5/mem``    → ``{total,used}``                          → host mem
+- ``/api/5/memswap``→ ``{total,used}``                          → host swap
+- ``/api/5/fs``     → ``{data:[{device_name,mnt_point,size,used,percent}]}`` → fs bars
+  (v5 wraps collection plugins in a dict; a bare list is still accepted)
 
 Note on ``fs``: the Glances container only sees the filesystems visible *inside
 its own mount namespace*, so mount points read as its bind-mount targets rather
@@ -50,7 +51,7 @@ async def _fetch_all() -> dict[str, Any]:
 
             async def one(name: str) -> tuple[str, Any]:
                 try:
-                    resp = await client.get(f"{base}/api/4/{name}")
+                    resp = await client.get(f"{base}/api/5/{name}")
                     if resp.status_code == 200:
                         return name, resp.json()
                 except (httpx.HTTPError, ValueError):
@@ -105,6 +106,8 @@ _POOL_LABELS = {"rpool": "/ (rpool)", "dpool": "/data (dpool)"}
 
 
 def _fs_from(raw: Any) -> list[models.StorageFs]:
+    if isinstance(raw, dict):
+        raw = raw.get("data")
     if not isinstance(raw, list):
         return []
     # Pick the largest sample per pool (a pool can appear under several mounts).
