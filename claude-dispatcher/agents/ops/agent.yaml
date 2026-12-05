@@ -11,6 +11,9 @@
 # WebSearch, egress or a write broker to this agent; make another one.
 description: Investigates the home server from its logs, traces and containers. Read-only, no web access.
 tools: [Read, Grep, Glob]
+# Models a person may pick for a run or a conversation (Run modal, /agents
+# model in a thread). Unset model: Claude Code\'s default, Sonnet.
+models: [sonnet, opus, haiku]
 egress: []
 limits:
   max_turns: 40

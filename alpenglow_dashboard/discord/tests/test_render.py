@@ -69,3 +69,9 @@ def test_thread_replies_leave_the_question_out():
     assert msgs == ["-# assistant · ◌ *starting*"]
     msgs, _ = render.run_messages("assistant", "hi", {"status": "done", "result": "Hello."}, [], quote=False)
     assert msgs == ["Hello.\n-# assistant · ✓ Answered without using any tools"]
+
+
+def test_a_picked_model_shows_in_the_footer():
+    msgs, _ = render.run_messages("assistant", "hi", {"status": "done", "result": "Hello.", "model": "opus"}, [],
+                                  quote=False)
+    assert msgs == ["Hello.\n-# assistant · opus · ✓ Answered without using any tools"]

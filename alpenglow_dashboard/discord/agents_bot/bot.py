@@ -15,9 +15,12 @@ An agent with sessions gets a thread instead. The channel message quotes the
 question, the thread holds the answers, and every message posted in the
 thread is the next turn of the same session. Which session a thread belongs
 to is read back from the Dashboard link on its first message, so threads
-keep working after the bot restarts. When a turn leaves changes in the
-agent's repo copy, its answer carries them as changes.diff and, if the agent
-can open pull requests, a button that asks for a title and description.
+keep working after the bot restarts. When a turn changes the agent's repo
+copy, its answer carries the diff as changes.diff and, if the agent can open
+pull requests, a button that asks for a title and description. A turn that
+changed nothing new has neither. Once a pull request is merged, the
+dispatcher starts the repo copy over from main, so the next diff and pull
+request hold only what came after.
 
 Nobody is pinged.
 """
@@ -116,6 +119,7 @@ class AgentsBot(discord.Client):
         self.tree = app_commands.CommandTree(self)
         self.tasks: set[asyncio.Task] = set()
         self.threads: dict[int, Conversation | None] = {}  # thread id → its conversation (None: not one)
+        self.next_model: dict[int, str] = {}  # thread id → model for its next turn (/agents model)
         self._register()
 
     # ── setup ───────────────────────────────────────────────────────────
@@ -156,6 +160,16 @@ class AgentsBot(discord.Client):
             await interaction.response.send_message(
                 f"{lim.get('running', 0)} running, {lim.get('queued', 0)} queued · "
                 f"{lim.get('runs_today', 0)} of {lim.get('jobs_per_day', '?')} runs today.", ephemeral=True)
+
+        @group.command(name="model", description="Switch the model for this conversation's next replies")
+        @app_commands.describe(model="One the agent allows")
+        async def model(interaction: discord.Interaction, model: str) -> None:
+            await self.switch_model(interaction, model.strip())
+
+        @model.autocomplete("model")
+        async def model_choices(interaction: discord.Interaction, current: str) -> list[app_commands.Choice[str]]:
+            return [app_commands.Choice(name=m, value=m) for m in await self.models_here(interaction)
+                    if current.lower() in m.lower()][:25]
 
         @app_commands.context_menu(name="Ask an agent")
         async def ask(interaction: discord.Interaction, message: discord.Message) -> None:
@@ -215,7 +229,8 @@ class AgentsBot(discord.Client):
         self.tasks.add(task)
         task.add_done_callback(self.tasks.discard)
 
-    async def start_run(self, interaction: discord.Interaction, agent: str, request: str) -> None:
+    async def start_run(self, interaction: discord.Interaction, agent: str, request: str,
+                        model: str | None = None) -> None:
         person = await self.allowed(interaction)
         if person is None:
             return
@@ -235,7 +250,7 @@ class AgentsBot(discord.Client):
                 ephemeral=True)
             return
         try:
-            run_id = await self.dispatcher.start(agent, request, person.user)
+            run_id = await self.dispatcher.start(agent, request, person.user, model=model)
         except DispatcherError as err:
             await interaction.response.send_message(f"The run didn't start: {err.detail}", ephemeral=True)
             return
@@ -296,8 +311,8 @@ class AgentsBot(discord.Client):
             last_view = view
             files: list[discord.File] = []
             if final and session_id:
-                last_view = await self.answer_view(run_id, session_id, run)
-                if run.get("changes"):
+                last_view, changed = await self.answer_view(run_id, session_id, run)
+                if changed:
                     files.append(diff_file(run["changes"]))
             # The buttons (and changes.diff) go under the footer, on the last message.
             alone = len(messages) == 1
@@ -319,20 +334,27 @@ class AgentsBot(discord.Client):
 
         await follow(self.dispatcher, run_id, agent, request, publish, quote=quote)
 
-    async def answer_view(self, run_id: str, session_id: str, run: dict) -> discord.ui.View:
-        """Steps and Dashboard, plus Open or Update pull request when this
-        turn left changes and the agent can open pull requests."""
+    async def answer_view(self, run_id: str, session_id: str, run: dict) -> tuple[discord.ui.View, bool]:
+        """The answer's buttons, and whether this turn changed the repo copy.
+        Steps and Dashboard always; Open or Update pull request only when
+        this turn's changes differ from the turn before's, so a reply that
+        touched nothing doesn't bring the diff and button back."""
+        plain = run_view(self.cfg, run_id)
         if not run.get("changes") or run.get("status") != "done":
-            return run_view(self.cfg, run_id)
+            return plain, False
         try:
             sess = await self.dispatcher.session(session_id)
+            ids = [r.get("id") for r in sess.get("runs") or []]
+            before = ids[ids.index(run_id) - 1] if run_id in ids and ids.index(run_id) > 0 else None
+            if before and (await self.dispatcher.run(before)).get("changes") == run["changes"]:
+                return plain, False
         except DispatcherError as err:
             log.warning("session %s: couldn't load it: %s", session_id, err.detail)
-            return run_view(self.cfg, run_id)
+            return plain, True
         if not sess.get("pull_requests"):
-            return run_view(self.cfg, run_id)
+            return plain, True
         label = "Update pull request" if (sess.get("session") or {}).get("pr_number") else "Open pull request"
-        return run_view(self.cfg, run_id, pr_label=label, session_id=session_id)
+        return run_view(self.cfg, run_id, pr_label=label, session_id=session_id), True
 
     # ── conversations ───────────────────────────────────────────────────
 
@@ -379,7 +401,10 @@ class AgentsBot(discord.Client):
                                 delete_after=60)
             return
         try:
-            run_id = await self.dispatcher.start(conv.agent, text, person.user, session=conv.session_id)
+            run_id = await self.dispatcher.start(conv.agent, text, person.user, session=conv.session_id,
+                                                 model=self.next_model.get(message.channel.id))
+            # The dispatcher keeps it for the conversation from here.
+            self.next_model.pop(message.channel.id, None)
         except DispatcherError as err:
             why = ("It's still answering the last message. Send this again once that's done." if err.status == 409
                    else f"That didn't start: {err.detail}")
@@ -390,6 +415,38 @@ class AgentsBot(discord.Client):
         live, _ = render.run_messages(conv.agent, text, {"status": "queued"}, [], quote=False)
         reply = await message.reply(live[0], mention_author=False, suppress_embeds=True, allowed_mentions=NO_MENTIONS)
         self.spawn(self.follow_run(reply, run_id, conv.agent, text, session_id=conv.session_id))
+
+    async def models_here(self, interaction: discord.Interaction) -> list[str]:
+        """The models the conversation in this thread may switch to."""
+        if not isinstance(interaction.channel, discord.Thread):
+            return []
+        conv = await self.conversation(interaction.channel)
+        if conv is None:
+            return []
+        try:
+            agent = next((a for a in await self.dispatcher.agents() if a.get("name") == conv.agent), None)
+        except DispatcherError:
+            return []
+        return list((agent or {}).get("models") or [])
+
+    async def switch_model(self, interaction: discord.Interaction, model: str) -> None:
+        if await self.allowed(interaction) is None:
+            return
+        conv = (await self.conversation(interaction.channel)
+                if isinstance(interaction.channel, discord.Thread) else None)
+        if conv is None:
+            await interaction.response.send_message("Use this in a conversation's thread.", ephemeral=True)
+            return
+        allowed = await self.models_here(interaction)
+        if model not in allowed:
+            choice = ", ".join(allowed) or "none"
+            await interaction.response.send_message(f"{conv.agent} can't use {model}. It allows: {choice}.",
+                                                    ephemeral=True)
+            return
+        self.next_model[interaction.channel.id] = model
+        await interaction.response.send_message(
+            f"-# Replies here use **{model}** from the next message on. The first one re-reads the conversation "
+            "at full price, since the cache is per model.", allowed_mentions=NO_MENTIONS)
 
     # ── pull requests ───────────────────────────────────────────────────
 
@@ -471,9 +528,20 @@ class RunModal(discord.ui.Modal, title="Run an agent"):
                                            default=prefill or None, placeholder="What should it look into?")
         self.add_item(discord.ui.Label(text="Agent", component=self.agent))
         self.add_item(discord.ui.Label(text="Prompt", description="Up to 4,000 characters", component=self.prompt))
+        models = list(dict.fromkeys(m for a in agents for m in a.get("models") or []))
+        self.model: discord.ui.Select | None = None
+        if models:
+            self.model = discord.ui.Select(
+                placeholder="The agent's default",
+                options=[discord.SelectOption(label=m[:100], value=m) for m in models[:25]],
+                min_values=0, max_values=1, required=False,
+            )
+            self.add_item(discord.ui.Label(text="Model", description="Optional. Not every agent allows every model.",
+                                           component=self.model))
 
     async def on_submit(self, interaction: discord.Interaction) -> None:
-        await self.bot.start_run(interaction, self.agent.values[0], self.prompt.value)
+        model = self.model.values[0] if self.model is not None and self.model.values else None
+        await self.bot.start_run(interaction, self.agent.values[0], self.prompt.value, model)
 
     async def on_error(self, interaction: discord.Interaction, error: Exception) -> None:
         log.exception("run modal failed", exc_info=error)
