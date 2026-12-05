@@ -5,7 +5,9 @@ import types
 
 import pytest
 
-from agents_bot.bot import AgentsBot, RunModal
+import discord
+
+from agents_bot.bot import PR_PREFIX, AgentsBot, Conversation, PullRequestModal, RunModal
 from agents_bot.clients import Person
 from agents_bot.config import Config
 
@@ -29,9 +31,16 @@ class FakeDispatcher:
                  "triggers": {"manual": True}},
                 {"name": "assistant", "description": "Talks", "sessions": True, "triggers": {"manual": True}}]
 
-    async def start(self, agent, request, requested_by):
-        self.started.append((agent, request, requested_by))
+    async def start(self, agent, request, requested_by, session=None):
+        self.started.append((agent, request, requested_by, session))
         return "run1"
+
+    async def run(self, run_id):
+        return {"id": run_id, "profile": "assistant", "session_id": "abcdef012345", "status": "done"}
+
+    async def session(self, session_id):
+        return {"session": {"id": session_id, "pr_number": None}, "pull_requests": True,
+                "runs": [{"id": "run1", "status": "done", "request": "Fix the flaky test\nmore"}]}
 
 
 class FakeResponse:
@@ -76,15 +85,114 @@ async def test_non_admins_are_refused():
     assert "admin group" in i.response.sent[0][0] and b.dispatcher.started == []
 
 
-async def test_modal_lists_one_shot_agents_and_serialises():
+async def test_modal_lists_every_manual_agent_and_serialises():
     b = bot(Person("chris@acbc.house", is_admin=True))
     i = interaction()
     await b.open_run_modal(i, prefill="> quoted\n\n")
     modal = i.response.modal
     assert isinstance(modal, RunModal)
-    assert [o.value for o in modal.agent.options] == ["upgrade"]  # sessions come in phase 2
+    assert [o.value for o in modal.agent.options] == ["upgrade", "assistant"]
     payload = modal.to_dict()
     assert payload["title"] == "Run an agent"
     kinds = [c["type"] for c in payload["components"]]
     assert kinds == [18, 18]  # two Labels: the agent select and the prompt
     assert payload["components"][1]["component"]["value"] == "> quoted\n\n"
+
+
+async def test_conversation_agents_need_a_text_channel():
+    b = bot(Person("chris@acbc.house", is_admin=True))
+    i = interaction()  # channel=None: not a text channel
+    await b.start_run(i, "assistant", "hello")
+    assert "text channel" in i.response.sent[0][0] and b.dispatcher.started == []
+
+
+class FakeThread(discord.Thread):
+    """Just enough of a thread for on_message."""
+
+    starter_message = None  # not cached: fetched from the parent
+    parent = None
+
+    def __init__(self, id, starter=None):
+        self.id = id
+        self.replies = []
+
+        async def fetch_message(message_id):
+            if starter is None:
+                raise discord.NotFound(types.SimpleNamespace(status=404, reason="Not Found"), "gone")
+            return starter
+
+        self.__dict__["parent"] = types.SimpleNamespace(fetch_message=fetch_message)
+
+
+class FakeMessage:
+    def __init__(self, thread, author_id=42, content="and now the tests?", bot=False):
+        self.channel = thread
+        self.author = types.SimpleNamespace(id=author_id, bot=bot)
+        self.content = content
+        self.replies = []
+
+    async def reply(self, content=None, **kw):
+        self.replies.append((content, kw))
+        return types.SimpleNamespace(id=1, channel=self.channel)
+
+
+async def test_a_message_in_a_conversation_thread_continues_its_session():
+    b = bot(Person("chris@acbc.house", is_admin=True))
+    thread = FakeThread(7)
+    b.threads[7] = Conversation("abcdef012345", "assistant")
+    spawned = []
+    b.spawn = lambda coro: (spawned.append(coro), coro.close())
+    msg = FakeMessage(thread)
+    await b.on_message(msg)
+    assert b.dispatcher.started == [("assistant", "and now the tests?", "chris@acbc.house", "abcdef012345")]
+    assert msg.replies[0][0] == "-# assistant · ◌ *waiting for a slot*" and len(spawned) == 1
+
+
+async def test_unlinked_people_in_a_thread_are_refused_and_nothing_runs():
+    b = bot(None)
+    thread = FakeThread(7)
+    b.threads[7] = Conversation("abcdef012345", "assistant")
+    msg = FakeMessage(thread)
+    await b.on_message(msg)
+    assert b.dispatcher.started == [] and "Link your Discord account" in msg.replies[0][0]
+
+
+async def test_threads_that_arent_conversations_and_bots_are_ignored():
+    b = bot(Person("chris@acbc.house", is_admin=True))
+    b.threads[8] = None
+    await b.on_message(FakeMessage(FakeThread(8)))
+    b.threads[7] = Conversation("abcdef012345", "assistant")
+    await b.on_message(FakeMessage(FakeThread(7), bot=True))
+    assert b.dispatcher.started == []
+
+
+async def test_answer_with_changes_offers_a_pull_request():
+    b = bot(Person("chris@acbc.house", is_admin=True))
+    view = await b.answer_view("run1", "abcdef012345", {"status": "done", "changes": "diff --git a/x b/x"})
+    pr = view.children[0]
+    assert pr.label == "Open pull request" and pr.custom_id == f"{PR_PREFIX}abcdef012345"
+    plain = await b.answer_view("run1", "abcdef012345", {"status": "done", "changes": None})
+    assert [c.label for c in plain.children] == ["Steps", "Dashboard"]
+
+
+async def test_pull_request_button_opens_a_modal_with_the_first_ask_as_title():
+    b = bot(Person("chris@acbc.house", is_admin=True))
+    i = interaction()
+    await b.pull_request_clicked(i, "abcdef012345")
+    modal = i.response.modal
+    assert isinstance(modal, PullRequestModal)
+    payload = modal.to_dict()
+    assert payload["title"] == "Open a pull request"
+    assert payload["components"][0]["component"]["value"] == "Fix the flaky test"
+    assert payload["components"][1]["component"]["required"] is False
+
+
+async def test_a_thread_is_found_again_from_its_first_messages_dashboard_link():
+    b = bot(Person("chris@acbc.house", is_admin=True))
+    b._connection.user = types.SimpleNamespace(id=999)
+    link = types.SimpleNamespace(url="https://acbc.house/agents/runs/0123456789ab")
+    mine = types.SimpleNamespace(author=types.SimpleNamespace(id=999), components=[types.SimpleNamespace(children=[link])])
+    assert await b.conversation(FakeThread(7, mine)) == Conversation("abcdef012345", "assistant")
+    someone_elses = types.SimpleNamespace(author=types.SimpleNamespace(id=5), components=mine.components)
+    assert await b.conversation(FakeThread(8, someone_elses)) is None
+    assert await b.conversation(FakeThread(9)) is None

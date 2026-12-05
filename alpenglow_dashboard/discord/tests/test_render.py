@@ -62,3 +62,10 @@ def test_steps_text_fits_one_message():
     steps = [{"seq": i, "at_ms": i * 1500, "kind": "tool", "tool": "Read", "text": f"file{i}.py"} for i in range(300)]
     out = render.steps_text(steps)
     assert out.startswith("```\n") and len(out) <= 2000 and "Read" in out
+
+
+def test_thread_replies_leave_the_question_out():
+    msgs, _ = render.run_messages("assistant", "hi", {"status": "running"}, [], quote=False)
+    assert msgs == ["-# assistant · ◌ *starting*"]
+    msgs, _ = render.run_messages("assistant", "hi", {"status": "done", "result": "Hello."}, [], quote=False)
+    assert msgs == ["Hello.\n-# assistant · ✓ Answered without using any tools"]

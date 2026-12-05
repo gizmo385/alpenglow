@@ -45,9 +45,26 @@ class Dispatcher:
     async def limits(self) -> dict:
         return (await self._call("GET", "/agents")).get("limits", {})
 
-    async def start(self, agent: str, request: str, requested_by: str) -> str:
-        body = await self._call("POST", "/runs", json={"agent": agent, "request": request, "requested_by": requested_by})
+    async def start(self, agent: str, request: str, requested_by: str, session: str | None = None) -> str:
+        """Start a run; with ``session``, a reply in that conversation."""
+        payload = {"agent": agent, "request": request, "requested_by": requested_by}
+        if session:
+            payload["session"] = session
+        body = await self._call("POST", "/runs", json=payload)
         return body["id"]
+
+    async def session(self, session_id: str) -> dict:
+        """A conversation: ``session`` (with ``pr_number``/``pr_url``), its
+        ``runs`` oldest first, and whether ``pull_requests`` can work for it."""
+        return await self._call("GET", f"/sessions/{session_id}")
+
+    async def pull_request(self, session_id: str, requested_by: str, title: str | None = None,
+                           description: str | None = None, link: str | None = None) -> dict:
+        """Open a draft pull request from the conversation's changes, or add
+        them to the one it has: ``{number, url, created}``."""
+        payload = {"requested_by": requested_by, "title": title, "description": description, "link": link}
+        return await self._call("POST", f"/sessions/{session_id}/pull-request",
+                                json={k: v for k, v in payload.items() if v}, timeout=120)
 
     async def run(self, run_id: str) -> dict:
         return await self._call("GET", f"/runs/{run_id}")
