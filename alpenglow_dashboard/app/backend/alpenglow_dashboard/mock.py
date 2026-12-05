@@ -272,7 +272,7 @@ MOCK_SERVICES: dict[str, dict] = {
     "glances": dict(
         name="Glances", cat="Monitoring", icon="ph-chart-line",
         desc="Real-time system overview across CPU, disk, network and sensors.",
-        image="nicolargo/glances:latest", version="4.4.1",
+        image="nicolargo/glances:latest", version="5.0.0",
         latest=None, released=None, changelog=None,
         status="up", uptime=1051200, url="https://glances.alpenglow.acbc.house", tier="management",
         containers=["glances"], tags=[], restart=_D, ports="61208", memLimit=None,

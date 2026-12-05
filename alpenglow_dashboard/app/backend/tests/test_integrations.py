@@ -110,14 +110,14 @@ GLANCES_PAYLOADS = {
     "cpu": {"total": 18.5},
     "mem": {"total": 33386221568, "used": 18823488264},
     "memswap": {"total": 524283904, "used": 523812864},
-    "fs": [
+    "fs": {"_key": "mnt_point", "data": [
         {"device_name": "rpool/ROOT/ubuntu", "mnt_point": "/", "size": 240000000000,
          "used": 89000000000, "percent": 37.0},
         {"device_name": "rpool/services", "mnt_point": "/svc", "size": 260000000000,
          "used": 60000000000, "percent": 23.0},
         {"device_name": "dpool/data", "mnt_point": "/data", "size": 16000000000000,
          "used": 8400000000000, "percent": 52.0},
-    ],
+    ]},
 }
 
 
@@ -144,6 +144,11 @@ async def test_glances_host_and_fs(monkeypatch):
     assert labels == ["/data (dpool)", "/ (rpool)"]
     rpool = next(f for f in fs if "rpool" in f.label)
     assert rpool.size == 260000000000  # the larger of the two rpool devices
+
+
+def test_glances_fs_accepts_bare_list():
+    assert [f.label for f in glances._fs_from(GLANCES_PAYLOADS["fs"]["data"])] == [
+        "/data (dpool)", "/ (rpool)"]
 
 
 @pytest.mark.asyncio
