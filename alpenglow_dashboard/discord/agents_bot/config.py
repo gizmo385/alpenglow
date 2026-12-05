@@ -21,7 +21,7 @@ class Config:
         def need(name: str) -> str:
             value = os.environ.get(name, "").strip()
             if not value:
-                raise SystemExit(f"{name} isn't set (see claude-dispatcher/discord/README.md)")
+                raise SystemExit(f"{name} isn't set (see alpenglow_dashboard/discord/README.md)")
             return value
 
         guild = os.environ.get("DISCORD_GUILD_ID", "").strip()

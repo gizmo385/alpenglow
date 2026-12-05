@@ -201,7 +201,7 @@ for the Run button) and
 
 ### Discord links
 
-The agents bot (`claude-dispatcher/discord/`) only answers people whose
+The agents bot (`alpenglow_dashboard/discord/`) only answers people whose
 Discord account is linked to a login here. **Agents → Discord**
 (`/settings/discord`) has **Connect Discord**: Discord's consent screen
 (scope `identify`) confirms which Discord account you are, and the dashboard

@@ -88,31 +88,6 @@ services:
       - signoz-network
       - postgres
 
-  # The Discord bot (discord/README.md): /agents in Discord starts runs
-  # through the runs API, like the dashboard's Run button, for people whose
-  # Discord account is linked to a dashboard admin. It holds the Discord bot
-  # token and two API tokens, nothing else: no Docker socket, no database.
-  discord:
-    build: ./discord
-    restart: unless-stopped
-    env_file:
-      - path: .discord_env
-        required: false
-    environment:
-      DISPATCHER_URL: http://claude-dispatcher:8080
-      DASHBOARD_URL: http://alpenglow_dashboard:8080
-    read_only: true
-    cap_drop: [ALL]
-    security_opt: [no-new-privileges]
-    mem_limit: 256m
-    pids_limit: 64
-    # Without .discord_env it isn't started: `docker compose --profile discord up -d`.
-    profiles: [discord]
-    networks:
-      # The dispatcher and the dashboard are both on board. Discord itself is
-      # reached over the gateway (an outbound websocket), so nothing listens.
-      - board
-
 networks:
   board:
     external: true

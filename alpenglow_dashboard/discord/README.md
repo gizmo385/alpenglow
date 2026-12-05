@@ -78,11 +78,10 @@ phase 2.
      Create Public Threads, Attach Files, Read Message History. Open the URL
      and add it to the server.
 2. **Tokens**: two random values (`openssl rand -hex 32`).
-   - `DISCORD_API_TOKEN` in this folder's `.env` (the dispatcher) and in
-     `.discord_env`.
+   - `DISCORD_API_TOKEN` in `claude-dispatcher/.env` and in `.discord_env`.
    - `DISCORD_IDENTITY_TOKEN` in the dashboard's `.env` and in `.discord_env`.
 3. `cp discord.env.example .discord_env && chmod 600 .discord_env` (in
-   `claude-dispatcher/`), fill in the bot token and server id.
+   `alpenglow_dashboard/`, next to the dashboard's `.env`), fill in the bot token and server id.
 4. Restart the dispatcher and the dashboard so they pick up their tokens, then
    start the bot: `sudo docker compose --profile discord up -d --build`.
 5. In the dashboard, **Agents → Discord → Connect Discord**. Then `/agents run`.

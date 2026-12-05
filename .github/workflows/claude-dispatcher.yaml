@@ -27,9 +27,6 @@ jobs:
         env:
           TEST_DATABASE_URL: postgresql://postgres:test@localhost:5432/postgres
         run: uv run pytest -q
-      - name: Discord bot tests
-        working-directory: claude-dispatcher/discord
-        run: uv run pytest -q
       - uses: actions/setup-node@v4
         with:
           node-version: 24

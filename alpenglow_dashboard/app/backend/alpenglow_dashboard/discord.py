@@ -1,4 +1,4 @@
-"""Discord account links for the agents bot (claude-dispatcher/discord).
+"""Discord account links for the agents bot (alpenglow_dashboard/discord).
 
 The bot only answers people whose Discord account is linked to a dashboard
 login. Linking starts here, behind oauth2-proxy and Keycloak, and proves the

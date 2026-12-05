@@ -307,7 +307,7 @@ The dashboard's Agents pages use it (`CLAUDE_DISPATCHER_TOKEN` there):
   treat it like the webhook secret. Daily limits apply (429 when reached).
 
 `DISCORD_API_TOKEN` is a second token for the same API, for the Discord bot
-([discord/README.md](discord/README.md)), so either client can be cut off on
+([alpenglow_dashboard/discord/README.md](../alpenglow_dashboard/discord/README.md)), so either client can be cut off on
 its own.
 
 Jobs run Claude Code with `--output-format stream-json`, and the dispatcher
