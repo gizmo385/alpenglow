@@ -42,6 +42,19 @@
 // approved and when the run ends, so it only ever holds the running
 // conversation's approvals. The private-address check still applies.
 //
+// With HOLD_SECONDS set too, a CONNECT to a host that's neither allowed nor
+// approved isn't refused at once: the proxy logs a "hold" decision and waits
+// up to that long for a person to answer on the run page or in Discord. The
+// dispatcher follows this log, shows the prompt, and writes the answer into
+// APPROVED_FILE (allow: the request carries on and the tool never knew) or
+// DENIED_FILE (keep blocked: refused at once). No answer in time is a refusal,
+// and the host is then refused at once for the rest of the run, so a tool's
+// retries don't each wait again; the dispatcher rewrites DENIED_FILE when a
+// run starts and ends, which starts that over. Nothing is looked up in DNS
+// until the host is allowed, so a held name can't carry data out that way.
+// Requests for a host already held wait on the same answer, and at most
+// HOLD_MAX connections wait at once; any more are refused.
+//
 // Run by the dispatcher, one per job profile, on the job daemon:
 //   EGRESS_ALLOW=api.anthropic.com,github.com node egress-proxy.js
 
@@ -81,6 +94,19 @@ const MODEL_DROP = new Set([
   "authorization", "x-api-key", "cookie",
 ]);
 const APPROVED_FILE = process.env.APPROVED_FILE || "";
+const DENIED_FILE = process.env.DENIED_FILE || "";
+const HOLD_MS = APPROVED_FILE ? Math.max(0, Number(process.env.HOLD_SECONDS || 0)) * 1000 : 0;
+const HOLD_MAX = 16;
+const HOLD_POLL_MS = 500;
+// Why a host was refused for not being allowed, as logged. The dispatcher
+// reads these back (jobs.py NOT_ALLOWED) to list a run's refused sites.
+const WHY = {
+  notAllowed: "not on the allowlist",
+  blocked: "kept blocked by a person",
+  noAnswer: "no answer in time",
+  noAnswerEarlier: "no answer earlier in this run",
+  tooMany: "too many requests waiting for approval",
+};
 const BROKER_MAX_BYTES = 256 * 1024;
 const BROKER_MAX_REPLY_BYTES = 2 * 1024 * 1024;
 const BROKER_TIMEOUT_MS = 90 * 1000;
@@ -99,26 +125,81 @@ function allowed(host) {
   return ALLOW.some((a) => host === a || host.endsWith("." + a));
 }
 
-// The hosts approved for the running conversation, re-read when the file
-// changes. Exact names only: approving a site doesn't approve its subdomains.
-let approvedCache = { mtimeMs: -1, hosts: new Set() };
-function approvedHosts(file = APPROVED_FILE) {
-  if (!file) return new Set();
+// A file of host names, one per line, re-read when it changes: the hosts
+// approved for the running conversation, or the ones a person kept blocked.
+// Exact names only: approving a site doesn't approve its subdomains.
+// `mtimeMs` is -1 for a missing file.
+const fileCache = new Map();
+function hostFile(file) {
+  if (!file) return { mtimeMs: -1, hosts: new Set() };
   let stat;
   try {
     stat = fs.statSync(file);
   } catch {
-    return new Set();
+    return { mtimeMs: -1, hosts: new Set() };
   }
-  if (stat.mtimeMs !== approvedCache.mtimeMs) {
-    const hosts = fs.readFileSync(file, "utf8").split("\n").map((h) => h.trim().toLowerCase()).filter(Boolean);
-    approvedCache = { mtimeMs: stat.mtimeMs, hosts: new Set(hosts) };
-  }
-  return approvedCache.hosts;
+  const cached = fileCache.get(file);
+  if (cached && cached.mtimeMs === stat.mtimeMs) return cached;
+  const hosts = fs.readFileSync(file, "utf8").split("\n").map((h) => h.trim().toLowerCase()).filter(Boolean);
+  const entry = { mtimeMs: stat.mtimeMs, hosts: new Set(hosts) };
+  fileCache.set(file, entry);
+  return entry;
 }
 
+const bare = (host) => host.toLowerCase().replace(/\.$/, "");
+
 function approved(host, file = APPROVED_FILE) {
-  return approvedHosts(file).has(host.toLowerCase().replace(/\.$/, ""));
+  return hostFile(file).hosts.has(bare(host));
+}
+
+function denied(host, file = DENIED_FILE) {
+  return hostFile(file).hosts.has(bare(host));
+}
+
+// Hosts that were held with no answer, for this run only: forgotten when the
+// dispatcher rewrites DENIED_FILE (it does at the start and end of each run).
+let unanswered = { mtimeMs: -1, hosts: new Set() };
+function unansweredHosts(file = DENIED_FILE) {
+  const { mtimeMs } = hostFile(file);
+  if (mtimeMs !== unanswered.mtimeMs) unanswered = { mtimeMs, hosts: new Set() };
+  return unanswered.hosts;
+}
+
+// Hosts waiting for an answer: host → promise of "allow", "block" or
+// "timeout". Every request for that host waits on the same one.
+const holds = new Map();
+let waiting = 0;
+
+// Wait for a person to allow or keep blocked `host`, for at most `ms`.
+// Returns "allow", "block", "timeout" or "full" (too many waiting already).
+async function hold(host, ms = HOLD_MS, { onHold = () => {}, poll = HOLD_POLL_MS } = {}) {
+  host = bare(host);
+  if (waiting >= HOLD_MAX) return "full";
+  let pending = holds.get(host);
+  if (!pending) {
+    const until = Date.now() + ms;
+    onHold(new Date(until).toISOString());
+    pending = new Promise((resolve) => {
+      const check = () => {
+        if (approved(host)) return resolve("allow");
+        if (denied(host)) return resolve("block");
+        if (Date.now() >= until) return resolve("timeout");
+        setTimeout(check, poll);
+      };
+      check();
+    }).then((answer) => {
+      holds.delete(host);
+      if (answer === "timeout") unansweredHosts().add(host);
+      return answer;
+    });
+    holds.set(host, pending);
+  }
+  waiting++;
+  try {
+    return await pending;
+  } finally {
+    waiting--;
+  }
 }
 
 function privateAddress(ip) {
@@ -137,8 +218,8 @@ function privateAddress(ip) {
   return v6 === "::1" || v6 === "::" || v6.startsWith("fc") || v6.startsWith("fd") || v6.startsWith("fe80");
 }
 
-function log(verdict, host, why) {
-  const record = { time: new Date().toISOString(), verdict, host, why };
+function log(verdict, host, why, extra = {}) {
+  const record = { time: new Date().toISOString(), verdict, host, why, ...extra };
   console.log(JSON.stringify(record));
   // Relaying telemetry is logged above but not sent on: one record per batch
   // the job sends would mostly be noise.
@@ -428,8 +509,20 @@ server.on("connect", async (req, client, head) => {
     client.end("HTTP/1.1 403 Forbidden\r\n\r\n");
   };
   if (port !== 443) return refuse("port");
-  const viaApproval = !allowed(host) && approved(host);
-  if (!allowed(host) && !viaApproval) return refuse("not on the allowlist");
+  let viaApproval = !allowed(host) && approved(host);
+  if (!allowed(host) && !viaApproval) {
+    if (denied(host)) return refuse(WHY.blocked);
+    if (!HOLD_MS) return refuse(WHY.notAllowed);
+    if (unansweredHosts().has(bare(host))) return refuse(WHY.noAnswerEarlier);
+    const answer = await hold(host, HOLD_MS, {
+      onHold: (until) => log("hold", req.url, "waiting for approval", { until }),
+    });
+    if (client.destroyed) return; // the tool gave up while it waited
+    if (answer === "full") return refuse(WHY.tooMany);
+    if (answer === "block") return refuse(WHY.blocked);
+    if (answer === "timeout") return refuse(WHY.noAnswer);
+    viaApproval = true;
+  }
   let address;
   try {
     ({ address } = await dns.lookup(host));
@@ -455,5 +548,5 @@ if (require.main === module) {
 }
 
 module.exports = {
-  allowed, approved, privateAddress, otlpPath, otlpLogBody, brokerName, brokerHeaders, runToken, modelPath, modelHeaders, server,
+  allowed, approved, denied, hold, unansweredHosts, WHY, privateAddress, otlpPath, otlpLogBody, brokerName, brokerHeaders, runToken, modelPath, modelHeaders, server,
 };

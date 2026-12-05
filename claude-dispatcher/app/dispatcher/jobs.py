@@ -60,6 +60,7 @@ from requests.exceptions import ReadTimeout
 
 from .brokers import tokens
 from .config import Profile
+from .holds import NOT_ALLOWED, SiteHolds
 from .images import Images
 from .steps import Step, steps_from_line
 
@@ -71,6 +72,19 @@ PROXY_PORT = 3128
 BROKER_MOUNT = "/brokers"
 APPROVED_DIR = "/approved"
 APPROVED_FILE = f"{APPROVED_DIR}/hosts"
+# Sites a person kept blocked for the conversation: refused without asking.
+DENIED_FILE = f"{APPROVED_DIR}/denied"
+# How long an agent's proxy holds a request for an unknown site while it
+# waits for a person to allow it (agents with approvals only).
+HOLD_SECONDS = 60
+# Tools in the job that give up on a slow proxy sooner than that, and how long
+# they wait instead: pip after 15 s, uv after 30 s, WebFetch after 30 s with no
+# data. Without these a held request would fail before anyone could answer.
+HOLD_ENV = {
+    "PIP_DEFAULT_TIMEOUT": str(HOLD_SECONDS + 30),
+    "UV_HTTP_TIMEOUT": str(HOLD_SECONDS + 30),
+    "CLAUDE_CODE_WEBFETCH_SILENCE_MS": str((HOLD_SECONDS + 30) * 1000),
+}
 # A hostname someone may approve: letters, digits and hyphens in dotted labels.
 SITE = re.compile(r"(?=.{1,253}$)([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}")
 # Built-in tools that can write, run commands or send requests. Any an agent
@@ -110,8 +124,10 @@ class SessionIO:
 
     resume: str | None = None
     state: bytes | None = None
-    # Sites approved for this conversation, let through while it runs.
+    # Sites approved for this conversation, let through while it runs, and
+    # the ones a person kept blocked, refused without asking again.
     approved: tuple[str, ...] = ()
+    denied: tuple[str, ...] = ()
 
 
 def job_network(profile: Profile) -> str:
@@ -342,6 +358,7 @@ def container_options(
             # The proxy itself is reached directly: telemetry and brokers.
             "NO_PROXY": proxy_name(profile),
             **(telemetry_env(profile, proxy, run_id, trigger) if telemetry else {}),
+            **(HOLD_ENV if profile.approvals else {}),
         },
         network=job_network(profile),
         read_only=True,
@@ -471,7 +488,8 @@ class Runner:
         brokers = self._broker_proxy_env(profile)
         model = {"MODEL_TOKEN": self.token, "RUN_TOKEN_KEY": run_token_key(self.token, profile.name)}
         if profile.approvals:
-            model["APPROVED_FILE"] = APPROVED_FILE
+            model.update({"APPROVED_FILE": APPROVED_FILE, "DENIED_FILE": DENIED_FILE,
+                          "HOLD_SECONDS": str(HOLD_SECONDS)})
         if self.model_upstream:
             model["MODEL_UPSTREAM"] = self.model_upstream
         # Hashed, so the label doesn't carry the token; a new token still
@@ -534,19 +552,29 @@ class Runner:
     def set_approved(self, profile: Profile, hosts: tuple[str, ...] | list[str]) -> None:
         """Let the agent's proxy through to these extra hosts (replacing any
         before), or to none. Written into the proxy's own tmpfs, which it
-        re-reads on its next CONNECT."""
+        re-reads on its next CONNECT, and while it holds one."""
+        self._write_hosts(profile, APPROVED_FILE, hosts)
+
+    def set_denied(self, profile: Profile, hosts: tuple[str, ...] | list[str]) -> None:
+        """Have the agent's proxy refuse these hosts without holding them
+        (replacing any before): the ones a person kept blocked. Rewriting it
+        also makes the proxy forget the hosts nobody answered for, so it's
+        written at the start and end of every run."""
+        self._write_hosts(profile, DENIED_FILE, hosts)
+
+    def _write_hosts(self, profile: Profile, path: str, hosts: tuple[str, ...] | list[str]) -> None:
         if not profile.approvals:
             return
         hosts = [h for h in hosts if SITE.fullmatch(h)]
         try:
             proxy = self.client.containers.get(proxy_name(profile))
             code, out = proxy.exec_run(
-                ["sh", "-c", f'printf "%s" "$HOSTS" > {APPROVED_FILE}.new && mv {APPROVED_FILE}.new {APPROVED_FILE}'],
+                ["sh", "-c", f'printf "%s" "$HOSTS" > {path}.new && mv {path}.new {path}'],
                 environment={"HOSTS": "\n".join(hosts)},
                 user="1000:1000",
             )
             if code != 0:
-                log.warning("couldn't set %s's approved sites: %s", profile.name, out.decode(errors="replace")[:200])
+                log.warning("couldn't write %s's %s: %s", profile.name, path, out.decode(errors="replace")[:200])
         except NotFound:
             pass  # no proxy yet: ensure_egress makes one, and the next run sets them
 
@@ -567,7 +595,7 @@ class Runner:
                 continue
             if not isinstance(entry, dict) or entry.get("verdict") != "deny":
                 continue
-            if entry.get("why") != "not on the allowlist":
+            if entry.get("why") not in NOT_ALLOWED:
                 continue
             host = str(entry.get("host", "")).rsplit(":", 1)[0].lower().rstrip(".")
             if SITE.fullmatch(host):
@@ -596,11 +624,14 @@ class Runner:
         on_step: Callable[[Step, int], None] | None = None,
         files: bytes | None = None,
         session: SessionIO | None = None,
+        holds: SiteHolds | None = None,
     ) -> JobResult:
         """Run one job and return Claude's result. ``on_step`` gets each step
         as it happens, with the milliseconds since the job started. ``files``
         is a tar unpacked into /work before Claude starts. ``session`` makes
-        it a session run, which resumes from it and returns the next one."""
+        it a session run, which resumes from it and returns the next one.
+        ``holds`` gets the sites the proxy holds for a person while it runs
+        (agents with approvals)."""
         run_id = run_id or new_run_id()
         if profile.brokers.names and (not self.broker_secret or not self.broker_dir):
             return JobResult(text=f"{profile.name} has brokers, but BROKER_SECRET or BROKER_SOCKET_DIR isn't set.",
@@ -636,7 +667,10 @@ class Runner:
         resume = session.resume if session is not None else None
         if profile.approvals:
             self.set_approved(profile, session.approved if session is not None else ())
+            self.set_denied(profile, session.denied if session is not None else ())
         wall_start = time.time()
+        proxy_stop = threading.Event()
+        proxy_follower = None
         container = self.client.containers.create(command=command(profile, broker_token, resume), **options)
         result: JobResult
         try:
@@ -646,6 +680,11 @@ class Runner:
             # limit) works as it always has.
             follower = threading.Thread(target=self._follow, args=(container, started, on_step), daemon=True)
             follower.start()
+            if profile.approvals and holds is not None:
+                proxy_follower = threading.Thread(
+                    target=self._follow_proxy, args=(profile, wall_start, holds, proxy_stop), daemon=True
+                )
+                proxy_follower.start()
             try:
                 status = container.wait(timeout=profile.timeout_minutes * 60)
             except (ReadTimeout, RequestsConnectionError):
@@ -678,8 +717,49 @@ class Runner:
                 container.remove(force=True)
             except NotFound:
                 pass
+            if proxy_follower is not None:
+                proxy_stop.set()
+                proxy_follower.join(timeout=10)
+            if holds is not None:
+                holds.finish()
             if profile.approvals:
                 self.set_approved(profile, ())  # approvals last only while the conversation runs
+                self.set_denied(profile, ())
+
+    def _follow_proxy(self, profile: Profile, since: float, holds: SiteHolds, stop: threading.Event,
+                      every: float = 1.0) -> None:
+        """Read the agent's proxy log every ``every`` seconds while the run
+        goes, passing its decisions about sites to ``holds``, so a held
+        request shows up as a prompt within a second or so. One last read
+        once ``stop`` is set. Best effort: errors are logged and retried."""
+        last = 0  # nanoseconds since the epoch of the last line handled
+        final = False
+        while not final:
+            final = stop.wait(every)
+            try:
+                raw = self.client.containers.get(proxy_name(profile)).logs(
+                    stdout=True, stderr=False, timestamps=True, since=int(max(since, last / 1e9))
+                )
+            except Exception:  # never affects the run
+                log.debug("couldn't read %s's proxy log", profile.name, exc_info=True)
+                continue
+            for line in raw.splitlines():
+                stamp, _, body = line.partition(b" ")
+                ns = docker_ns(stamp)
+                if ns is None or ns <= last:
+                    continue
+                last = ns
+                try:
+                    entry = json.loads(body)
+                except ValueError:
+                    continue
+                if not isinstance(entry, dict) or entry.get("verdict") not in ("hold", "allow", "deny"):
+                    continue
+                host = str(entry.get("host", "")).rsplit(":", 1)[0].lower().rstrip(".")
+                if not SITE.fullmatch(host):
+                    continue
+                until = entry.get("until") if isinstance(entry.get("until"), str) else None
+                holds.seen(entry["verdict"], host, str(entry.get("why") or ""), str(entry.get("time") or ""), until)
 
     def _with_blocked(self, profile: Profile, result: JobResult, since: float) -> JobResult:
         if not profile.approvals:
