@@ -73,6 +73,23 @@ def conversation_view(cfg: Config, run_id: str) -> discord.ui.View:
     return view
 
 
+def option_description(text: str, limit: int = 100) -> str | None:
+    """An agent's description for the modal's list, where Discord allows 100
+    characters: as many whole sentences as fit, else cut at a word."""
+    text = " ".join(text.split())
+    if len(text) <= limit:
+        return text or None
+    kept = ""
+    for sentence in re.split(r"(?<=[.!?])\s+", text):
+        joined = f"{kept} {sentence}".strip()
+        if len(joined) > limit:
+            break
+        kept = joined
+    if kept:
+        return kept
+    return text[: limit - 1].rsplit(" ", 1)[0].rstrip(",;:") + "…"
+
+
 def diff_file(changes: str) -> discord.File:
     return discord.File(io.BytesIO(changes.encode()), filename="changes.diff")
 
@@ -446,7 +463,7 @@ class RunModal(discord.ui.Modal, title="Run an agent"):
         self.agent = discord.ui.Select(
             placeholder="Pick an agent",
             options=[discord.SelectOption(label=a["name"][:100], value=a["name"],
-                                          description=(a.get("description") or "")[:100] or None)
+                                          description=option_description(a.get("description") or ""))
                      for a in agents],
             min_values=1, max_values=1,
         )
