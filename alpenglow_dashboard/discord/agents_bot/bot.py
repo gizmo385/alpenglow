@@ -18,11 +18,14 @@ to is read back from the Dashboard link on its first message, so threads
 keep working after the bot restarts. When a turn changes the agent's repo
 copy, its answer carries the diff as changes.diff and, if the agent can open
 pull requests, a button that asks for a title and description. A turn that
-changed nothing new has neither. Once a pull request is merged, the
+changed nothing new has neither. When the egress proxy holds a request to a
+site the agent isn't allowed, the thread gets Allow and Deny buttons for it
+while the proxy waits, pinging whoever sent that turn; unanswered, it's refused, and "Allow and carry on"
+allows it and continues the conversation. Once a pull request is merged, the
 dispatcher starts the repo copy over from main, so the next diff and pull
 request hold only what came after.
 
-Nobody is pinged.
+Nobody is pinged, except whoever sent a turn when a site is held for them.
 """
 
 from __future__ import annotations
@@ -46,6 +49,8 @@ log = logging.getLogger(__name__)
 NO_MENTIONS = discord.AllowedMentions.none()
 STEPS_PREFIX = "agents:steps:"
 PR_PREFIX = "agents:pr:"
+SITE_PREFIX = "agents:site:"  # agents:site:<allow|deny|retry>:<run id>:<hold index>
+SITE_ID = re.compile(r"(allow|deny|retry):([0-9a-f]{12}):(\d{1,3})")
 PROMPT_MAX = 4000
 RUN_LINK = re.compile(r"/agents/runs/([0-9a-f]{12})$")
 SESSION_ID = re.compile(r"[0-9a-f]{12}")
@@ -66,6 +71,23 @@ def run_view(cfg: Config, run_id: str, pr_label: str | None = None, session_id: 
                                     custom_id=f"{STEPS_PREFIX}{run_id}"))
     view.add_item(discord.ui.Button(label="Dashboard", url=f"{cfg.public_url}/agents/runs/{run_id}"))
     return view
+
+
+def hold_view(run_id: str, index: int, state: str | None) -> discord.ui.View | None:
+    """Allow and Deny while the proxy holds the request; Allow (and carry on,
+    if the turn is over) once it was refused for want of an answer."""
+    view = discord.ui.View(timeout=None)
+    if state == "waiting":
+        view.add_item(discord.ui.Button(label="Allow", style=discord.ButtonStyle.success,
+                                        custom_id=f"{SITE_PREFIX}allow:{run_id}:{index}"))
+        view.add_item(discord.ui.Button(label="Deny", style=discord.ButtonStyle.danger,
+                                        custom_id=f"{SITE_PREFIX}deny:{run_id}:{index}"))
+        return view
+    if state == "refused":
+        view.add_item(discord.ui.Button(label="Allow and carry on", style=discord.ButtonStyle.primary,
+                                        custom_id=f"{SITE_PREFIX}retry:{run_id}:{index}"))
+        return view
+    return None
 
 
 def conversation_view(cfg: Config, run_id: str) -> discord.ui.View:
@@ -293,9 +315,11 @@ class AgentsBot(discord.Client):
         self.threads[thread.id] = Conversation(str(run.get("session_id")), agent)
         live, _ = render.run_messages(agent, request, {"status": "queued"}, [], quote=False)
         message = await thread.send(live[0], suppress_embeds=True, allowed_mentions=NO_MENTIONS)
-        self.spawn(self.follow_run(message, run_id, agent, request, session_id=run.get("session_id")))
+        self.spawn(self.follow_run(message, run_id, agent, request, session_id=run.get("session_id"),
+                                   asker=interaction.user))
 
-    async def follow_run(self, message, run_id: str, agent: str, request: str, session_id: str | None = None) -> None:
+    async def follow_run(self, message, run_id: str, agent: str, request: str, session_id: str | None = None,
+                         asker: discord.abc.User | None = None) -> None:
         """Keep the run's message up to date until it's answered. In a
         conversation the question isn't quoted (it's the message above), and
         the answer brings the changes so far and the pull request button."""
@@ -332,7 +356,30 @@ class AgentsBot(discord.Client):
                 await message.channel.send(file=discord.File(io.BytesIO(attach.encode()), filename="answer.md"),
                                            allowed_mentions=NO_MENTIONS)
 
-        await follow(self.dispatcher, run_id, agent, request, publish, quote=quote)
+        # Sites the egress proxy holds for a person: one message each, with
+        # Allow and Deny, edited as the answer comes in.
+        held: dict[int, tuple[object, str | None]] = {}
+
+        async def watch(run: dict) -> None:
+            if not session_id:
+                return
+            for i, hold in enumerate(run.get("holds") or []):
+                state = hold.get("state")
+                if i not in held:
+                    # The one ping the bot makes: whoever sent this turn, so a
+                    # held request isn't missed in the minute it waits.
+                    text, mentions = render.hold_text(hold), NO_MENTIONS
+                    if asker is not None and state == "waiting":
+                        text = f"{asker.mention} {text}"
+                        mentions = discord.AllowedMentions(users=[asker], everyone=False, roles=False)
+                    sent = await message.channel.send(text, view=hold_view(run_id, i, state),
+                                                      suppress_embeds=True, allowed_mentions=mentions)
+                    held[i] = (sent, state)
+                elif held[i][1] != state:
+                    await held[i][0].edit(content=render.hold_text(hold), view=hold_view(run_id, i, state))
+                    held[i] = (held[i][0], state)
+
+        await follow(self.dispatcher, run_id, agent, request, publish, quote=quote, watch=watch)
 
     async def answer_view(self, run_id: str, session_id: str, run: dict) -> tuple[discord.ui.View, bool]:
         """The answer's buttons, and whether this turn changed the repo copy.
@@ -414,7 +461,8 @@ class AgentsBot(discord.Client):
                  conv.session_id, run_id)
         live, _ = render.run_messages(conv.agent, text, {"status": "queued"}, [], quote=False)
         reply = await message.reply(live[0], mention_author=False, suppress_embeds=True, allowed_mentions=NO_MENTIONS)
-        self.spawn(self.follow_run(reply, run_id, conv.agent, text, session_id=conv.session_id))
+        self.spawn(self.follow_run(reply, run_id, conv.agent, text, session_id=conv.session_id,
+                                   asker=message.author))
 
     async def models_here(self, interaction: discord.Interaction) -> list[str]:
         """The models the conversation in this thread may switch to."""
@@ -447,6 +495,43 @@ class AgentsBot(discord.Client):
         await interaction.response.send_message(
             f"-# Replies here use **{model}** from the next message on. The first one re-reads the conversation "
             "at full price, since the cache is per model.", allowed_mentions=NO_MENTIONS)
+
+    # ── sites ───────────────────────────────────────────────────────────
+
+    async def site_clicked(self, interaction: discord.Interaction, action: str, run_id: str, index: int) -> None:
+        """Allow or Deny a site the proxy held, by its place in the run's
+        holds (a host is too long for a button's id)."""
+        person = await self.allowed(interaction)
+        if person is None:
+            return
+        try:
+            run = await self.dispatcher.run(run_id)
+            holds = run.get("holds") or []
+            if index >= len(holds) or not run.get("session_id"):
+                await interaction.response.send_message("That request isn't held any more.", ephemeral=True)
+                return
+            host, session_id = str(holds[index]["host"]), str(run["session_id"])
+            if action == "deny":
+                await self.dispatcher.block_site(session_id, host, person.user)
+                state = "blocked"
+                out = {}
+            else:
+                out = await self.dispatcher.allow_site(session_id, host, person.user, carry_on=action == "retry")
+                state = "allowed"
+        except DispatcherError as err:
+            await interaction.response.send_message(f"That didn't go through: {err.detail}", ephemeral=True)
+            return
+        log.info("%s %s %s in session %s", person.user, state, host, session_id)
+        await interaction.response.edit_message(content=render.hold_text({"host": host, "state": state,
+                                                                         "by": person.user}), view=None)
+        if out.get("run") and interaction.channel is not None:
+            # Allowed after the turn ended: the conversation carries on.
+            request = f"{host} is allowed now. Carry on from where you stopped."
+            agent = str(run.get("profile"))
+            live, _ = render.run_messages(agent, request, {"status": "queued"}, [], quote=False)
+            sent = await interaction.channel.send(live[0], suppress_embeds=True, allowed_mentions=NO_MENTIONS)
+            self.spawn(self.follow_run(sent, str(out["run"]), agent, request, session_id=session_id,
+                                       asker=interaction.user))
 
     # ── pull requests ───────────────────────────────────────────────────
 
@@ -494,6 +579,10 @@ class AgentsBot(discord.Client):
         if interaction.type != discord.InteractionType.component:
             return
         custom_id = (interaction.data or {}).get("custom_id", "")
+        if custom_id.startswith(SITE_PREFIX):
+            if m := SITE_ID.fullmatch(custom_id.removeprefix(SITE_PREFIX)):
+                await self.site_clicked(interaction, m.group(1), m.group(2), int(m.group(3)))
+            return
         if custom_id.startswith(PR_PREFIX):
             session_id = custom_id.removeprefix(PR_PREFIX)
             if SESSION_ID.fullmatch(session_id):
