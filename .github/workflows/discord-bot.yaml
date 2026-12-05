@@ -1,0 +1,18 @@
+name: discord-bot
+
+on:
+  push:
+    branches: [main]
+    paths: ["alpenglow_dashboard/discord/**", ".github/workflows/discord-bot.yaml"]
+  pull_request:
+    paths: ["alpenglow_dashboard/discord/**", ".github/workflows/discord-bot.yaml"]
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v6
+      - name: Discord bot tests
+        working-directory: alpenglow_dashboard/discord
+        run: uv run pytest -q

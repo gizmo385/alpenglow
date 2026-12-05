@@ -199,6 +199,31 @@ Code: `backend/alpenglow_dashboard/agents.py` (passes the dispatcher's
 for the Run button) and
 `frontend/src/views/Agents.tsx`, `AgentRun.tsx`.
 
+### Discord links
+
+The agents bot (`alpenglow_dashboard/discord/`) only answers people whose
+Discord account is linked to a login here. **Agents → Discord**
+(`/settings/discord`) has **Connect Discord**: Discord's consent screen
+(scope `identify`) confirms which Discord account you are, and the dashboard
+links it to whoever oauth2-proxy says is signed in. A random `state` in a
+short-lived cookie is checked on the way back, so nobody can send you a link
+that ties their Discord account to your login. The token Discord returns is
+used once to read your Discord id and then dropped.
+
+The bot asks `GET /internal/discord/identity/<discord id>` (bearer
+`DISCORD_IDENTITY_TOKEN`) on every command and button press, and gets your
+login and groups, or 404. Groups are copied on every page load here, so
+leaving the admin group in Keycloak reaches the bot the next time you open the
+dashboard; a link not refreshed for `DISCORD_LINK_DAYS` (30) stops working,
+and **Unlink** is immediate. Links are in `/data-store/discord_links.json`.
+
+Setup: `DISCORD_CLIENT_ID`, `DISCORD_CLIENT_SECRET` and
+`DISCORD_IDENTITY_TOKEN` in `.env` (see `.env.example`), and
+`https://acbc.house/api/discord/callback` under **OAuth2 → Redirects** in the
+Discord Developer Portal.
+
+Code: `backend/alpenglow_dashboard/discord.py`, `frontend/src/views/DiscordSettings.tsx`.
+
 ## Daily digest
 
 Once a day (`DIGEST_AT`, local time, default `09:00`) the dashboard posts what's

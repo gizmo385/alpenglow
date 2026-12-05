@@ -563,8 +563,12 @@ def github_app() -> GitHubApp | None:
     return GitHubApp(app_id, key)
 
 
-def create_app(dispatcher: Dispatcher | None = None, secret: str | None = None, runs_token: str | None = None) -> FastAPI:
-    state: dict = {"dispatcher": dispatcher, "secret": secret, "runs_token": runs_token, "tasks": set()}
+def create_app(
+    dispatcher: Dispatcher | None = None, secret: str | None = None, runs_token: str | None = None,
+    discord_token: str | None = None,
+) -> FastAPI:
+    state: dict = {"dispatcher": dispatcher, "secret": secret, "runs_token": runs_token, "discord_token": discord_token,
+                   "tasks": set()}
 
     @contextlib.asynccontextmanager
     async def lifespan(_app: FastAPI):
@@ -605,6 +609,7 @@ def create_app(dispatcher: Dispatcher | None = None, secret: str | None = None, 
             )
             state["secret"] = os.environ["WEBHOOK_SECRET"]
             state["runs_token"] = os.environ.get("RUNS_API_TOKEN") or None
+            state["discord_token"] = os.environ.get("DISCORD_API_TOKEN") or None
             log.info("agents: %s; projects: %s", ", ".join(cfg.profiles), cfg.projects)
             # Build missing images now rather than on the first run. A failure
             # here is only logged: the run that needs the image tries again
@@ -644,13 +649,17 @@ def create_app(dispatcher: Dispatcher | None = None, secret: str | None = None, 
         return Response(status_code=202)
 
     # ── runs API (read-only) ─────────────────────────────────────────────
-    # For the dashboard. Runs hold card text and Claude's replies, so it needs
-    # RUNS_API_TOKEN as a bearer token, and is off when that isn't set.
+    # For the dashboard and the Discord bot. Runs hold card text and Claude's
+    # replies, so it needs RUNS_API_TOKEN (the dashboard) or DISCORD_API_TOKEN
+    # (the bot) as a bearer token, and is off when neither is set. They allow
+    # the same things; two tokens so either client can be cut off on its own.
 
     def check_runs_auth(request: Request) -> Dispatcher:
-        if not state["runs_token"]:
+        tokens = [t for t in (state["runs_token"], state["discord_token"]) if t]
+        if not tokens:
             raise HTTPException(status_code=404)
-        if not bearer_ok(state["runs_token"], request.headers.get("Authorization")):
+        header = request.headers.get("Authorization")
+        if not any(bearer_ok(t, header) for t in tokens):
             raise HTTPException(status_code=401)
         return state["dispatcher"]
 

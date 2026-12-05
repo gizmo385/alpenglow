@@ -306,10 +306,14 @@ The dashboard's Agents pages use it (`CLAUDE_DISPATCHER_TOKEN` there):
   hand, for agents with `triggers.manual`. The same token starts runs, so
   treat it like the webhook secret. Daily limits apply (429 when reached).
 
+`DISCORD_API_TOKEN` is a second token for the same API, for the Discord bot
+([alpenglow_dashboard/discord/README.md](../alpenglow_dashboard/discord/README.md)), so either client can be cut off on
+its own.
+
 Jobs run Claude Code with `--output-format stream-json`, and the dispatcher
 reads its events while the job works, so each run keeps a timeline in
 `run_steps`: thoughts, tool calls (cut to the URL, query or file), failed
-tool calls, and the answer, up to 400 steps. Successful tool results aren't
+tool calls (with the tool's name), and the answer, up to 400 steps. Successful tool results aren't
 kept; SigNoz has everything.
 
 ```sh

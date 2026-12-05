@@ -52,7 +52,10 @@ def _result_text(content) -> str:
     return str(content or "")
 
 
-def steps_from_event(event) -> list[Step]:
+def steps_from_event(event, tools: dict[str, str] | None = None) -> list[Step]:
+    """The steps in one stream-json event. ``tools`` carries tool names
+    across a run's events (tool_use id → name), so a failed tool result can
+    say which tool failed; pass the same dict for every event of a run."""
     if not isinstance(event, dict):
         return []
     kind = event.get("type")
@@ -77,14 +80,18 @@ def steps_from_event(event) -> list[Step]:
         elif kind == "assistant" and btype == "thinking" and str(block.get("thinking", "")).strip():
             out.append(Step("think", cut(block["thinking"], TEXT_MAX)))
         elif kind == "assistant" and btype == "tool_use":
-            out.append(Step("tool", tool_summary(block.get("input")), tool=str(block.get("name") or "tool")))
+            name = str(block.get("name") or "tool")
+            if tools is not None and block.get("id"):
+                tools[str(block["id"])] = name
+            out.append(Step("tool", tool_summary(block.get("input")), tool=name))
         elif kind == "user" and btype == "tool_result" and block.get("is_error"):
-            out.append(Step("tool_error", cut(_result_text(block.get("content")), DETAIL_MAX)))
+            name = tools.get(str(block.get("tool_use_id"))) if tools is not None else None
+            out.append(Step("tool_error", cut(_result_text(block.get("content")), DETAIL_MAX), tool=name))
     return out
 
 
-def steps_from_line(line: bytes | str) -> list[Step]:
+def steps_from_line(line: bytes | str, tools: dict[str, str] | None = None) -> list[Step]:
     try:
-        return steps_from_event(json.loads(line))
+        return steps_from_event(json.loads(line), tools)
     except (json.JSONDecodeError, UnicodeDecodeError, TypeError):
         return []

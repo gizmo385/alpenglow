@@ -16,6 +16,7 @@ import { UiStateProvider } from "./store/ui";
 import { AgentRun } from "./views/AgentRun";
 import { Agents } from "./views/Agents";
 import { Detail } from "./views/Detail";
+import { DiscordSettings } from "./views/DiscordSettings";
 import { Overview } from "./views/Overview";
 import { Security } from "./views/Security";
 import { Shell } from "./views/Shell";
@@ -34,6 +35,7 @@ export default function App() {
               <Route path="agents" element={<Agents />} />
               <Route path="agents/runs/:id" element={<AgentRun />} />
               <Route path="services/:id" element={<Detail />} />
+              <Route path="settings/discord" element={<DiscordSettings />} />
               <Route path="*" element={<Navigate to="/" replace />} />
             </Route>
           </Routes>
