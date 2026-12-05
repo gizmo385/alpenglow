@@ -75,3 +75,11 @@ def test_a_picked_model_shows_in_the_footer():
     msgs, _ = render.run_messages("assistant", "hi", {"status": "done", "result": "Hello.", "model": "opus"}, [],
                                   quote=False)
     assert msgs == ["Hello.\n-# assistant · opus · ✓ Answered without using any tools"]
+
+
+def test_hold_text_for_each_state():
+    waiting = render.hold_text({"host": "pypi.org", "state": "waiting", "until": "2026-12-05T19:00:00+00:00"})
+    assert waiting == "⏸ It wants to reach `pypi.org`. Allow it for this conversation, or it's refused <t:1796497200:R>?"
+    assert render.hold_text({"host": "x`y", "state": "allowed", "by": "chris"}) == "-# ✓ `xy` allowed by chris"
+    assert "denied by chris" in render.hold_text({"host": "a", "state": "blocked", "by": "chris"})
+    assert "nobody answered" in render.hold_text({"host": "a", "state": "refused"})

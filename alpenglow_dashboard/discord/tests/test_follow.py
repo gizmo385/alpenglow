@@ -58,3 +58,18 @@ async def test_a_failing_publish_doesnt_stop_following():
 
     assert (await follow(d, "r1", "a", "q", publish, poll=0, min_gap=0))["status"] == "done"
     assert calls == ["running", "done"]
+
+
+async def test_watch_sees_every_poll():
+    d = FakeDispatcher([([], {"status": "running", "holds": [{"host": "a", "state": "waiting"}]}),
+                        ([], {"status": "done", "result": "ok", "holds": [{"host": "a", "state": "allowed"}]})])
+    seen = []
+
+    async def publish(messages, attach, run):
+        pass
+
+    async def watch(run):
+        seen.append(run["holds"][0]["state"])
+
+    await follow(d, "r1", "a", "q", publish, poll=0, min_gap=0, watch=watch)
+    assert seen == ["waiting", "allowed"]

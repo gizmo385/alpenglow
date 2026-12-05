@@ -242,3 +242,137 @@ async def test_switching_the_model_in_a_thread_applies_to_the_next_reply():
     await b.on_message(FakeMessage(thread, content="and again"))
     assert b.dispatcher.started == [("assistant", "go deeper", "chris@acbc.house", "abcdef012345", "opus"),
                                     ("assistant", "and again", "chris@acbc.house", "abcdef012345")]
+
+
+class SiteDispatcher(FakeDispatcher):
+    def __init__(self, carry_on_run=None):
+        super().__init__()
+        self.allowed, self.blocked, self.carry_on_run = [], [], carry_on_run
+
+    async def run(self, run_id):
+        return {"id": run_id, "profile": "assistant", "session_id": "abcdef012345", "status": "running",
+                "holds": [{"host": "pypi.org", "state": "waiting", "until": "2026-12-05T19:00:00+00:00"}]}
+
+    async def allow_site(self, session_id, host, approved_by, carry_on=False):
+        self.allowed.append((session_id, host, approved_by, carry_on))
+        return {"ok": True, "run": self.carry_on_run if carry_on else None}
+
+    async def block_site(self, session_id, host, blocked_by):
+        self.blocked.append((session_id, host, blocked_by))
+        return {"ok": True}
+
+
+class EditingResponse(FakeResponse):
+    def __init__(self):
+        super().__init__()
+        self.edited = None
+
+    async def edit_message(self, **kw):
+        self.edited = kw
+        self._done = True
+
+
+class FakeChannel:
+    def __init__(self):
+        self.sent = []
+
+    async def send(self, content=None, **kw):
+        self.sent.append(content)
+        return types.SimpleNamespace(id=5, channel=self)
+
+
+def site_interaction():
+    i = interaction()
+    i.response = EditingResponse()
+    i.channel = FakeChannel()
+    return i
+
+
+async def test_allow_and_deny_a_held_site_by_its_place_in_the_runs_holds():
+    from agents_bot.bot import hold_view
+
+    view = hold_view("0123456789ab", 0, "waiting")
+    assert [(c.label, c.custom_id) for c in view.children] == [
+        ("Allow", "agents:site:allow:0123456789ab:0"), ("Deny", "agents:site:deny:0123456789ab:0")]
+    assert hold_view("0123456789ab", 0, "allowed") is None
+    assert hold_view("0123456789ab", 0, "refused").children[0].label == "Allow and carry on"
+
+    b = AgentsBot(CFG, SiteDispatcher(), FakeIdentities(Person("chris@acbc.house", is_admin=True)))
+    i = site_interaction()
+    await b.site_clicked(i, "allow", "0123456789ab", 0)
+    assert b.dispatcher.allowed == [("abcdef012345", "pypi.org", "chris@acbc.house", False)]
+    assert i.response.edited == {"content": "-# ✓ `pypi.org` allowed by chris@acbc.house", "view": None}
+    i = site_interaction()
+    await b.site_clicked(i, "deny", "0123456789ab", 0)
+    assert b.dispatcher.blocked == [("abcdef012345", "pypi.org", "chris@acbc.house")]
+    assert "denied" in i.response.edited["content"]
+    i = site_interaction()
+    await b.site_clicked(i, "allow", "0123456789ab", 3)  # no such hold
+    assert "isn't held" in i.response.sent[0][0]
+
+
+async def test_allow_and_carry_on_follows_the_new_turn_in_the_thread():
+    b = AgentsBot(CFG, SiteDispatcher(carry_on_run="fedcba987654"),
+                  FakeIdentities(Person("chris@acbc.house", is_admin=True)))
+    spawned = []
+    b.spawn = lambda coro: (spawned.append(coro), coro.close())
+    i = site_interaction()
+    await b.site_clicked(i, "retry", "0123456789ab", 0)
+    assert b.dispatcher.allowed[-1][3] is True and len(spawned) == 1
+    assert i.channel.sent == ["-# assistant · ◌ *waiting for a slot*"]
+
+
+async def test_strangers_cant_answer_a_held_site():
+    b = AgentsBot(CFG, SiteDispatcher(), FakeIdentities(None))
+    i = site_interaction()
+    await b.site_clicked(i, "allow", "0123456789ab", 0)
+    assert b.dispatcher.allowed == [] and "link your Discord account" in i.response.sent[0][0]
+
+
+async def test_a_held_site_pings_whoever_sent_the_turn_once(monkeypatch):
+    import agents_bot.bot as botmod
+
+    polls = iter([
+        {"status": "running", "holds": [{"host": "pypi.org", "state": "waiting"}]},
+        {"status": "running", "holds": [{"host": "pypi.org", "state": "refused"}]},
+        {"status": "running", "holds": [{"host": "pypi.org", "state": "waiting"}]},  # held again
+        {"status": "done", "result": "ok", "holds": [{"host": "pypi.org", "state": "allowed", "by": "chris"}]},
+    ])
+
+    class D(SiteDispatcher):
+        async def steps(self, run_id, after=-1):
+            return []
+
+        async def run(self, run_id):
+            return next(polls)
+
+    class Sent:
+        def __init__(self, content, kw):
+            self.content, self.kw, self.edits = content, kw, []
+
+        async def edit(self, **kw):
+            self.edits.append(kw)
+
+    class Channel:
+        def __init__(self):
+            self.sent = []
+
+        async def send(self, content=None, **kw):
+            self.sent.append(Sent(content, kw))
+            return self.sent[-1]
+
+    channel = Channel()
+    message = Sent("", {})
+    message.channel = channel
+    real_follow = botmod.follow
+    monkeypatch.setattr(botmod, "follow", lambda *a, **kw: real_follow(*a, **{**kw, "poll": 0, "min_gap": 0}))
+    b = AgentsBot(CFG, D(), FakeIdentities(Person("chris@acbc.house", is_admin=True)))
+    asker = types.SimpleNamespace(id=42, mention="<@42>")
+    await b.follow_run(message, "0123456789ab", "assistant", "hi", session_id="abcdef012345", asker=asker)
+    first, again = channel.sent
+    assert first.content.startswith("<@42> ⏸ It wants to reach `pypi.org`")
+    assert [u.id for u in first.kw["allowed_mentions"].users] == [42]
+    assert "nobody answered" in first.edits[0]["content"] and first.edits[-1] == {"view": None}
+    # Held again after it was refused: a fresh message that pings again.
+    assert again.content.startswith("<@42> ⏸") and again.kw["allowed_mentions"].users[0].id == 42
+    assert again.edits[0]["content"] == "-# ✓ `pypi.org` allowed by chris" and again.edits[0]["view"] is None
