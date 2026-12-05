@@ -7,7 +7,7 @@ import pytest
 
 import discord
 
-from agents_bot.bot import PR_PREFIX, AgentsBot, Conversation, PullRequestModal, RunModal
+from agents_bot.bot import PR_PREFIX, AgentsBot, Conversation, PullRequestModal, RunModal, option_description
 from agents_bot.clients import Person
 from agents_bot.config import Config
 
@@ -196,3 +196,13 @@ async def test_a_thread_is_found_again_from_its_first_messages_dashboard_link():
     someone_elses = types.SimpleNamespace(author=types.SimpleNamespace(id=5), components=mine.components)
     assert await b.conversation(FakeThread(8, someone_elses)) is None
     assert await b.conversation(FakeThread(9)) is None
+
+
+def test_agent_descriptions_fit_discords_100_characters_without_a_cut_word():
+    long = ("Answers questions about the home server and makes changes in a copy of its repo. "
+            "Replies continue the conversation.")
+    assert option_description(long) == "Answers questions about the home server and makes changes in a copy of its repo."
+    one = "word " * 40
+    cut = option_description(one)
+    assert len(cut) <= 100 and cut.endswith("word…")
+    assert option_description("Short.") == "Short." and option_description("") is None
