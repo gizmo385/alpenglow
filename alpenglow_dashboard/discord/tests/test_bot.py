@@ -334,6 +334,8 @@ async def test_a_held_site_pings_whoever_sent_the_turn_once(monkeypatch):
 
     polls = iter([
         {"status": "running", "holds": [{"host": "pypi.org", "state": "waiting"}]},
+        {"status": "running", "holds": [{"host": "pypi.org", "state": "refused"}]},
+        {"status": "running", "holds": [{"host": "pypi.org", "state": "waiting"}]},  # held again
         {"status": "done", "result": "ok", "holds": [{"host": "pypi.org", "state": "allowed", "by": "chris"}]},
     ])
 
@@ -367,7 +369,10 @@ async def test_a_held_site_pings_whoever_sent_the_turn_once(monkeypatch):
     b = AgentsBot(CFG, D(), FakeIdentities(Person("chris@acbc.house", is_admin=True)))
     asker = types.SimpleNamespace(id=42, mention="<@42>")
     await b.follow_run(message, "0123456789ab", "assistant", "hi", session_id="abcdef012345", asker=asker)
-    hold = channel.sent[0]
-    assert hold.content.startswith("<@42> ⏸ It wants to reach `pypi.org`")
-    assert [u.id for u in hold.kw["allowed_mentions"].users] == [42]
-    assert hold.edits[0]["content"] == "-# ✓ `pypi.org` allowed by chris" and hold.edits[0]["view"] is None
+    first, again = channel.sent
+    assert first.content.startswith("<@42> ⏸ It wants to reach `pypi.org`")
+    assert [u.id for u in first.kw["allowed_mentions"].users] == [42]
+    assert "nobody answered" in first.edits[0]["content"] and first.edits[-1] == {"view": None}
+    # Held again after it was refused: a fresh message that pings again.
+    assert again.content.startswith("<@42> ⏸") and again.kw["allowed_mentions"].users[0].id == 42
+    assert again.edits[0]["content"] == "-# ✓ `pypi.org` allowed by chris" and again.edits[0]["view"] is None

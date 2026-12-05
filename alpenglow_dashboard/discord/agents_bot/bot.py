@@ -365,6 +365,11 @@ class AgentsBot(discord.Client):
                 return
             for i, hold in enumerate(run.get("holds") or []):
                 state = hold.get("state")
+                # A host held again keeps its place in holds and goes back to
+                # waiting: that's a new question, so a new message (and ping).
+                if i in held and state == "waiting" and held[i][1] != "waiting":
+                    await held[i][0].edit(view=None)
+                    del held[i]
                 if i not in held:
                     # The one ping the bot makes: whoever sent this turn, so a
                     # held request isn't missed in the minute it waits.
