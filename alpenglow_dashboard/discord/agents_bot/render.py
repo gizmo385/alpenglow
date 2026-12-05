@@ -8,7 +8,7 @@ Discord does two things with message text that the dashboard doesn't:
   bot sends suppresses embeds (bot.py), and masked links ``[text](url)`` are
   rewritten to show the real URL, so a link can't pose as another.
 - It pings on ``@everyone`` and role mentions. Every message sets allowed
-  mentions to none except the bot's own ping of the caller (bot.py).
+  mentions to none (bot.py).
 
 Discord also has a 2,000-character message limit and no Markdown tables, so
 long answers are split and tables become fixed-width code blocks.
@@ -16,6 +16,7 @@ long answers are split and tables become fixed-width code blocks.
 
 from __future__ import annotations
 
+import datetime as dt
 import re
 
 from . import activity
@@ -62,6 +63,19 @@ def clean(text: str) -> str:
     return tables_to_code(unmask_links(text.strip()))
 
 
+def _paragraph_tail(lines: list[str]) -> list[str]:
+    """The lines after the last blank line, to move to the next piece so a
+    break falls between paragraphs (and a heading stays with what follows
+    it). Only when that's a short tail with no code fence in it."""
+    for i in range(len(lines) - 1, 0, -1):
+        if not lines[i].strip():
+            tail = lines[i + 1:]
+            if i < len(lines) // 2 or any(t.strip().startswith("```") for t in tail):
+                return []
+            return tail
+    return []
+
+
 def split(text: str, limit: int = LIMIT) -> list[str]:
     """Pieces of at most ``limit`` characters, broken between lines, closing
     and reopening a code fence that spans a break."""
@@ -88,7 +102,13 @@ def split(text: str, limit: int = LIMIT) -> list[str]:
             size = len(head)
             emit()
         if size + len(raw) + 1 + (4 if fence else 0) > limit and cur:
+            carry = _paragraph_tail(cur) if fence is None else []
+            if carry:
+                del cur[len(cur) - len(carry):]
             emit()
+            if carry:
+                cur.extend(carry)
+                size = sum(len(c) + 1 for c in cur)
         cur.append(raw)
         size += len(raw) + 1
         if raw.strip().startswith("```"):
@@ -99,8 +119,9 @@ def split(text: str, limit: int = LIMIT) -> list[str]:
 
 
 def header(agent: str, request: str) -> str:
+    """The question, quoted, so it reads apart from the answer under it."""
     first = activity.cut(request.splitlines()[0] if request.strip() else "", 150)
-    return f"**{activity.escape(agent)}** · {activity.escape(first)}"
+    return f"> **{activity.escape(agent)}** · {activity.escape(first)}"
 
 
 def refused_note(blocked: dict[str, int] | None) -> str:
@@ -110,27 +131,55 @@ def refused_note(blocked: dict[str, int] | None) -> str:
     return f"-# Refused: {hosts}. Add a site to this agent's egress in agent.yaml to allow it."
 
 
+def _when(value) -> dt.datetime | None:
+    try:
+        return dt.datetime.fromisoformat(str(value))
+    except (TypeError, ValueError):
+        return None
+
+
+def took(run: dict) -> str:
+    """How long the run took and what it cost, e.g. "1 min · $0.44"."""
+    bits = []
+    start, end = _when(run.get("started_at")), _when(run.get("finished_at"))
+    if start and end:
+        secs = max(0, (end - start).total_seconds())
+        bits.append(f"{round(secs)} s" if secs < 60 else f"{round(secs / 60)} min")
+    if isinstance(run.get("cost_usd"), (int, float)):
+        bits.append(f"${run['cost_usd']:.2f}")
+    return " · ".join(bits)
+
+
+def footer(run: dict, steps: list[dict]) -> str:
+    """The finished run's subtext: what it did, then time and cost."""
+    line = activity.line(steps, run.get("status", "done"))
+    extra = took(run)
+    return f"{line} · {extra}" if extra else line
+
+
 def run_messages(agent: str, request: str, run: dict, steps: list[dict]) -> tuple[list[str], str | None]:
     """The message texts for a run: the first one (edited in place as the run
     goes) and any that follow it, plus the whole answer as a file's text when
-    it's too long to post. While it's running there's only the first."""
-    top = [header(agent, request), activity.line(steps, run.get("status", "queued"))]
+    it's too long to post.
+
+    While it runs there's one message, the quoted question over the activity
+    line. When it's done the answer follows the question directly, and the
+    activity line moves to the end as a footer with the time and cost."""
+    head = header(agent, request)
     if run.get("status") not in ("done", "failed"):
-        return ["\n".join(top)], None
+        return ["\n".join([head, activity.line(steps, run.get("status", "queued"))])], None
     answer = clean(run.get("result") or "(no answer)")
-    note = refused_note(run.get("blocked"))
     attach = None
     if len(answer) > ATTACH_OVER:
         attach = answer
         answer = split(answer, LIMIT - 400)[0] + "\n\n-# The full answer is attached as answer.md."
-    head = "\n".join(top)
+    tail = "\n".join(t for t in (footer(run, steps), refused_note(run.get("blocked"))) if t)
     parts = split(answer, LIMIT - len(head) - 1)
     messages = ["\n".join([head, parts[0]]), *parts[1:]]
-    if note:
-        if len(messages[-1]) + len(note) + 1 <= LIMIT:
-            messages[-1] += "\n" + note
-        else:
-            messages.append(note)
+    if len(messages[-1]) + len(tail) + 1 <= LIMIT:
+        messages[-1] += "\n" + tail
+    else:
+        messages.append(tail)
     return messages, attach
 
 
