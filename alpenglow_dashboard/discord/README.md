@@ -1,9 +1,11 @@
 # Discord bot for the agents
 
 `/agents run` in Discord starts a run of one of the dispatcher's agents and
-answers in the channel: one message that quotes the question and shows which agent and what
-the agent is doing while it works, then the answer under the question with a
-footer of what it did, how long it took and what it cost. Nobody is pinged. It's
+answers in the channel: one message that quotes the question and shows
+which agent is working and what it's doing, then the answer under the
+question with a footer of what it did, how long it took and what it cost.
+Agents with conversations answer in a thread instead, and every reply there
+continues the conversation. Nobody is pinged. It's
 another client of the dispatcher's runs API, like the dashboard's Run button,
 and can do nothing that API doesn't allow.
 
@@ -12,16 +14,16 @@ Discord ──gateway (outbound websocket)──▶ discord bot ──▶ dispat
                                                └──────▶ dashboard identity lookup (DISCORD_IDENTITY_TOKEN)
 ```
 
-This is phase 1 of the design in the project files
-(the "Discord bot for the agent factory" doc): agents that answer once. Agents with
-`sessions: true` (threads, replies, pull requests) and live site approvals come
-later, so they're left out of the agent list for now.
+This covers phases 1 to 3 of the design in the project files (the "Discord
+bot for the agent factory" doc): agents that answer once, conversations in
+threads for agents with `sessions: true`, and pull requests from those
+conversations. Live site approvals (phase 4) come later.
 
 ## Who can use it
 
 Only people whose Discord account is linked to a dashboard login in the admin
 group, the same people who can press Run on the dashboard. The bot asks the
-dashboard on every command, modal and button (`GET
+dashboard on every command, modal, button and thread message (`GET
 /internal/discord/identity/<id>`), and anyone else gets a message only they
 can see, with a link to the dashboard's **Agents → Discord** page. Nothing is
 cached, so **Unlink** there takes effect on the next click. If the dashboard
@@ -38,16 +40,43 @@ to you by someone else, tying their Discord account to your login.
   to 4,000 characters), `/agents status`, `/agents whoami`, `/agents link`,
   and **Apps → Ask an agent** on any message, which opens the same modal with
   that message quoted.
-- **The run message:** the agent and the ask, then an activity line in
-  Discord's small grey text, counting what it did by kind (`Ran 8 code
-  searches, Read 5 files, Failed 4 code searches`) and, while running, what
-  it's on now. When it ends, the answer goes in the same message (split
-  across a few if long; past 6,000 characters the rest is attached as
-  `answer.md`), with sites the egress proxy refused listed under it.
+- **The run message:** the ask, quoted, then the agent's name and an
+  activity line in Discord's small grey text, counting what it did by kind
+  (`Ran 8 code searches, Read 5 files, Failed 4 code searches`) and, while
+  running, what it's on now. When it ends, the answer goes right under the
+  ask (split across a few messages if long; past 6,000 characters the rest
+  is attached as `answer.md`), and the activity line becomes a footer with
+  the time and cost, then any sites the egress proxy refused.
   **Steps** shows the full timeline to whoever presses it; **Dashboard**
   opens the run's page.
 - The bot edits the message with its own token, so a run longer than the 15
   minutes Discord gives an interaction still gets its answer.
+
+### Conversations
+
+An agent with `sessions: true` answers in a thread. The channel gets the
+quoted question with a **Dashboard** link to the conversation, and a thread
+opens off it. Each answer goes in the thread, without the question quoted
+again, with the same footer. Every message anyone linked posts in the
+thread is the next turn of the same session, started as them. A message
+sent while the last one is still being answered is turned away (send it
+again once it's done), and someone who isn't linked gets a note that
+disappears after a minute.
+
+Which session a thread belongs to is read from the Dashboard link on the
+thread's first message, so threads keep working after the bot restarts.
+Conversations need a text channel: they can't start inside a thread or a DM.
+
+### Pull requests
+
+When a turn leaves changes in the agent's repo copy, its answer carries the
+diff so far as `changes.diff`. If the agent has a repo and the dispatcher's
+GitHub App is set up, the answer also has **Open pull request**: it asks
+for a title (the first ask, by default) and an optional description, then
+opens a draft on a `claude/` branch, the same as the run page's button.
+Once there's a pull request the button reads **Update pull request** and
+adds the changes since, keeping its title and description. The pull request
+links back to the conversation on the dashboard.
 
 ## Safeguards
 
@@ -62,16 +91,16 @@ doesn't:
   `@everyone` or a role. The bot doesn't ping anyone either.
 
 The bot holds the Discord bot token and the two API tokens, nothing else: no
-Docker socket, no database, read-only root, no capabilities. It needs no
-privileged intents (it reads no messages, only interactions). Threads,
-messages from anyone in the channel and more will need Message Content in
-phase 2.
+Docker socket, no database, read-only root, no capabilities. It needs the
+Message Content intent to read replies in conversation threads. It ignores
+every message outside its own threads.
 
 ## Setup
 
 1. **Discord Developer Portal** → New Application.
    - **Installation**: Guild Install only, install link None.
-   - **Bot**: Reset Token (that's `DISCORD_BOT_TOKEN`), Public Bot off.
+   - **Bot**: Reset Token (that's `DISCORD_BOT_TOKEN`), Public Bot off, and
+     **Message Content Intent** on (the bot won't connect without it).
    - **OAuth2**: the Client ID and Secret go in the dashboard's `.env`, and
      add `https://acbc.house/api/discord/callback` under Redirects.
    - **OAuth2 → URL Generator**: scopes `bot` and `applications.commands`;
@@ -93,8 +122,11 @@ Turn on 2FA for your Discord account: it can start agents now.
 
 - Following a run survives a bot restart only on the dashboard: a run that
   was going when the bot restarted keeps its last activity line in Discord.
-- Threads for session agents, pull requests from Discord, and live site
-  approvals (phases 2 to 4 of the design).
+- The same goes for a conversation's turn: after a restart, the next message
+  in the thread works, but the one that was running keeps its last activity
+  line.
+- Live site approvals (phase 4 of the design). Until then, allow a refused
+  site on the conversation's dashboard page, then reply "try again".
 
 ## Development
 

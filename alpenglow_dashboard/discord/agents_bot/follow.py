@@ -21,7 +21,7 @@ Publish = Callable[[list[str], str | None, dict], Awaitable[None]]
 
 async def follow(
     dispatcher: Dispatcher, run_id: str, agent: str, request: str, publish: Publish,
-    poll: float = 2.0, min_gap: float = 3.0, give_up_after: float = 3 * 3600,
+    poll: float = 2.0, min_gap: float = 3.0, give_up_after: float = 3 * 3600, quote: bool = True,
 ) -> dict:
     """Poll the run's steps and status, publishing as they change, until it's
     done or failed. Returns the final run."""
@@ -47,7 +47,7 @@ async def follow(
             run = {**run, "status": "failed",
                    "result": "The bot stopped following this run. Its page on the dashboard has the answer."}
             final = True
-        messages, attach = render.run_messages(agent, request, run, steps)
+        messages, attach = render.run_messages(agent, request, run, steps, quote=quote)
         due = time.monotonic() - last_publish >= min_gap
         if messages != shown and (final or due):
             try:

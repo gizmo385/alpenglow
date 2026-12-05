@@ -163,17 +163,22 @@ def footer(agent: str, run: dict, steps: list[dict]) -> str:
     return f"{line} · {extra}" if extra else line
 
 
-def run_messages(agent: str, request: str, run: dict, steps: list[dict]) -> tuple[list[str], str | None]:
+def run_messages(agent: str, request: str, run: dict, steps: list[dict],
+                 quote: bool = True) -> tuple[list[str], str | None]:
     """The message texts for a run: the first one (edited in place as the run
     goes) and any that follow it, plus the whole answer as a file's text when
     it's too long to post.
 
     While it runs there's one message, the quoted question over the agent's
     name and activity line. When it's done the answer follows the question directly, and the
-    activity line moves to the end as a footer with the time and cost."""
-    head = header(request)
+    activity line moves to the end as a footer with the time and cost.
+
+    ``quote=False`` leaves the question out, for a reply in a conversation's
+    thread, where the person's own message is right above it."""
+    head = header(request) if quote else ""
     if run.get("status") not in ("done", "failed"):
-        return ["\n".join([head, status_line(agent, steps, run.get("status", "queued"))])], None
+        live = status_line(agent, steps, run.get("status", "queued"))
+        return ["\n".join([head, live]) if head else live], None
     answer = clean(run.get("result") or "(no answer)")
     attach = None
     if len(answer) > ATTACH_OVER:
@@ -181,12 +186,22 @@ def run_messages(agent: str, request: str, run: dict, steps: list[dict]) -> tupl
         answer = split(answer, LIMIT - 400)[0] + "\n\n-# The full answer is attached as answer.md."
     tail = "\n".join(t for t in (footer(agent, run, steps), refused_note(run.get("blocked"))) if t)
     parts = split(answer, LIMIT - len(head) - 1)
-    messages = ["\n".join([head, parts[0]]), *parts[1:]]
+    messages = ["\n".join([head, parts[0]]) if head else parts[0], *parts[1:]]
     if len(messages[-1]) + len(tail) + 1 <= LIMIT:
         messages[-1] += "\n" + tail
     else:
         messages.append(tail)
     return messages, attach
+
+
+def starter(agent: str, request: str) -> str:
+    """The channel message a conversation's thread hangs off."""
+    return f"{header(request)}\n-# {activity.escape(agent)} · the conversation is in the thread below"
+
+
+def thread_name(request: str) -> str:
+    first = request.strip().splitlines()[0] if request.strip() else "Conversation"
+    return activity.cut(first, 90)
 
 
 def steps_text(steps: list[dict]) -> str:
