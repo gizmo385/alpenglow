@@ -110,7 +110,10 @@ test("the proxy holds, then refuses, approves or keeps blocked, and logs each", 
   await sleep(200);
   write(APPROVED, ["localhost"]);
   assert.match((await pending).status, /403/);
-  assert.deepEqual(why("localhost:443"), ["hold: waiting for approval", "deny: resolves to a private address 127.0.0.1"]);
+  // (127.0.0.1 or ::1, depending on the machine's resolver.)
+  const [held, after] = why("localhost:443");
+  assert.equal(held, "hold: waiting for approval");
+  assert.match(after, /^deny: resolves to a private address (127\.0\.0\.1|::1)$/);
 
   // Kept blocked while held, then refused at once without asking again.
   const blocked = connect(port, "kept.example:443");
