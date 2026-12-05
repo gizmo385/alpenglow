@@ -21,7 +21,7 @@ services:
       - copyparty
 
   copyparty:
-    image: copyparty/ac:1.20.28@sha256:75c58da287339fc4fd93974b4f19b72a2e7efe5431edf405b4b3295f0662a711
+    image: copyparty/ac:1.20.29@sha256:ffcff10d6af531bc237ab09a2df6e591fb46bfd580366e956f8c964f138d2a1c
     container_name: copyparty
     restart: unless-stopped
     user: "1000:1000"
