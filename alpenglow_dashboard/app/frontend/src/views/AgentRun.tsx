@@ -35,7 +35,7 @@ import {
 
 import { ApiError, api } from "../api/client";
 import { useAgentRun } from "../api/hooks";
-import type { AgentInfo, AgentRun as AgentRunT, AgentSession, AgentStep } from "../api/types";
+import type { AgentInfo, AgentRun as AgentRunT, AgentSession, AgentStep, SiteHold } from "../api/types";
 import { Card } from "../components";
 import { relativeAgo } from "../lib/format";
 import { Markdown } from "../lib/markdown";
@@ -284,6 +284,15 @@ function SessionThread({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [run.id]);
 
+  // A session agent's proxy may be holding a request while it asks here, so
+  // poll faster than the page does while a run is going.
+  const holding = Boolean(session.approvals && busy);
+  useEffect(() => {
+    if (!holding) return;
+    const timer = setInterval(refresh, 2000);
+    return () => clearInterval(timer);
+  }, [holding, refresh]);
+
   const sent = (id: string, text: string) => {
     setPending({ id, text });
     // The page follows the new run (its steps are then polled), without a reload.
@@ -317,7 +326,8 @@ function SessionThread({
             </li>
           )}
         </ol>
-        <Sites session={session} onChange={refresh} />
+        {latest && <HeldSites run={latest} session={session} steps={latest.id === run.id ? steps : null} onChange={refresh} />}
+        <Sites session={session} busy={busy} onChange={refresh} onContinue={(id, host) => sent(id, `${host} is allowed now. Carry on from where you stopped.`)} />
         {agent?.sessions && <ReplyBox agent={agent} sessionId={session.session.id} busy={busy} onSent={sent} />}
         <div ref={endRef} />
       </Card>
@@ -326,32 +336,158 @@ function SessionThread({
   );
 }
 
+/** A host with the part that decides who runs it picked out, so
+ *  "github.com.evil.example" reads as evil.example. Naive (the last two
+ *  labels), which is enough to catch a lookalike prefix. */
+function HostName({ host }: { host: string }) {
+  const labels = host.split(".");
+  const tail = labels.slice(-2).join(".");
+  const head = labels.length > 2 ? labels.slice(0, -2).join(".") + "." : "";
+  return (
+    <code className={styles.siteHost}>
+      {head && <span className={styles.heldHead}>{head}</span>}
+      <strong>{tail}</strong>
+    </code>
+  );
+}
+
+function secondsLeft(until: string | null, now: number): number | null {
+  if (!until) return null;
+  const t = Date.parse(until);
+  return Number.isNaN(t) ? null : Math.max(0, Math.ceil((t - now) / 1000));
+}
+
+/** Requests the agent's proxy is holding right now, waiting for an answer
+ *  here: allow it in time and the request just goes through. */
+function HeldSites({
+  run,
+  session,
+  steps,
+  onChange,
+}: {
+  run: AgentRunT;
+  session: AgentSession;
+  steps: AgentStep[] | null;
+  onChange: () => void;
+}) {
+  const [now, setNow] = useState(Date.now());
+  const [busyHost, setBusyHost] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const waiting: SiteHold[] = run.status === "running" ? (run.holds ?? []).filter((h) => h.state === "waiting") : [];
+  useEffect(() => {
+    if (!waiting.length) return;
+    const timer = setInterval(() => setNow(Date.now()), 1000);
+    return () => clearInterval(timer);
+  }, [waiting.length]);
+  if (!waiting.length || !session.approvals) return null;
+  // What it was doing when it asked: its latest tool call.
+  const lastTool = steps ? [...steps].reverse().find((s) => s.kind === "tool") : undefined;
+  const answer = async (host: string, allow: boolean) => {
+    setBusyHost(host);
+    setError(null);
+    try {
+      await (allow ? api.approveSite(session.session.id, host) : api.blockSite(session.session.id, host));
+      onChange();
+    } catch (e) {
+      setError(e instanceof ApiError ? e.detail : `Couldn't answer for ${host}.`);
+    } finally {
+      setBusyHost(null);
+    }
+  };
+  return (
+    <div className={`${styles.sites} ${styles.held}`} role="alert">
+      <div className={styles.sitesHead}>
+        <GlobeIcon size={13} /> Waiting for you: the agent asked for a site outside its allowlist
+      </div>
+      <ul className={styles.siteList}>
+        {waiting.map((h) => {
+          const left = secondsLeft(h.until, now);
+          return (
+            <li key={h.host} className={styles.site}>
+              <HostName host={h.host} />
+              <span className={styles.stepNote}>{left == null ? "" : left > 0 ? `${left}s left` : "giving up…"}</span>
+              <span className={styles.heldButtons}>
+                <button
+                  className={`btn btn-secondary ${styles.siteBtn}`}
+                  disabled={busyHost !== null}
+                  onClick={() => void answer(h.host, false)}
+                >
+                  <ProhibitIcon size={13} /> Keep blocked
+                </button>
+                <button
+                  className={`btn btn-primary ${styles.siteBtn}`}
+                  disabled={busyHost !== null}
+                  onClick={() => void answer(h.host, true)}
+                >
+                  <CheckIcon size={13} /> {busyHost === h.host ? "Allowing…" : "Allow for this conversation"}
+                </button>
+              </span>
+            </li>
+          );
+        })}
+      </ul>
+      {lastTool && (
+        <p className={styles.sideNote}>
+          While running {lastTool.tool ?? "a tool"}: <code>{lastTool.text}</code>
+        </p>
+      )}
+      <p className={styles.sideNote}>
+        Its request is on hold until you answer. Allowing lets this exact host through for the rest of this
+        conversation; with no answer it&apos;s refused.
+      </p>
+      {error && <p className={styles.sideNote}>{error}</p>}
+    </div>
+  );
+}
+
 /** Sites the agent was refused in this conversation, each with an Allow
  *  button, and the ones already allowed. Allowing one lets it through for
  *  the rest of the conversation, a run that's going included. */
-function Sites({ session, onChange }: { session: AgentSession; onChange: () => void }) {
+function Sites({
+  session,
+  busy,
+  onChange,
+  onContinue,
+}: {
+  session: AgentSession;
+  busy: boolean;
+  onChange: () => void;
+  onContinue: (runId: string, host: string) => void;
+}) {
   const approved = new Set((session.sites ?? []).map((s) => s.host));
+  const kept = new Set((session.blockedSites ?? []).map((s) => s.host));
+  // Ones still waiting are asked about above, with a countdown.
+  const latest = session.runs[session.runs.length - 1];
+  const waiting = new Set((latest?.holds ?? []).filter((h) => h.state === "waiting").map((h) => h.host));
   const refused = new Map<string, { count: number; run: string }>();
   for (const r of session.runs) {
     for (const [host, n] of Object.entries(r.blocked ?? {})) {
-      if (approved.has(host)) continue;
+      if (approved.has(host) || waiting.has(host)) continue;
       const seen = refused.get(host);
       refused.set(host, { count: (seen?.count ?? 0) + n, run: r.id });
     }
   }
-  const [busy, setBusy] = useState<string | null>(null);
+  // Refused while this run is still going: its blocked counts come at the end.
+  for (const h of latest?.holds ?? []) {
+    if ((h.state === "refused" || h.state === "blocked") && !approved.has(h.host) && !refused.has(h.host)) {
+      refused.set(h.host, { count: 1, run: latest.id });
+    }
+  }
+  const [busyHost, setBusyHost] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   if (!refused.size && !approved.size) return null;
+  // Once the run has ended, allowing a site also continues the conversation.
   const allow = async (host: string) => {
-    setBusy(host);
+    setBusyHost(host);
     setError(null);
     try {
-      await api.approveSite(session.session.id, host);
-      onChange();
+      const res = await api.approveSite(session.session.id, host, !busy);
+      if (res.run) onContinue(res.run, host);
+      else onChange();
     } catch (e) {
       setError(e instanceof ApiError ? e.detail : `Couldn't allow ${host}.`);
     } finally {
-      setBusy(null);
+      setBusyHost(null);
     }
   };
   return (
@@ -367,14 +503,16 @@ function Sites({ session, onChange }: { session: AgentSession; onChange: () => v
                 <code className={styles.siteHost}>{host}</code>
                 <span className={styles.stepNote}>
                   {count}× · last in run {run}
+                  {kept.has(host) ? " · kept blocked" : ""}
                 </span>
                 {session.approvals && (
                   <button
                     className={`btn btn-secondary ${styles.siteBtn}`}
-                    disabled={busy !== null}
+                    disabled={busyHost !== null}
                     onClick={() => void allow(host)}
                   >
-                    <CheckIcon size={13} /> {busy === host ? "Allowing…" : "Allow for this conversation"}
+                    <CheckIcon size={13} />{" "}
+                    {busyHost === host ? "Allowing…" : busy ? "Allow for this conversation" : "Allow and continue"}
                   </button>
                 )}
               </li>
@@ -401,8 +539,10 @@ function Sites({ session, onChange }: { session: AgentSession; onChange: () => v
       {error && <span className={styles.dialogError}>{error}</span>}
       {refused.size > 0 && session.approvals && (
         <p className={styles.sideNote}>
-          Only that exact host, only for this conversation. Reply "try again" once it's allowed. A site every
-          conversation needs belongs in the agent's egress list.
+          Only that exact host, only for this conversation. {busy
+            ? "It can use it from its next request."
+            : "Allowing it sends a reply saying so, and the conversation carries on."}{" "}
+          A site every conversation needs belongs in the agent's egress list.
         </p>
       )}
     </div>

@@ -160,8 +160,17 @@ export const api = {
       "POST",
       text,
     ),
-  approveSite: (session: string, host: string) =>
-    mutate<{ ok: boolean; detail: string }>(`/api/agents/sessions/${encodeURIComponent(session)}/sites`, "POST", { host }),
+  /** With `continueRun`, a conversation that isn't running goes on by itself; its new run's id comes back. */
+  approveSite: (session: string, host: string, continueRun = false) =>
+    mutate<{ ok: boolean; detail: string; run?: string | null }>(
+      `/api/agents/sessions/${encodeURIComponent(session)}/sites`,
+      "POST",
+      { host, continue: continueRun },
+    ),
+  blockSite: (session: string, host: string) =>
+    mutate<{ ok: boolean; detail: string }>(`/api/agents/sessions/${encodeURIComponent(session)}/sites/block`, "POST", {
+      host,
+    }),
   agentRun: (id: string) => request<AgentRunDetail>(`/api/agents/runs/${encodeURIComponent(id)}`),
 
   /** SSE log stream; caller owns the EventSource lifecycle. */

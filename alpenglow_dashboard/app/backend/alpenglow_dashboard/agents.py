@@ -38,7 +38,7 @@ from urllib.parse import quote
 
 import httpx
 from fastapi import APIRouter, HTTPException, Request
-from pydantic import BaseModel
+from pydantic import BaseModel, ConfigDict, Field
 
 from . import mock
 from .integrations._common import env, env_url
@@ -208,21 +208,45 @@ async def pull_request(session_id: str, request: Request, body: OpenPullRequest 
 
 
 class ApproveSite(BaseModel):
+    model_config = ConfigDict(populate_by_name=True)
+
+    host: str
+    # Allowed after the run that wanted it ended: continue the conversation.
+    continue_run: bool = Field(False, alias="continue")
+
+
+class BlockSite(BaseModel):
     host: str
 
 
 @router.post("/sessions/{session_id}/sites")
 async def approve_site(session_id: str, body: ApproveSite, request: Request) -> dict:
+    """Allow a site for one conversation; a request the proxy is holding goes through."""
     if not re.fullmatch(r"[0-9a-f]{12}", session_id):
         raise HTTPException(status_code=404, detail="Not found.")
     if mock.mock_enabled():
         mock.approve_site(body.host.strip().lower())
-        return {"ok": True, "detail": f"{body.host} allowed for this conversation"}
+        return {"ok": True, "detail": f"{body.host} allowed for this conversation", "run": None}
     if not dispatcher_token():
         raise HTTPException(status_code=409, detail="Not connected to the claude-dispatcher.")
     identity = getattr(request.state, "identity", None)
-    payload = {"host": body.host, "approved_by": identity.user if identity else None}
+    payload = {"host": body.host, "approved_by": identity.user if identity else None, "continue": body.continue_run}
     return await _call("POST", f"/sessions/{session_id}/sites", body=payload)
+
+
+@router.post("/sessions/{session_id}/sites/block")
+async def block_site(session_id: str, body: BlockSite, request: Request) -> dict:
+    """Keep a site blocked for one conversation; a request the proxy is holding is refused at once."""
+    if not re.fullmatch(r"[0-9a-f]{12}", session_id):
+        raise HTTPException(status_code=404, detail="Not found.")
+    if mock.mock_enabled():
+        mock.block_site(body.host.strip().lower())
+        return {"ok": True, "detail": f"{body.host} kept blocked for this conversation"}
+    if not dispatcher_token():
+        raise HTTPException(status_code=409, detail="Not connected to the claude-dispatcher.")
+    identity = getattr(request.state, "identity", None)
+    payload = {"host": body.host, "blocked_by": identity.user if identity else None}
+    return await _call("POST", f"/sessions/{session_id}/sites/block", body=payload)
 
 
 @router.get("")
