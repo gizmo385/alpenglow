@@ -4,10 +4,11 @@ Every interaction (command, modal submit, button) checks who's asking with the
 dashboard first: the Discord account must be linked to a dashboard login in
 the admin group. Anyone else gets a reply only they can see, and nothing runs.
 
-Phase 1 runs agents that answer once (no ``sessions``). Their answer replaces
-the activity line in the same message, which the bot keeps editing with its
-own token (not the interaction's, which Discord expires after 15 minutes),
-then a short reply pings whoever asked.
+Phase 1 runs agents that answer once (no ``sessions``). The reply quotes the
+question over a live activity line, edited with the bot's own token (not the
+interaction's, which Discord expires after 15 minutes). When the run is done
+the answer goes under the question and the activity line becomes a footer
+with the time and cost. Nobody is pinged.
 """
 
 from __future__ import annotations
@@ -15,7 +16,6 @@ from __future__ import annotations
 import asyncio
 import io
 import logging
-import time
 
 import discord
 from discord import app_commands
@@ -180,7 +180,6 @@ class AgentsBot(discord.Client):
         task.add_done_callback(self.tasks.discard)
 
     async def follow_and_reply(self, message, user: discord.abc.User, run_id: str, agent: str, request: str) -> None:
-        started = time.monotonic()
         view = run_view(self.cfg, run_id)
 
         # An InteractionMessage (the fallback) can't set suppress; its embeds
@@ -188,25 +187,19 @@ class AgentsBot(discord.Client):
         extra_kw = {} if isinstance(message, discord.InteractionMessage) else {"suppress": True}
 
         async def publish(messages: list[str], attach: str | None, run: dict) -> None:
-            await message.edit(content=messages[0], view=view, allowed_mentions=NO_MENTIONS, **extra_kw)
+            # The buttons go under the footer, on the last message.
+            first_view = view if len(messages) == 1 else None
+            await message.edit(content=messages[0], view=first_view, allowed_mentions=NO_MENTIONS, **extra_kw)
             if run.get("status") not in ("done", "failed"):
                 return
-            for extra in messages[1:]:
-                await message.channel.send(extra, suppress_embeds=True, allowed_mentions=NO_MENTIONS)
+            for i, extra in enumerate(messages[1:], start=2):
+                kw = {"view": view} if i == len(messages) else {}
+                await message.channel.send(extra, suppress_embeds=True, allowed_mentions=NO_MENTIONS, **kw)
             if attach:
                 await message.channel.send(file=discord.File(io.BytesIO(attach.encode()), filename="answer.md"),
                                            allowed_mentions=NO_MENTIONS)
 
-        run = await follow(self.dispatcher, run_id, agent, request, publish)
-        minutes = max(1, round((time.monotonic() - started) / 60))
-        cost = f" · ${run['cost_usd']:.2f}" if isinstance(run.get("cost_usd"), (int, float)) else ""
-        outcome = "finished" if run.get("status") == "done" else "stopped"
-        try:
-            await message.reply(f"{user.mention} {agent} {outcome} · {minutes} min{cost}",
-                                allowed_mentions=discord.AllowedMentions(users=[user], everyone=False, roles=False),
-                                mention_author=False)
-        except discord.HTTPException:
-            log.exception("run %s: couldn't ping %s", run_id, user.id)
+        await follow(self.dispatcher, run_id, agent, request, publish)
 
     # ── buttons ─────────────────────────────────────────────────────────
 

@@ -23,12 +23,30 @@ def test_split_respects_the_limit_and_reopens_fences():
 
 def test_run_messages_while_running_and_when_done():
     msgs, attach = render.run_messages("upgrade", "Is immich safe?\nmore", {"status": "running"}, [])
-    assert msgs == ["**upgrade** · Is immich safe?\n-# ◌ *starting*"] and attach is None
-    run = {"status": "done", "result": "Verdict: Easy\n\nFine.", "blocked": {"pypi.org": 3}}
-    msgs, attach = render.run_messages("upgrade", "Is immich safe?", run, [])
-    assert len(msgs) == 1 and attach is None
-    assert msgs[0].endswith("Verdict: Easy\n\nFine.\n-# Refused: pypi.org (3×). Add a site to this agent's egress "
-                            "in agent.yaml to allow it.")
+    assert msgs == ["> Is immich safe?\n-# upgrade · ◌ *starting*"] and attach is None
+    run = {"status": "done", "result": "Verdict: Easy\n\nFine.", "blocked": {"pypi.org": 3},
+           "started_at": "2026-12-05T07:58:00+00:00", "finished_at": "2026-12-05T07:59:10+00:00", "cost_usd": 0.437}
+    steps = [{"seq": 0, "kind": "tool", "tool": "Read", "text": "a.py"}]
+    msgs, attach = render.run_messages("upgrade", "Is immich safe?", run, steps)
+    assert attach is None
+    # The answer comes straight after the question; what it did, the time and
+    # the cost are a footer.
+    assert msgs == ["> Is immich safe?\nVerdict: Easy\n\nFine.\n"
+                    "-# upgrade · ✓ Read a file · 1 min · $0.44\n"
+                    "-# Refused: pypi.org (3×). Add a site to this agent's egress in agent.yaml to allow it."]
+
+
+def test_took_says_seconds_under_a_minute_and_skips_what_it_lacks():
+    assert render.took({"started_at": "2026-12-05T07:58:00+00:00", "finished_at": "2026-12-05T07:58:42+00:00"}) == "42 s"
+    assert render.took({"cost_usd": 1.5}) == "$1.50"
+    assert render.took({}) == ""
+
+
+def test_split_breaks_between_paragraphs_so_a_heading_keeps_its_list():
+    text = "intro " * 50 + "\n\n**Before bumping the tag:**\n1. one\n2. two\n3. three"
+    parts = render.split(text, 330)
+    assert parts[1].startswith("**Before bumping the tag:**\n1. one")
+    assert not parts[0].rstrip().endswith(":**")
 
 
 def test_long_answers_split_and_very_long_ones_are_attached():
