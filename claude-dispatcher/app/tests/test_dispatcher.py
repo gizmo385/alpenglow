@@ -607,10 +607,12 @@ STREAM = [
     {"type": "system", "subtype": "init", "model": "claude-sonnet-4-6"},
     {"type": "assistant", "message": {"content": [
         {"type": "thinking", "thinking": "Check the advisory first."},
-        {"type": "tool_use", "name": "WebFetch", "input": {"url": "https://osv.dev/CVE-1", "prompt": "summary"}},
+        {"type": "tool_use", "id": "toolu_1", "name": "WebFetch",
+         "input": {"url": "https://osv.dev/CVE-1", "prompt": "summary"}},
     ]}},
     {"type": "user", "message": {"content": [
-        {"type": "tool_result", "is_error": True, "content": [{"type": "text", "text": "Egress proxy refused pypi.org"}]},
+        {"type": "tool_result", "tool_use_id": "toolu_1", "is_error": True,
+         "content": [{"type": "text", "text": "Egress proxy refused pypi.org"}]},
         {"type": "tool_result", "content": "a very long page we don't keep"},
     ]}},
     {"type": "assistant", "message": {"content": [{"type": "text", "text": "Verdict: Not affected."}]}},
@@ -624,6 +626,10 @@ def test_steps_from_stream_json():
     assert [(st.kind, st.tool) for st in steps] == [
         ("start", None), ("think", None), ("tool", "WebFetch"), ("tool_error", None), ("text", None), ("end", None),
     ]
+    # With the run's tool ids carried across events, a failed result names its tool.
+    tools: dict[str, str] = {}
+    named = [st for e in STREAM for st in steps_from_event(e, tools)]
+    assert named[3].kind == "tool_error" and named[3].tool == "WebFetch"
     assert steps[0].text == "Started on claude-sonnet-4-6"
     assert steps[2].text == "https://osv.dev/CVE-1"  # the url, not the whole input
     assert steps[3].text == "Egress proxy refused pypi.org"
@@ -888,6 +894,17 @@ def test_runs_api():
     one = client.get(f"/runs/{run_id}", headers=auth).json()
     assert one["result"] == "Looks safe." and one["profile"] == "test" and one["requested_by"] == "chris"
     assert client.get("/runs/nope", headers=auth).status_code == 404
+
+
+def test_runs_api_takes_the_discord_token_too():
+    d, _, _ = make()
+    accept_and_handle(d, parse(event("task.created")))
+    only_bot = TestClient(create_app(d, SECRET, discord_token="b0t"))
+    assert only_bot.get("/runs", headers={"Authorization": "Bearer b0t"}).status_code == 200
+    both = TestClient(create_app(d, SECRET, runs_token="t0k", discord_token="b0t"))
+    assert both.get("/runs", headers={"Authorization": "Bearer t0k"}).status_code == 200
+    assert both.get("/runs", headers={"Authorization": "Bearer b0t"}).status_code == 200
+    assert both.get("/runs", headers={"Authorization": "Bearer nope"}).status_code == 401
 
 
 def test_agents_api():

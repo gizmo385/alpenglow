@@ -136,6 +136,9 @@ router = APIRouter(prefix="/api", tags=["auth"])
 @router.get("/me")
 async def me(request: Request) -> models.Me:
     identity: Identity = request.state.identity
+    from . import discord  # imports Identity from here
+
+    await discord.touch(identity)  # keep a linked Discord account's groups current
     return models.Me(user=identity.user, groups=identity.groups, isAdmin=identity.is_admin)
 
 
