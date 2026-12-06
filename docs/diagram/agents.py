@@ -33,14 +33,14 @@ def draw():
     lane_w = (jx1 - jx0 - 32 - LANE_GAP * (len(LANES) - 1)) / len(LANES)
     lane_x = [jx0 + 16 + i * (lane_w + LANE_GAP) for i in range(len(LANES))]
 
-    band_y, lane_y = 230, 290
-    box_b = 690
-    lane_b = box_b - 40
-    proxy_y, proxy_h = lane_y + 44, 44
-    job_h = 34
-    job_y = lane_b - 24 - job_h
-    server_b = box_b + 30
-    H = server_b + 30
+    band_y, lane_y = 210, 262
+    box_b = 470
+    lane_b = box_b - 36
+    proxy_y, proxy_h = lane_y + 36, 40
+    job_h = 32
+    job_y = lane_b - 22 - job_h
+    server_b = box_b + 56
+    H = server_b + 24
     cx = (jx0 + jx1) / 2
 
     a(f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 {W} {H}" width="{W}" height="{H}" '
@@ -65,8 +65,8 @@ def draw():
 
     # Main daemon: the dispatcher and its neighbours
     L, R = 64, 252
-    pos = {"vikunja": (L, 220), "dashboard": (L, 270), "discord": (L, 320), "postgres": (L, 420),
-           "signoz": (L, 470), "docker-proxy": (L, 520), "dispatcher": (R, 270), "brokers": (R, 470)}
+    pos = {"vikunja": (L, 200), "dashboard": (L, 240), "discord": (L, 280), "postgres": (L, 330),
+           "signoz": (L, 370), "docker-proxy": (L, 410), "dispatcher": (R, 240), "brokers": (R, 370)}
     names = {"vikunja": "Vikunja", "dashboard": "Dashboard", "discord": "Discord Bot", "postgres": "Postgres",
              "signoz": "SigNoz", "docker-proxy": "Docker Proxy", "dispatcher": "Claude Dispatcher",
              "brokers": "Credential Brokers"}
@@ -89,13 +89,12 @@ def draw():
     path([mid_r("vikunja"), (dx - 24, mid_r("vikunja")[1]), (dx - 24, dy - 8), (dx, dy - 8)], GREY, 1.4, arrow=True)
     path([mid_r("dashboard"), (dx, dy)], GREY, 1.4, arrow=True)
     path([mid_r("discord"), (dx - 24, mid_r("discord")[1]), (dx - 24, dy + 8), (dx, dy + 8)], GREY, 1.4, arrow=True)
-    text(dx - 30, pos["vikunja"][1] - 6, "webhooks, runs API", 11, C["muted"], anchor="middle")
     # The run table
     px, py = pos["dispatcher"]
-    path([(px + 40, py + CARD_H), (px + 40, 435), mid_r("postgres")], PG, 1.4, arrow=True)
+    path([(px + 40, py + CARD_H), (px + 40, pos["postgres"][1] + CARD_H / 2), mid_r("postgres")], PG, 1.4, arrow=True)
     bx, by = pos["brokers"]
     path([mid_l("brokers"), mid_r("signoz")], SIGNOZ, 1.4, arrow=True)
-    path([(bx + 20, by + CARD_H), (bx + 20, 535), mid_r("docker-proxy")], GREY, 1.4, arrow=True)
+    path([(bx + 20, by + CARD_H), (bx + 20, pos["docker-proxy"][1] + CARD_H / 2), mid_r("docker-proxy")], GREY, 1.4, arrow=True)
 
     # The dispatcher drives the job daemon through its rootless socket
     sock_y = py + CARD_H / 2
@@ -123,17 +122,16 @@ def draw():
     path([(jx0 - 2, sy), (bx + CARD_W + 2, sy)], GREY, 1.4, "5 3", arrow=True)
     text((bx + CARD_W + jx0) / 2, sy - 10, "broker socket", 11, C["muted"])
 
-    # Key
-    kx, ky = 64, 596
+    # Key, one row under the two daemons
+    kx, ky = 64, box_b + 32
     text(kx, ky, "Key", 14, C["muted"], anchor="start", weight=600)
-    for j, (col, dash, label) in enumerate([
-        (C["pub"], None, "To the internet, allowed hosts only"),
-        (C["caddy"], None, "Job traffic and the Docker socket"),
-        (GREY, "5 3", "Broker socket"),
-    ]):
-        y = ky + 22 + j * 22
-        path([(kx, y - 4), (kx + 34, y - 4)], col, 1.6, dash)
-        text(kx + 44, y, label, 12, C["ink"], anchor="start")
+    for col, dash, label, x in [
+        (C["pub"], None, "To the internet, allowed hosts only", kx + 50),
+        (C["caddy"], None, "Job traffic and the Docker socket", kx + 340),
+        (GREY, "5 3", "Broker socket", kx + 620),
+    ]:
+        path([(x, ky - 4), (x + 34, ky - 4)], col, 1.6, dash)
+        text(x + 44, ky, label, 12, C["ink"], anchor="start")
     a("</svg>")
     return "\n".join(g.out) + "\n"
 
