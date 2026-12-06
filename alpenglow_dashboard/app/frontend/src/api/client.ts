@@ -15,6 +15,7 @@ import type {
   CategoryOrderRequest,
   CategoryRenameRequest,
   Csrf,
+  DiscordLinks,
   Health,
   HostCharts,
   Me,
@@ -89,6 +90,9 @@ async function mutate<T>(path: string, method: "POST" | "PUT", body?: unknown): 
 export const api = {
   health: () => request<Health>("/api/health"),
   me: () => request<Me>("/api/me"),
+  discord: () => request<DiscordLinks>("/api/discord"),
+  unlinkDiscord: (discordId: string) =>
+    mutate<Pick<DiscordLinks, "links">>("/api/discord/unlink", "POST", { discordId }),
   overview: () => request<Overview>("/api/overview"),
   hostCharts: () => request<HostCharts>("/api/host/charts"),
   services: () => request<ServiceSummary[]>("/api/services"),

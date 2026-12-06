@@ -1,0 +1,229 @@
+"""Turning a run into Discord messages.
+
+Agent text is untrusted (anything the agent read could have steered it), and
+Discord does two things with message text that the dashboard doesn't:
+
+- It fetches every URL to build a preview, so a link in an answer would be
+  requested by Discord with whatever the agent put in it. Every message the
+  bot sends suppresses embeds (bot.py), and masked links ``[text](url)`` are
+  rewritten to show the real URL, so a link can't pose as another.
+- It pings on ``@everyone`` and role mentions. Every message sets allowed
+  mentions to none (bot.py).
+
+Discord also has a 2,000-character message limit and no Markdown tables, so
+long answers are split and tables become fixed-width code blocks.
+"""
+
+from __future__ import annotations
+
+import datetime as dt
+import re
+
+from . import activity
+
+LIMIT = 1900  # under Discord's 2,000, with room for a closing fence
+ATTACH_OVER = 6000  # longer answers go in as answer.md instead of a stream of messages
+MASKED = re.compile(r"\[([^\]\n]{1,200})\]\((https?://[^\s)]+)\)")
+
+
+def unmask_links(text: str) -> str:
+    """``[text](url)`` → ``text (<url>)``: the URL is shown, and in angle
+    brackets Discord doesn't preview it."""
+    return MASKED.sub(lambda m: f"{m.group(1)} (<{m.group(2)}>)", text)
+
+
+def tables_to_code(text: str) -> str:
+    """Markdown tables (runs of lines starting with ``|``) as code blocks,
+    since Discord shows them as raw pipes otherwise."""
+    out: list[str] = []
+    table: list[str] = []
+    fenced = False
+
+    def flush() -> None:
+        if table:
+            out.extend(["```", *table, "```"])
+            table.clear()
+
+    for raw in text.split("\n"):
+        if raw.strip().startswith("```"):
+            flush()
+            fenced = not fenced
+            out.append(raw)
+            continue
+        if not fenced and raw.strip().startswith("|"):
+            table.append(raw.rstrip())
+            continue
+        flush()
+        out.append(raw)
+    flush()
+    return "\n".join(out)
+
+
+def clean(text: str) -> str:
+    return tables_to_code(unmask_links(text.strip()))
+
+
+def _paragraph_tail(lines: list[str]) -> list[str]:
+    """The lines after the last blank line, to move to the next piece so a
+    break falls between paragraphs (and a heading stays with what follows
+    it). Only when that's a short tail with no code fence in it."""
+    for i in range(len(lines) - 1, 0, -1):
+        if not lines[i].strip():
+            tail = lines[i + 1:]
+            if i < len(lines) // 2 or any(t.strip().startswith("```") for t in tail):
+                return []
+            return tail
+    return []
+
+
+def split(text: str, limit: int = LIMIT) -> list[str]:
+    """Pieces of at most ``limit`` characters, broken between lines, closing
+    and reopening a code fence that spans a break."""
+    chunks: list[str] = []
+    cur: list[str] = []
+    size = 0
+    fence: str | None = None  # the open fence line, e.g. "```yaml"
+
+    def emit() -> None:
+        nonlocal cur, size
+        body = "\n".join(cur)
+        if fence:
+            body += "\n```"
+        chunks.append(body)
+        cur = [fence] if fence else []
+        size = len(fence) + 1 if fence else 0
+
+    for raw in text.split("\n"):
+        while len(raw) > limit - 10:  # a single huge line
+            head, raw = raw[: limit - 10], raw[limit - 10:]
+            if cur:
+                emit()
+            cur.append(head)
+            size = len(head)
+            emit()
+        if size + len(raw) + 1 + (4 if fence else 0) > limit and cur:
+            carry = _paragraph_tail(cur) if fence is None else []
+            if carry:
+                del cur[len(cur) - len(carry):]
+            emit()
+            if carry:
+                cur.extend(carry)
+                size = sum(len(c) + 1 for c in cur)
+        cur.append(raw)
+        size += len(raw) + 1
+        if raw.strip().startswith("```"):
+            fence = None if fence else raw.strip()
+    if cur and any(c.strip() for c in cur):
+        chunks.append("\n".join(cur))
+    return [c for c in chunks if c.strip()]
+
+
+def header(request: str) -> str:
+    """The question, quoted, so it reads apart from the answer under it."""
+    first = activity.cut(request.splitlines()[0] if request.strip() else "", 150)
+    return f"> {activity.escape(first)}"
+
+
+def status_line(agent: str, steps: list[dict], status: str) -> str:
+    """The activity line with the agent's name in front, as subtext:
+    ``-# upgrade · ✓ Read 3 files``."""
+    return activity.line(steps, status).replace("-# ", f"-# {activity.escape(agent)} · ", 1)
+
+
+def refused_note(blocked: dict[str, int] | None) -> str:
+    if not blocked:
+        return ""
+    hosts = ", ".join(f"{activity.escape(h)} ({n}×)" for h, n in sorted(blocked.items(), key=lambda kv: -kv[1])[:5])
+    return f"-# Refused: {hosts}. Add a site to this agent's egress in agent.yaml to allow it."
+
+
+def _when(value) -> dt.datetime | None:
+    try:
+        return dt.datetime.fromisoformat(str(value))
+    except (TypeError, ValueError):
+        return None
+
+
+def took(run: dict) -> str:
+    """How long the run took and what it cost, e.g. "1 min · $0.44"."""
+    bits = []
+    start, end = _when(run.get("started_at")), _when(run.get("finished_at"))
+    if start and end:
+        secs = max(0, (end - start).total_seconds())
+        bits.append(f"{round(secs)} s" if secs < 60 else f"{round(secs / 60)} min")
+    if isinstance(run.get("cost_usd"), (int, float)):
+        bits.append(f"${run['cost_usd']:.2f}")
+    return " · ".join(bits)
+
+
+def footer(agent: str, run: dict, steps: list[dict]) -> str:
+    """The finished run's subtext: which agent, what it did, then time and cost."""
+    line = status_line(agent, steps, run.get("status", "done"))
+    extra = took(run)
+    return f"{line} · {extra}" if extra else line
+
+
+def run_messages(agent: str, request: str, run: dict, steps: list[dict],
+                 quote: bool = True) -> tuple[list[str], str | None]:
+    """The message texts for a run: the first one (edited in place as the run
+    goes) and any that follow it, plus the whole answer as a file's text when
+    it's too long to post.
+
+    While it runs there's one message, the quoted question over the agent's
+    name and activity line. When it's done the answer follows the question directly, and the
+    activity line moves to the end as a footer with the time and cost.
+
+    ``quote=False`` leaves the question out, for a reply in a conversation's
+    thread, where the person's own message is right above it."""
+    head = header(request) if quote else ""
+    if run.get("status") not in ("done", "failed"):
+        live = status_line(agent, steps, run.get("status", "queued"))
+        return ["\n".join([head, live]) if head else live], None
+    answer = clean(run.get("result") or "(no answer)")
+    attach = None
+    if len(answer) > ATTACH_OVER:
+        attach = answer
+        answer = split(answer, LIMIT - 400)[0] + "\n\n-# The full answer is attached as answer.md."
+    tail = "\n".join(t for t in (footer(agent, run, steps), refused_note(run.get("blocked"))) if t)
+    parts = split(answer, LIMIT - len(head) - 1)
+    messages = ["\n".join([head, parts[0]]) if head else parts[0], *parts[1:]]
+    if len(messages[-1]) + len(tail) + 1 <= LIMIT:
+        messages[-1] += "\n" + tail
+    else:
+        messages.append(tail)
+    return messages, attach
+
+
+def starter(agent: str, request: str) -> str:
+    """The channel message a conversation's thread hangs off."""
+    return f"{header(request)}\n-# {activity.escape(agent)} · the conversation is in the thread below"
+
+
+def thread_name(request: str) -> str:
+    first = request.strip().splitlines()[0] if request.strip() else "Conversation"
+    return activity.cut(first, 90)
+
+
+def steps_text(steps: list[dict]) -> str:
+    """The full timeline, for the Steps button."""
+    if not steps:
+        return "No steps recorded yet."
+    lines = []
+    for s in steps:
+        secs = int(s.get("at_ms") or 0) // 1000
+        stamp = f"{secs // 60:>3}:{secs % 60:02d}"
+        kind = s.get("kind")
+        if kind == "tool":
+            lines.append(f"{stamp}  {str(s.get('tool'))[:12]:<12} {activity.cut(s.get('text') or '', 80)}")
+        elif kind == "tool_error":
+            lines.append(f"{stamp}  ✗ failed    {activity.cut(s.get('text') or '', 80)}")
+        elif kind in ("start", "end"):
+            lines.append(f"{stamp}  {activity.cut(s.get('text') or '', 90)}")
+        elif kind == "think":
+            lines.append(f"{stamp}  (thinking)  {activity.cut(s.get('text') or '', 70)}")
+        elif kind == "text":
+            lines.append(f"{stamp}  (wrote)     {activity.cut(s.get('text') or '', 70)}")
+    body = "\n".join(lines).replace("```", "'''")
+    if len(body) > LIMIT - 60:
+        body = body[: LIMIT - 80].rsplit("\n", 1)[0] + "\n…"
+    return f"```\n{body}\n```"

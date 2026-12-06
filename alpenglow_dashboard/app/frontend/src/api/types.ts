@@ -623,3 +623,17 @@ export type AgentRunDetail =
       cardUrl: string | null;
       logsUrl: string;
     };
+
+// GET /api/discord — your Discord links for the agents bot.
+export interface DiscordLink {
+  discordId: string;
+  discordName: string | null;
+  linkedAt: string;
+  refreshedAt: string;
+}
+export interface DiscordLinks {
+  configured: boolean;
+  links: DiscordLink[];
+  linkDays: number;
+  isAdmin: boolean;
+}

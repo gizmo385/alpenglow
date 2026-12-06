@@ -1,0 +1,510 @@
+"""The Discord side: commands, the Run an agent modal, conversations in
+threads, pull requests, and run replies.
+
+Every interaction (command, modal submit, button) and every message in a
+conversation's thread checks who's asking with the dashboard first: the
+Discord account must be linked to a dashboard login in the admin group.
+Anyone else is refused, and nothing runs.
+
+An agent that answers once replies where it was asked: the question quoted
+over a live activity line, edited with the bot's own token (not the
+interaction's, which Discord expires after 15 minutes), then the answer under
+the question with the activity line as a footer.
+
+An agent with sessions gets a thread instead. The channel message quotes the
+question, the thread holds the answers, and every message posted in the
+thread is the next turn of the same session. Which session a thread belongs
+to is read back from the Dashboard link on its first message, so threads
+keep working after the bot restarts. When a turn leaves changes in the
+agent's repo copy, its answer carries them as changes.diff and, if the agent
+can open pull requests, a button that asks for a title and description.
+
+Nobody is pinged.
+"""
+
+from __future__ import annotations
+
+import asyncio
+import io
+import logging
+import re
+from dataclasses import dataclass
+
+import discord
+from discord import app_commands
+
+from . import render
+from .clients import Dispatcher, DispatcherError, Identities, Person
+from .config import Config
+from .follow import follow
+
+log = logging.getLogger(__name__)
+
+NO_MENTIONS = discord.AllowedMentions.none()
+STEPS_PREFIX = "agents:steps:"
+PR_PREFIX = "agents:pr:"
+PROMPT_MAX = 4000
+RUN_LINK = re.compile(r"/agents/runs/([0-9a-f]{12})$")
+SESSION_ID = re.compile(r"[0-9a-f]{12}")
+
+
+def link_view(cfg: Config) -> discord.ui.View:
+    view = discord.ui.View()
+    view.add_item(discord.ui.Button(label="Link account on the dashboard", url=f"{cfg.public_url}/settings/discord"))
+    return view
+
+
+def run_view(cfg: Config, run_id: str, pr_label: str | None = None, session_id: str | None = None) -> discord.ui.View:
+    view = discord.ui.View(timeout=None)
+    if pr_label and session_id:
+        view.add_item(discord.ui.Button(label=pr_label, style=discord.ButtonStyle.primary,
+                                        custom_id=f"{PR_PREFIX}{session_id}"))
+    view.add_item(discord.ui.Button(label="Steps", style=discord.ButtonStyle.secondary,
+                                    custom_id=f"{STEPS_PREFIX}{run_id}"))
+    view.add_item(discord.ui.Button(label="Dashboard", url=f"{cfg.public_url}/agents/runs/{run_id}"))
+    return view
+
+
+def conversation_view(cfg: Config, run_id: str) -> discord.ui.View:
+    """The thread's first message: a link to the conversation on the
+    dashboard, which is also how the bot finds the session again."""
+    view = discord.ui.View(timeout=None)
+    view.add_item(discord.ui.Button(label="Dashboard", url=f"{cfg.public_url}/agents/runs/{run_id}"))
+    return view
+
+
+def option_description(text: str, limit: int = 100) -> str | None:
+    """An agent's description for the modal's list, where Discord allows 100
+    characters: as many whole sentences as fit, else cut at a word."""
+    text = " ".join(text.split())
+    if len(text) <= limit:
+        return text or None
+    kept = ""
+    for sentence in re.split(r"(?<=[.!?])\s+", text):
+        joined = f"{kept} {sentence}".strip()
+        if len(joined) > limit:
+            break
+        kept = joined
+    if kept:
+        return kept
+    return text[: limit - 1].rsplit(" ", 1)[0].rstrip(",;:") + "…"
+
+
+def diff_file(changes: str) -> discord.File:
+    return discord.File(io.BytesIO(changes.encode()), filename="changes.diff")
+
+
+@dataclass(frozen=True)
+class Conversation:
+    session_id: str
+    agent: str
+
+
+class AgentsBot(discord.Client):
+    def __init__(self, cfg: Config, dispatcher: Dispatcher, identities: Identities):
+        # Message Content (privileged, switched on in the Developer Portal) so
+        # replies in a conversation's thread can be read. Messages anywhere
+        # else are ignored.
+        intents = discord.Intents.none()
+        intents.guilds = True
+        intents.guild_messages = True
+        intents.message_content = True
+        super().__init__(intents=intents, allowed_mentions=NO_MENTIONS)
+        self.cfg = cfg
+        self.dispatcher = dispatcher
+        self.identities = identities
+        self.tree = app_commands.CommandTree(self)
+        self.tasks: set[asyncio.Task] = set()
+        self.threads: dict[int, Conversation | None] = {}  # thread id → its conversation (None: not one)
+        self._register()
+
+    # ── setup ───────────────────────────────────────────────────────────
+
+    def _register(self) -> None:
+        group = app_commands.Group(name="agents", description="Run the home server's agents")
+        guild = discord.Object(id=self.cfg.guild_id) if self.cfg.guild_id else None
+
+        @group.command(name="run", description="Run an agent")
+        async def run(interaction: discord.Interaction) -> None:
+            await self.open_run_modal(interaction, prefill="")
+
+        @group.command(name="whoami", description="Which server account your Discord account is linked to")
+        async def whoami(interaction: discord.Interaction) -> None:
+            person = await self.identities.lookup(interaction.user.id)
+            if person is None:
+                await self.refuse(interaction)
+                return
+            role = "admin" if person.is_admin else "not in the admin group, so agents are off for you"
+            await interaction.response.send_message(f"Linked to **{person.user}** ({role}).", ephemeral=True,
+                                                    view=link_view(self.cfg))
+
+        @group.command(name="link", description="Link your Discord account to your server account")
+        async def link(interaction: discord.Interaction) -> None:
+            await interaction.response.send_message(
+                "Sign in on the dashboard and press **Connect Discord**. Discord will ask you to confirm.",
+                ephemeral=True, view=link_view(self.cfg))
+
+        @group.command(name="status", description="Runs going now and today's count")
+        async def status(interaction: discord.Interaction) -> None:
+            if await self.allowed(interaction) is None:
+                return
+            try:
+                lim = await self.dispatcher.limits()
+            except DispatcherError as err:
+                await interaction.response.send_message(f"Couldn't reach the dispatcher: {err.detail}", ephemeral=True)
+                return
+            await interaction.response.send_message(
+                f"{lim.get('running', 0)} running, {lim.get('queued', 0)} queued · "
+                f"{lim.get('runs_today', 0)} of {lim.get('jobs_per_day', '?')} runs today.", ephemeral=True)
+
+        @app_commands.context_menu(name="Ask an agent")
+        async def ask(interaction: discord.Interaction, message: discord.Message) -> None:
+            quoted = "\n".join(f"> {line}" for line in (message.content or "(no text)").splitlines())
+            prefill = f"From {message.author.display_name}:\n{quoted}"[: PROMPT_MAX - 200] + "\n\n"
+            await self.open_run_modal(interaction, prefill=prefill)
+
+        self.tree.add_command(group, guild=guild)
+        self.tree.add_command(ask, guild=guild)
+
+    async def setup_hook(self) -> None:
+        guild = discord.Object(id=self.cfg.guild_id) if self.cfg.guild_id else None
+        synced = await self.tree.sync(guild=guild)
+        log.info("registered %d commands %s", len(synced), f"in guild {self.cfg.guild_id}" if guild else "globally")
+
+    async def on_ready(self) -> None:
+        log.info("connected as %s", self.user)
+
+    # ── auth ────────────────────────────────────────────────────────────
+
+    async def refuse(self, interaction: discord.Interaction, why: str | None = None) -> None:
+        text = why or ("You need to link your Discord account to the server before you can run agents. "
+                       "Sign in on the dashboard, then press Connect Discord.")
+        if interaction.response.is_done():
+            await interaction.followup.send(text, ephemeral=True, view=link_view(self.cfg))
+        else:
+            await interaction.response.send_message(text, ephemeral=True, view=link_view(self.cfg))
+
+    async def allowed(self, interaction: discord.Interaction) -> Person | None:
+        """The linked admin behind this interaction, or None after refusing."""
+        person = await self.identities.lookup(interaction.user.id)
+        if person is None:
+            await self.refuse(interaction)
+            return None
+        if not person.is_admin:
+            await self.refuse(interaction, f"{person.user} isn't in the dashboard's admin group, so it can't run agents.")
+            return None
+        return person
+
+    # ── running ─────────────────────────────────────────────────────────
+
+    async def open_run_modal(self, interaction: discord.Interaction, prefill: str) -> None:
+        if await self.allowed(interaction) is None:
+            return
+        try:
+            agents = await self.dispatcher.agents()
+        except DispatcherError as err:
+            await interaction.response.send_message(f"Couldn't reach the dispatcher: {err.detail}", ephemeral=True)
+            return
+        if not agents:
+            await interaction.response.send_message("No agents can be run from Discord yet.", ephemeral=True)
+            return
+        await interaction.response.send_modal(RunModal(self, agents[:25], prefill))
+
+    def spawn(self, coro) -> None:
+        task = asyncio.create_task(coro)
+        self.tasks.add(task)
+        task.add_done_callback(self.tasks.discard)
+
+    async def start_run(self, interaction: discord.Interaction, agent: str, request: str) -> None:
+        person = await self.allowed(interaction)
+        if person is None:
+            return
+        request = request.strip()
+        if not request:
+            await interaction.response.send_message("The prompt was empty, so nothing ran.", ephemeral=True)
+            return
+        try:
+            info = next((a for a in await self.dispatcher.agents() if a.get("name") == agent), None)
+        except DispatcherError as err:
+            await interaction.response.send_message(f"Couldn't reach the dispatcher: {err.detail}", ephemeral=True)
+            return
+        conversation = bool(info and info.get("sessions"))
+        if conversation and not isinstance(interaction.channel, discord.TextChannel):
+            await interaction.response.send_message(
+                f"{agent} has conversations, which need a thread. Start it from a text channel, not a thread or DM.",
+                ephemeral=True)
+            return
+        try:
+            run_id = await self.dispatcher.start(agent, request, person.user)
+        except DispatcherError as err:
+            await interaction.response.send_message(f"The run didn't start: {err.detail}", ephemeral=True)
+            return
+        log.info("%s (%s) started %s run %s", person.user, interaction.user.id, agent, run_id)
+        if conversation:
+            await self.open_conversation(interaction, run_id, agent, request)
+            return
+        messages, _ = render.run_messages(agent, request, {"status": "queued"}, [])
+        await interaction.response.send_message(messages[0], view=run_view(self.cfg, run_id), suppress_embeds=True,
+                                                allowed_mentions=NO_MENTIONS)
+        message = await self.own_message(interaction, run_id)
+        self.spawn(self.follow_run(message, run_id, agent, request))
+
+    async def own_message(self, interaction: discord.Interaction, run_id: str):
+        """The interaction's reply as a plain channel message, which can be
+        edited with the bot's own token for as long as the run takes; the
+        interaction's token lasts 15 minutes."""
+        sent = await interaction.original_response()
+        if interaction.channel is not None and hasattr(interaction.channel, "fetch_message"):
+            try:
+                return await interaction.channel.fetch_message(sent.id)
+            except discord.HTTPException:
+                log.warning("run %s: can't fetch my own message; edits stop after 15 minutes", run_id)
+        return sent
+
+    async def open_conversation(self, interaction: discord.Interaction, run_id: str, agent: str, request: str) -> None:
+        """The quoted question in the channel, and a thread off it for the
+        answers and every reply after."""
+        await interaction.response.send_message(render.starter(agent, request), view=conversation_view(self.cfg, run_id),
+                                                suppress_embeds=True, allowed_mentions=NO_MENTIONS)
+        starter = await self.own_message(interaction, run_id)
+        try:
+            run = await self.dispatcher.run(run_id)
+            thread = await starter.create_thread(name=render.thread_name(request), auto_archive_duration=1440)
+        except (DispatcherError, discord.HTTPException) as err:
+            log.warning("run %s: couldn't open its thread: %s", run_id, err)
+            await interaction.followup.send("Couldn't open a thread for this conversation. It's still running on the "
+                                            "dashboard.", ephemeral=True)
+            return
+        self.threads[thread.id] = Conversation(str(run.get("session_id")), agent)
+        live, _ = render.run_messages(agent, request, {"status": "queued"}, [], quote=False)
+        message = await thread.send(live[0], suppress_embeds=True, allowed_mentions=NO_MENTIONS)
+        self.spawn(self.follow_run(message, run_id, agent, request, session_id=run.get("session_id")))
+
+    async def follow_run(self, message, run_id: str, agent: str, request: str, session_id: str | None = None) -> None:
+        """Keep the run's message up to date until it's answered. In a
+        conversation the question isn't quoted (it's the message above), and
+        the answer brings the changes so far and the pull request button."""
+        quote = session_id is None
+        view = run_view(self.cfg, run_id)
+
+        # An InteractionMessage (the fallback) can't set suppress; its embeds
+        # were already suppressed when it was sent.
+        extra_kw = {} if isinstance(message, discord.InteractionMessage) else {"suppress": True}
+
+        async def publish(messages: list[str], attach: str | None, run: dict) -> None:
+            final = run.get("status") in ("done", "failed")
+            last_view = view
+            files: list[discord.File] = []
+            if final and session_id:
+                last_view = await self.answer_view(run_id, session_id, run)
+                if run.get("changes"):
+                    files.append(diff_file(run["changes"]))
+            # The buttons (and changes.diff) go under the footer, on the last message.
+            alone = len(messages) == 1
+            edit_kw = dict(extra_kw)
+            if final and alone and files:
+                edit_kw["attachments"] = files
+            await message.edit(content=messages[0], view=last_view if alone else None, allowed_mentions=NO_MENTIONS,
+                               **edit_kw)
+            if not final:
+                return
+            for i, extra in enumerate(messages[1:], start=2):
+                kw: dict = {}
+                if i == len(messages):
+                    kw = {"view": last_view, "files": files} if files else {"view": last_view}
+                await message.channel.send(extra, suppress_embeds=True, allowed_mentions=NO_MENTIONS, **kw)
+            if attach:
+                await message.channel.send(file=discord.File(io.BytesIO(attach.encode()), filename="answer.md"),
+                                           allowed_mentions=NO_MENTIONS)
+
+        await follow(self.dispatcher, run_id, agent, request, publish, quote=quote)
+
+    async def answer_view(self, run_id: str, session_id: str, run: dict) -> discord.ui.View:
+        """Steps and Dashboard, plus Open or Update pull request when this
+        turn left changes and the agent can open pull requests."""
+        if not run.get("changes") or run.get("status") != "done":
+            return run_view(self.cfg, run_id)
+        try:
+            sess = await self.dispatcher.session(session_id)
+        except DispatcherError as err:
+            log.warning("session %s: couldn't load it: %s", session_id, err.detail)
+            return run_view(self.cfg, run_id)
+        if not sess.get("pull_requests"):
+            return run_view(self.cfg, run_id)
+        label = "Update pull request" if (sess.get("session") or {}).get("pr_number") else "Open pull request"
+        return run_view(self.cfg, run_id, pr_label=label, session_id=session_id)
+
+    # ── conversations ───────────────────────────────────────────────────
+
+    async def conversation(self, thread: discord.Thread) -> Conversation | None:
+        """The conversation a thread belongs to, or None if it isn't one of
+        the bot's. Remembered, and otherwise read from the Dashboard link on
+        the message the thread was opened from."""
+        if thread.id in self.threads:
+            return self.threads[thread.id]
+        found = None
+        try:
+            starter = thread.starter_message or await thread.parent.fetch_message(thread.id)
+        except (discord.HTTPException, AttributeError):
+            starter = None
+        if starter is not None and self.user is not None and starter.author.id == self.user.id:
+            run_id = next((m.group(1) for row in starter.components for c in getattr(row, "children", [])
+                           if (m := RUN_LINK.search(getattr(c, "url", None) or ""))), None)
+            if run_id:
+                try:
+                    run = await self.dispatcher.run(run_id)
+                    if run.get("session_id"):
+                        found = Conversation(str(run["session_id"]), str(run["profile"]))
+                except DispatcherError as err:
+                    log.warning("thread %s: couldn't look up run %s: %s", thread.id, run_id, err.detail)
+                    return None  # don't remember: it may work next time
+        self.threads[thread.id] = found
+        return found
+
+    async def on_message(self, message: discord.Message) -> None:
+        """A message in a conversation's thread is the next turn."""
+        if message.author.bot or not isinstance(message.channel, discord.Thread):
+            return
+        conv = await self.conversation(message.channel)
+        if conv is None:
+            return
+        text = (message.content or "").strip()
+        if not text:
+            return
+        person = await self.identities.lookup(message.author.id)
+        if person is None or not person.is_admin:
+            why = ("Link your Discord account on the dashboard to talk to agents." if person is None
+                   else f"{person.user} isn't in the dashboard's admin group, so it can't talk to agents.")
+            await message.reply(why, view=link_view(self.cfg), mention_author=False, allowed_mentions=NO_MENTIONS,
+                                delete_after=60)
+            return
+        try:
+            run_id = await self.dispatcher.start(conv.agent, text, person.user, session=conv.session_id)
+        except DispatcherError as err:
+            why = ("It's still answering the last message. Send this again once that's done." if err.status == 409
+                   else f"That didn't start: {err.detail}")
+            await message.reply(why, mention_author=False, allowed_mentions=NO_MENTIONS)
+            return
+        log.info("%s (%s) replied in %s session %s: run %s", person.user, message.author.id, conv.agent,
+                 conv.session_id, run_id)
+        live, _ = render.run_messages(conv.agent, text, {"status": "queued"}, [], quote=False)
+        reply = await message.reply(live[0], mention_author=False, suppress_embeds=True, allowed_mentions=NO_MENTIONS)
+        self.spawn(self.follow_run(reply, run_id, conv.agent, text, session_id=conv.session_id))
+
+    # ── pull requests ───────────────────────────────────────────────────
+
+    async def pull_request_clicked(self, interaction: discord.Interaction, session_id: str) -> None:
+        person = await self.allowed(interaction)
+        if person is None:
+            return
+        try:
+            sess = await self.dispatcher.session(session_id)
+        except DispatcherError as err:
+            await interaction.response.send_message(f"Couldn't load the conversation: {err.detail}", ephemeral=True)
+            return
+        runs = sess.get("runs") or []
+        if any(r.get("status") in ("queued", "running") for r in runs):
+            await interaction.response.send_message("Wait for it to finish answering, then try again.", ephemeral=True)
+            return
+        if (sess.get("session") or {}).get("pr_number"):
+            # An existing pull request keeps its title and description.
+            await interaction.response.defer(thinking=True)
+            await self.send_pull_request(interaction, person, session_id, runs)
+            return
+        first = next((r.get("request") or r.get("title") for r in runs if r.get("request") or r.get("title")), "")
+        await interaction.response.send_modal(PullRequestModal(self, session_id, runs, first))
+
+    async def send_pull_request(self, interaction: discord.Interaction, person: Person, session_id: str,
+                                runs: list[dict], title: str | None = None, description: str | None = None) -> None:
+        """Open or update it (the interaction is already deferred) and say so
+        in the thread."""
+        latest = runs[-1]["id"] if runs else None
+        link = f"{self.cfg.public_url}/agents/runs/{latest}" if latest else None
+        try:
+            pr = await self.dispatcher.pull_request(session_id, person.user, title, description, link)
+        except DispatcherError as err:
+            await interaction.followup.send(f"The pull request didn't go through: {err.detail}", ephemeral=True)
+            return
+        what = "Opened draft pull request" if pr.get("created") else "Added the latest changes to pull request"
+        await interaction.followup.send(f"{what} [#{pr.get('number')}](<{pr.get('url')}>).",
+                                        allowed_mentions=NO_MENTIONS)
+
+    # ── buttons ─────────────────────────────────────────────────────────
+
+    async def on_interaction(self, interaction: discord.Interaction) -> None:
+        """Buttons on run messages, by custom id, so they keep working after
+        the bot restarts."""
+        if interaction.type != discord.InteractionType.component:
+            return
+        custom_id = (interaction.data or {}).get("custom_id", "")
+        if custom_id.startswith(PR_PREFIX):
+            session_id = custom_id.removeprefix(PR_PREFIX)
+            if SESSION_ID.fullmatch(session_id):
+                await self.pull_request_clicked(interaction, session_id)
+            return
+        if not custom_id.startswith(STEPS_PREFIX):
+            return
+        if await self.allowed(interaction) is None:
+            return
+        run_id = custom_id.removeprefix(STEPS_PREFIX)
+        try:
+            steps = await self.dispatcher.steps(run_id)
+        except DispatcherError as err:
+            await interaction.response.send_message(f"Couldn't load the steps: {err.detail}", ephemeral=True)
+            return
+        await interaction.response.send_message(render.steps_text(steps), ephemeral=True,
+                                                view=run_view(self.cfg, run_id), allowed_mentions=NO_MENTIONS)
+
+
+class RunModal(discord.ui.Modal, title="Run an agent"):
+    def __init__(self, bot: AgentsBot, agents: list[dict], prefill: str):
+        super().__init__(timeout=900)
+        self.bot = bot
+        self.agent = discord.ui.Select(
+            placeholder="Pick an agent",
+            options=[discord.SelectOption(label=a["name"][:100], value=a["name"],
+                                          description=option_description(a.get("description") or ""))
+                     for a in agents],
+            min_values=1, max_values=1,
+        )
+        self.prompt = discord.ui.TextInput(style=discord.TextStyle.paragraph, max_length=PROMPT_MAX,
+                                           default=prefill or None, placeholder="What should it look into?")
+        self.add_item(discord.ui.Label(text="Agent", component=self.agent))
+        self.add_item(discord.ui.Label(text="Prompt", description="Up to 4,000 characters", component=self.prompt))
+
+    async def on_submit(self, interaction: discord.Interaction) -> None:
+        await self.bot.start_run(interaction, self.agent.values[0], self.prompt.value)
+
+    async def on_error(self, interaction: discord.Interaction, error: Exception) -> None:
+        log.exception("run modal failed", exc_info=error)
+        if not interaction.response.is_done():
+            await interaction.response.send_message("Something went wrong starting that run.", ephemeral=True)
+
+
+class PullRequestModal(discord.ui.Modal, title="Open a pull request"):
+    def __init__(self, bot: AgentsBot, session_id: str, runs: list[dict], first_request: str):
+        super().__init__(timeout=900)
+        self.bot = bot
+        self.session_id = session_id
+        self.runs = runs
+        default = (first_request or "").strip().splitlines()[0][:120] if (first_request or "").strip() else None
+        self.pr_title = discord.ui.TextInput(style=discord.TextStyle.short, max_length=120, default=default,
+                                             placeholder="What the change does")
+        self.description = discord.ui.TextInput(style=discord.TextStyle.paragraph, max_length=PROMPT_MAX,
+                                                required=False, placeholder="Why, and anything a reviewer should know")
+        self.add_item(discord.ui.Label(text="Title", component=self.pr_title))
+        self.add_item(discord.ui.Label(text="Description", description="Optional. Left empty, it lists what was asked.",
+                                       component=self.description))
+
+    async def on_submit(self, interaction: discord.Interaction) -> None:
+        person = await self.bot.allowed(interaction)
+        if person is None:
+            return
+        await interaction.response.defer(thinking=True)
+        await self.bot.send_pull_request(interaction, person, self.session_id, self.runs,
+                                         self.pr_title.value.strip() or None, self.description.value.strip() or None)
+
+    async def on_error(self, interaction: discord.Interaction, error: Exception) -> None:
+        log.exception("pull request modal failed", exc_info=error)
+        if not interaction.response.is_done():
+            await interaction.response.send_message("Something went wrong opening that pull request.", ephemeral=True)

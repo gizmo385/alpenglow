@@ -1,0 +1,71 @@
+from agents_bot import render
+
+
+def test_masked_links_show_their_url():
+    out = render.clean("See [the docs](https://evil.example/?k=secret) now")
+    assert out == "See the docs (<https://evil.example/?k=secret>) now"
+
+
+def test_tables_become_code_blocks_but_code_is_left_alone():
+    text = "Intro\n| a | b |\n|---|---|\n| 1 | 2 |\nAfter\n```\n| not a table |\n```"
+    out = render.clean(text)
+    assert out.startswith("Intro\n```\n| a | b |\n|---|---|\n| 1 | 2 |\n```\nAfter")
+    assert out.endswith("```\n| not a table |\n```")
+
+
+def test_split_respects_the_limit_and_reopens_fences():
+    text = "start\n```yaml\n" + "\n".join(f"line: {i}" for i in range(400)) + "\n```\nend"
+    parts = render.split(text, 500)
+    assert all(len(p) <= 500 for p in parts) and len(parts) > 3
+    assert parts[0].endswith("```") and parts[1].startswith("```yaml")
+    assert parts[-1].endswith("end")
+
+
+def test_run_messages_while_running_and_when_done():
+    msgs, attach = render.run_messages("upgrade", "Is immich safe?\nmore", {"status": "running"}, [])
+    assert msgs == ["> Is immich safe?\n-# upgrade · ◌ *starting*"] and attach is None
+    run = {"status": "done", "result": "Verdict: Easy\n\nFine.", "blocked": {"pypi.org": 3},
+           "started_at": "2026-12-05T07:58:00+00:00", "finished_at": "2026-12-05T07:59:10+00:00", "cost_usd": 0.437}
+    steps = [{"seq": 0, "kind": "tool", "tool": "Read", "text": "a.py"}]
+    msgs, attach = render.run_messages("upgrade", "Is immich safe?", run, steps)
+    assert attach is None
+    # The answer comes straight after the question; what it did, the time and
+    # the cost are a footer.
+    assert msgs == ["> Is immich safe?\nVerdict: Easy\n\nFine.\n"
+                    "-# upgrade · ✓ Read a file · 1 min · $0.44\n"
+                    "-# Refused: pypi.org (3×). Add a site to this agent's egress in agent.yaml to allow it."]
+
+
+def test_took_says_seconds_under_a_minute_and_skips_what_it_lacks():
+    assert render.took({"started_at": "2026-12-05T07:58:00+00:00", "finished_at": "2026-12-05T07:58:42+00:00"}) == "42 s"
+    assert render.took({"cost_usd": 1.5}) == "$1.50"
+    assert render.took({}) == ""
+
+
+def test_split_breaks_between_paragraphs_so_a_heading_keeps_its_list():
+    text = "intro " * 50 + "\n\n**Before bumping the tag:**\n1. one\n2. two\n3. three"
+    parts = render.split(text, 330)
+    assert parts[1].startswith("**Before bumping the tag:**\n1. one")
+    assert not parts[0].rstrip().endswith(":**")
+
+
+def test_long_answers_split_and_very_long_ones_are_attached():
+    mid = "\n\n".join("word " * 60 for _ in range(12))  # ~3,600 characters
+    msgs, attach = render.run_messages("security", "q", {"status": "done", "result": mid}, [])
+    assert len(msgs) >= 2 and all(len(m) <= 2000 for m in msgs) and attach is None
+    huge = "\n\n".join("word " * 60 for _ in range(40))
+    msgs, attach = render.run_messages("security", "q", {"status": "done", "result": huge}, [])
+    assert attach is not None and len(msgs) == 1 and "answer.md" in msgs[0] and len(msgs[0]) <= 2000
+
+
+def test_steps_text_fits_one_message():
+    steps = [{"seq": i, "at_ms": i * 1500, "kind": "tool", "tool": "Read", "text": f"file{i}.py"} for i in range(300)]
+    out = render.steps_text(steps)
+    assert out.startswith("```\n") and len(out) <= 2000 and "Read" in out
+
+
+def test_thread_replies_leave_the_question_out():
+    msgs, _ = render.run_messages("assistant", "hi", {"status": "running"}, [], quote=False)
+    assert msgs == ["-# assistant · ◌ *starting*"]
+    msgs, _ = render.run_messages("assistant", "hi", {"status": "done", "result": "Hello."}, [], quote=False)
+    assert msgs == ["Hello.\n-# assistant · ✓ Answered without using any tools"]

@@ -704,6 +704,7 @@ class Runner:
             return
         last = 0  # nanoseconds since the epoch of the last line handled
         done = False
+        tools: dict[str, str] = {}  # tool_use id → name, so a failed call says which tool
 
         def emit(raw: bytes) -> None:
             nonlocal last, done
@@ -718,7 +719,7 @@ class Runner:
             if line.startswith(END_MARK.encode()):
                 done = True  # the rest is the session's diff and workspace
                 return
-            for step in steps_from_line(line):
+            for step in steps_from_line(line, tools):
                 try:
                     on_step(step, int((time.monotonic() - started) * 1000))
                 except Exception:

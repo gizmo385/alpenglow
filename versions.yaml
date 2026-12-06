@@ -61,8 +61,8 @@ images:
     tag: 4.2.0
     digest: sha256:ebf84972652c4cf5a7ef7d2359db35ddca46a5cf17714975abf5a8674b05935d
   copyparty/ac:
-    tag: 1.20.28
-    digest: sha256:75c58da287339fc4fd93974b4f19b72a2e7efe5431edf405b4b3295f0662a711
+    tag: 1.20.29
+    digest: sha256:ffcff10d6af531bc237ab09a2df6e591fb46bfd580366e956f8c964f138d2a1c
   freikin/dawarich:
     tag: 1.24.0
     digest: sha256:5634307e9c9a50abf86112dbda896ea20fc4116c51cf90e391b9c8633b563cf1
@@ -148,22 +148,22 @@ images:
     tag: 35.0.3
     digest: sha256:8b59ac6b521409e84ae084429f1cc9e4b381aa39d836ac38f7a03e9fb913fd9f
   ollama/ollama:
-    tag: 0.40.20
-    digest: sha256:41533952898761147bfd18506b99c9a0481121ac9a2d9c006c9c53a8e9153535
+    tag: 0.40.21
+    digest: sha256:8079c3b9ed3c128e1eb2f5f59157f5ad895b7050eb8a9fcd4c06f496b282c3fd
     policy: auto-eligible
     auto:
       max_bump: major
       soak: 0d
       verdict: Easy
   redis:
-    tag: 8.12.0-alpine
-    digest: sha256:5af80107c1eeecb484a2269b80a26d12bfa6521787da4663bd9f19f60a163483
+    tag: 8.12.1-alpine
+    digest: sha256:80846d3f0992321e305a8926e28593ed55acd74020dd74385659fdd9c4eda319
   eclipse-mosquitto:
     tag: 2.1.2-alpine
     digest: sha256:75d6662dee52c947dc9dd9c29f1d8d7ffef78ddaf38001caa09755681e8bbc98
   twentycrm/twenty:
-    tag: v2.66.2
-    digest: sha256:5da2d4850bdeca70e1600b7bbab2dde698a278c61bfc9c923f55f05785c91a7f
+    tag: v2.67.0
+    digest: sha256:7e65ad8af74b3ede622595d68c180519ad3152054854a47bcefd2bfb7ce0fb29
   ghcr.io/immich-app/immich-server:
     tag: v3.4.2
     digest: sha256:fc880c1bf665b4aab1e74c15e56ab871225989cd546536e6b77e771869af06bd
@@ -186,8 +186,8 @@ images:
       # latest has moved. 15m is the shortest pin allows.
       every: 15m
   nicolargo/glances:
-    tag: 4.5.9
-    digest: sha256:1d994d181732cfbf68b7c5826a1f71b89624e3eaaa2fe28b28048b2f61b200d7
+    tag: 5.0.0
+    digest: sha256:7630ccc497abc4a0713df64ae1b05d181c218394846c2bb85f655271221c9446
     policy: auto-eligible
     auto:
       max_bump: major
@@ -212,16 +212,16 @@ images:
       - signoz/signoz (versioned separately)
       - signoz/ingester/ingester.yaml
   clickhouse/clickhouse-server:
-    tag: 26.11.9
-    digest: sha256:e47ce7b84f9a2308207c2da565311711397310dd70842a673ad157928008ff50
+    tag: 26.11.10
+    digest: sha256:e8ad43f2e14b281ccb1c88b8fca7ad81f95a296e272798fa9f1cc68dcfc2b004
     group: clickhouse
     reason: SigNoz's telemetry store
     compatibility:
       - The ClickHouse version SigNoz supports (SigNoz release notes and issues)
       - signoz/clickhouse/config-0-0.yaml (allow_simdjson must stay 1)
   clickhouse/clickhouse-keeper:
-    tag: 26.11.9
-    digest: sha256:e8d3a038f1c1cb2c42c712b00036a6735b5e100bb4a2665436c5f4c6a0ef84d8
+    tag: 26.11.10
+    digest: sha256:8417a7ee52f53fddd366bbf06dc803ce54d415f2f12ad28d7cfe49f9325ca779
     group: clickhouse
     reason: Moves with clickhouse/clickhouse-server
   johly/airtrail:

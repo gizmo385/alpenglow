@@ -12,13 +12,14 @@
  * daily limits), then the new run's page. */
 
 import { useEffect, useRef, useState } from "react";
-import { useNavigate, useSearchParams } from "react-router-dom";
+import { Link, useNavigate, useSearchParams } from "react-router-dom";
 import {
   ArrowSquareOutIcon,
   CaretDownIcon,
   CaretRightIcon,
   ChatsIcon,
   CubeIcon,
+  DiscordLogoIcon,
   EyeIcon,
   GlobeIcon,
   KanbanIcon,
@@ -529,6 +530,9 @@ export function Agents() {
         </div>
         {data && (
           <div className={styles.headActions}>
+            <Link className="btn btn-ghost" to="/settings/discord">
+              <DiscordLogoIcon size={14} /> Discord
+            </Link>
             <a
               className="btn btn-ghost"
               href={`${data.signozUrl}/logs/logs-explorer`}
