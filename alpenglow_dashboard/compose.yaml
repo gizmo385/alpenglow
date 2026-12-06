@@ -41,11 +41,13 @@ services:
       # Vikunja's API, and the tracker's Discord bot reading
       # /internal/upgrades/annotations.
       - board
+      # The agents' Discord bot only: identity lookups and Apply to server.
+      - agents-bot
 
   # The Discord bot (discord/README.md): /agents in Discord starts runs
   # through the runs API, like the dashboard's Run button, for people whose
   # Discord account is linked to a dashboard admin. It holds the Discord bot
-  # token and two API tokens, nothing else: no Docker socket, no database.
+  # token and its API tokens, nothing else: no Docker socket, no database.
   discord:
     build: ./discord
     restart: unless-stopped
@@ -63,11 +65,17 @@ services:
     # Without .discord_env it isn't started: `docker compose --profile discord up -d`.
     profiles: [discord]
     networks:
-      # The dispatcher and the dashboard are both on board. Discord itself is
-      # reached over the gateway (an outbound websocket), so nothing listens.
-      - board
+      # Its own network, shared only with the dispatcher and the dashboard,
+      # so nothing else (Vikunja, the tracker's bot on board) can reach the
+      # routes it uses. Not internal: Discord itself is reached over the
+      # gateway (an outbound websocket), so nothing listens.
+      - agents-bot
 
 networks:
+  # Created here (this file owns the bot); the dispatcher's compose.yaml joins
+  # it, so bring this one up first.
+  agents-bot:
+    name: agents-bot
   caddy:
     external: true
   board:

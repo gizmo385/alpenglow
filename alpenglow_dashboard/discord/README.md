@@ -11,7 +11,9 @@ and can do nothing that API doesn't allow.
 
 ```
 Discord ──gateway (outbound websocket)──▶ discord bot ──▶ dispatcher runs API (DISCORD_API_TOKEN)
-                                               └──────▶ dashboard identity lookup (DISCORD_IDENTITY_TOKEN)
+                                               ├──────▶ dashboard identity lookup (DISCORD_IDENTITY_TOKEN)
+                                               └──────▶ dashboard Apply to server (DISCORD_APPLY_TOKEN, optional)
+                         all over the agents-bot network, which only these three share
 ```
 
 This covers the design in the project files (the "Discord bot for the agent
@@ -130,7 +132,9 @@ doesn't:
   `@everyone` or a role. The bot's only ping is of whoever sent a turn, when
   the proxy holds a site for them to answer.
 
-The bot holds the Discord bot token and the two (or three, with Apply to
+The bot is only on its own `agents-bot` network, with the dispatcher and
+the dashboard, so nothing else on the server can reach it or the routes it
+uses. It holds the Discord bot token and the two (or three, with Apply to
 server) API tokens, nothing else: no
 Docker socket, no database, read-only root, no capabilities. It needs the
 Message Content intent to read replies in conversation threads. It ignores
@@ -154,8 +158,10 @@ every message outside its own threads.
    - Optional, for Apply to server: `DISCORD_APPLY_TOKEN` in both too.
 3. `cp discord.env.example .discord_env && chmod 600 .discord_env` (in
    `alpenglow_dashboard/`, next to the dashboard's `.env`), fill in the bot token and server id.
-4. Restart the dispatcher and the dashboard so they pick up their tokens, then
-   start the bot: `sudo docker compose --profile discord up -d --build`.
+4. Start the bot and the dashboard first (`sudo docker compose --profile
+   discord up -d --build` here), which creates the bot's `agents-bot`
+   network, then recreate the dispatcher (`sudo docker compose up -d` in
+   `claude-dispatcher/`) so it joins that network and picks up its token.
 5. In the dashboard, **Agents → Discord → Connect Discord**. Then `/agents run`.
 
 Turn on 2FA for your Discord account: it can start agents now.
