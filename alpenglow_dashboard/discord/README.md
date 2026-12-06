@@ -90,9 +90,8 @@ links back to the conversation on the dashboard.
 
 If the agent allows it (`direct_apply`) and the bot has
 `DISCORD_APPLY_TOKEN`, an answer with a diff also has **Apply to server**.
-The bot asks the dashboard what would be applied: if it can't be (a
-protected folder, a compose setting that widens host access, local edits on
-the server), only you see why. Otherwise a modal lists the files, +/- counts
+The bot asks the dashboard what would be applied: if it can't be (local
+edits on the server, a link or binary file), only you see why. Otherwise a modal lists the files, +/- counts
 and services, and asks for the commit message; submitting it applies the
 diff to the server's checkout and commits it there (alpenglow_dashboard/app/README.md,
 "Apply to server"). The thread gets the commit and a link to restart each

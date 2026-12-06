@@ -126,7 +126,7 @@ def test_it_never_writes_an_ignored_file(client, checkout, dispatcher):
     (checkout / ".gitignore").write_text(".env*\n")
     git(checkout, "-c", "user.name=t", "-c", "user.email=t@x", "commit", "-qam", "ignore")
     got = client.get("/api/agents/sessions/abcdef012345/apply").json()
-    assert not got["canApply"] and any("secret" in p or "gitignored" in p for p in got["problems"])
+    assert not got["canApply"] and any("gitignored" in p for p in got["problems"])
 
 
 def _diff(path, added, *, new=False):
@@ -139,31 +139,28 @@ def _diff(path, added, *, new=False):
 
 
 @pytest.mark.parametrize("patch,why", [
-    (_diff("claude-dispatcher/agents/assistant/agent.yaml", ["egress: ['*']"]), "claude-dispatcher/ only"),
-    (_diff("alpenglow_dashboard/compose.yaml", ["x"]), "alpenglow_dashboard/ only"),
-    (_diff(".github/workflows/ci.yaml", ["x"]), ".github/ only"),
-    (_diff("versions.yaml", ["x"]), "top-level files"),
-    (_diff("immich/.env", ["DB_PASSWORD=x"], new=True), "secret"),
-    (_diff("immich/compose.yaml", ["    privileged: true"]), "widens host access"),
-    (_diff("immich/compose.yaml", ["      - /var/run/docker.sock:/var/run/docker.sock"]), "Docker API"),
-    (_diff("immich/compose.yaml", ["      - /:/host"]), "host path"),
-    (_diff("immich/compose.yaml", ["    env_file: ../postgres/.env"]), "outside the service"),
-    (_diff("immich/compose.yaml", ["    extends: {file: ../docker-proxy/profiles.yaml}"]), "widens host access"),
     (_diff("immich/../caddy/Caddyfile", ["x"]), "not a plain path"),
+    (_diff(".git/config", ["x"]), "not a plain path"),
     ("diff --git a/x/link b/x/link\nnew file mode 120000\n--- /dev/null\n+++ b/x/link\n@@ -0,0 +1 @@\n+/etc\n",
      "links"),
 ])
-def test_the_policy_refuses(patch, why):
+def test_only_plain_files_inside_the_repo(patch, why):
     found = agent_apply.problems(patch, agent_apply.parse(patch))
     assert any(why in p for p in found), found
 
 
-def test_the_policy_allows_an_ordinary_fix():
-    patch = _diff("immich/compose.yaml", ["      interval: 30s", "    image: ghcr.io/immich-app/immich-server"])
+def test_no_policy_on_which_files():
+    """The person who read the diff decides: the sandbox, the dashboard,
+    pins and compose settings all apply."""
+    patch = "".join([
+        _diff("claude-dispatcher/agents/assistant/agent.yaml", ["egress: [pypi.org]"]),
+        _diff("alpenglow_dashboard/discord/agents_bot/bot.py", ["x = 1"]),
+        _diff("versions.yaml", ["x: 1"]),
+        _diff("immich/compose.yaml", ["    privileged: true"]),
+        *[_diff(f"docs/{i}.md", ["x"]) for i in range(25)],
+    ])
     assert agent_apply.problems(patch, agent_apply.parse(patch)) == []
     assert agent_apply.problems("x" * 10, []) == ["the diff changes nothing"]
-    many = "".join(_diff(f"docs/{i}.md", ["x"]) for i in range(25))
-    assert any("25 files" in p for p in agent_apply.problems(many, agent_apply.parse(many)))
 
 
 @pytest.mark.parametrize("patch", [
@@ -206,6 +203,5 @@ def test_the_bot_needs_its_token_and_a_linked_admin(client, checkout, dispatcher
 def test_mock_mode(client):
     got = client.get("/api/agents/sessions/abcdef012345/apply").json()
     assert got["canApply"] and got["services"] == ["linkwarden"]
-    assert agent_apply.problems(got["patch"], agent_apply.parse(got["patch"])) == []
     assert post(client, "/api/agents/sessions/abcdef012345/apply", {"sha256": got["sha256"]}).status_code == 200
     assert client.get("/api/agents/sessions/nope/apply").status_code == 404

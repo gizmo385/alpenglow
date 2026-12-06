@@ -215,20 +215,17 @@ live (a Caddyfile, Home Assistant's config) change at once. The page then
 says "Applied to the server's checkout as …". The agent is told in its next
 turn.
 
-What keeps it a quick-fix button and not a way onto the host:
+There's no policy on which files it may touch: your review of the diff is
+the gate, the same as merging a pull request. The diff comes from an agent
+that reads untrusted text (web pages, issues, release notes), so read it,
+above all a change to the agent sandbox (`claude-dispatcher/`), this
+dashboard, or a compose file's mounts and privileges. What it does check:
 
 - **Exactly what you read.** The dialog sends back the sha256 of the diff it
   showed; if the pending diff is any other (a newer turn), nothing happens.
-- **Policy** (`backend/alpenglow_dashboard/agent_apply.py`). Refused, so a
-  pull request instead: anything in `claude-dispatcher/` (the sandbox can't
-  loosen itself), `alpenglow_dashboard/` (this, which runs `./pin` as the
-  checkout's owner), `docker-proxy/`, `.github/`, `tools/`, `caddy/`,
-  `keycloak/`, `crowdsec/`; top-level files other than Markdown
-  (`versions.yaml`, setup scripts); anything named like a secret (`.env*`,
-  keys); links and submodules; in compose files, added `privileged`,
-  `cap_add`, `devices`, `network_mode`, `pid`, `security_opt`, `extends` and
-  similar, `docker.sock` or the `docker-proxy` network, absolute host
-  mounts, and any `../`; more than 20 files or 200 KB.
+- **Plain files in the repo.** Paths must stay inside the checkout and out of
+  `.git`; links, submodules and binary changes go through a pull request
+  (`backend/alpenglow_dashboard/agent_apply.py`).
 - **The checkout as it stands.** Files it changes or deletes must be tracked;
   files it adds must not exist or be gitignored. `git apply --index --check`
   must pass, which also refuses files with uncommitted edits, like an Update

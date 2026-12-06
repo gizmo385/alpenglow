@@ -19,8 +19,9 @@ showed it, and is told afterwards (``POST /sessions/<id>/applied``).
 
 What it does, under the same lock as repins:
 
-1. Checks the diff against the policy below. Anything it refuses goes through
-   a pull request instead.
+1. Checks the diff is plain text changes to plain files inside the repo (no
+   links, submodules, binaries or paths outside it). There's no policy on
+   which files: the person who read the diff decides.
 2. Checks it against the checkout: files it changes or deletes must be
    tracked, files it adds must not exist or be gitignored (so it can never
    write a ``.env``), and ``git apply --index --check`` must pass, which also
@@ -57,33 +58,9 @@ router = APIRouter(tags=["agents"])
 
 SESSION_ID = re.compile(r"[0-9a-f]{12}")
 
-# Small fixes only; anything bigger is a pull request.
-MAX_FILES = 20
-MAX_BYTES = 200_000
-
-# Folders a direct apply never touches: the agent sandbox (it must never be
-# able to loosen its own box), this dashboard (it holds /services read-write
-# and runs ./pin as the checkout's owner), the Docker API proxy, CI, the
-# pin tool, and the front door (Caddy, Keycloak, CrowdSec).
-DENIED_FOLDERS = (
-    "claude-dispatcher", "alpenglow_dashboard", "docker-proxy", ".github", "tools", "caddy", "keycloak",
-    "crowdsec",
-)
-# Top-level files other than docs: versions.yaml (pins: which image runs) and
-# the setup scripts people run by hand.
-TOP_LEVEL_ALLOWED = re.compile(r"[^/]+\.md")
-SECRET_NAME = re.compile(r"(^|/)(\.env[^/]*|[^/]*\.(pem|key|p12|pfx)|id_(rsa|ed25519|ecdsa)[^/]*|\.htpasswd)$")
-COMPOSE_NAME = re.compile(r"(^|/)(docker-)?compose[^/]*\.ya?ml$")
-# Added compose lines that give a container more of the host. Any of them
-# would take effect at the next `docker compose up`, with no GitHub step.
-COMPOSE_RISKY = [
-    (re.compile(r"^\s*(privileged|cap_add|devices|device_cgroup_rules|network_mode|pid|ipc|uts|userns_mode|"
-                r"security_opt|cgroup_parent|cgroup|extends|runtime|sysctls)\s*:"), "a setting that widens host access"),
-    (re.compile(r"docker\.sock|docker-proxy"), "Docker API access"),
-    (re.compile(r"^\s*-\s*[\"']?/|^\s*source\s*:\s*[\"']?/"), "a host path mount"),
-    (re.compile(r"\.\./"), "a path outside the service's folder"),
-]
-MODES_REFUSED = ("120000", "160000")  # links and submodules
+# Links and submodules: git apply would write them, but they aren't text a
+# person reads in a diff, so they go through a pull request.
+MODES_REFUSED = ("120000", "160000")
 
 
 class ApplyError(Exception):
@@ -192,14 +169,12 @@ def parse(patch: str) -> list[FilePatch]:
 
 
 def problems(patch: str, files: list[FilePatch]) -> list[str]:
-    """Why this diff can't be applied directly, by the policy alone."""
-    out: list[str] = []
+    """Why this diff can't be applied as text to plain files in the repo.
+    There's no policy on which files: what lands is up to the person who
+    read it."""
     if not files:
         return ["the diff changes nothing"]
-    if len(files) > MAX_FILES:
-        out.append(f"{len(files)} files changed, over the {MAX_FILES} a direct apply may carry")
-    if len(patch.encode()) > MAX_BYTES:
-        out.append(f"the diff is over {MAX_BYTES // 1000} KB")
+    out: list[str] = []
     for f in files:
         for path in f.paths():
             clean = posixpath.normpath(path)
@@ -207,21 +182,8 @@ def problems(patch: str, files: list[FilePatch]) -> list[str]:
             if clean != path or path.startswith("/") or ".." in parts or "\\" in path or any(
                     p in (".git", "") for p in parts):
                 out.append(f"{path}: not a plain path inside the repo")
-                continue
-            if parts[0] in DENIED_FOLDERS:
-                out.append(f"{path}: {parts[0]}/ only changes through a pull request")
-            elif len(parts) == 1 and not TOP_LEVEL_ALLOWED.fullmatch(path):
-                out.append(f"{path}: top-level files only change through a pull request")
-            if SECRET_NAME.search(path):
-                out.append(f"{path}: looks like a secret, which never comes from an agent")
         if any(m in MODES_REFUSED for m in f.modes):
             out.append(f"{f.path}: links and submodules only change through a pull request")
-        if f.new and COMPOSE_NAME.search(f.new):
-            for line in f.added_lines:
-                for pattern, what in COMPOSE_RISKY:
-                    if pattern.search(line):
-                        out.append(f"{f.new}: adds {what} ({line.strip()[:80]!r}), which needs a pull request")
-                        break
     return list(dict.fromkeys(out))
 
 
