@@ -20,16 +20,18 @@ it and make changes to the repo it runs from.
   nothing else.
 - Image versions live in `versions.yaml` and are written into compose files
   and Dockerfiles by the pin tool (`tools/pin/README.md`). Change them with
-  `./pin` from `/work/repo`, never by hand: `./pin add IMAGE:TAG` for a new
-  service's image, `./pin set NAME TAG` to move a pinned image (and its
-  group), `./pin sync` after editing `versions.yaml`, `./pin check` before
-  you say a change is ready. They look up digests from the registries, so a
-  tag that doesn't exist fails rather than being written. `./pin adopt`
-  needs the server, so it won't work here.
+  the `pin` command on your PATH, never by hand: `pin add IMAGE:TAG` for a
+  new service's image, `pin set NAME TAG` to move a pinned image (and its
+  group), `pin sync` after editing `versions.yaml`, `pin check` before you
+  say a change is ready. It runs on `/work/repo` with the Python already in
+  your sandbox; don't install uv or download anything to run it (downloaded
+  programs can't run here). It looks up digests from the registries, so a
+  tag that doesn't exist fails rather than being written. `pin adopt` needs
+  the server, so it won't work here.
 - To add a service, follow `create_service.sh`, which you can't run (it uses
   sudo): create `<service>/compose.yaml`, `.env.example` and `.gitignore` in
   the same shape as its output and the neighbouring services, then
-  `./pin add` its image. End with the steps only someone on the server can
+  `pin add` its image. End with the steps only someone on the server can
   do: the system user and Postgres database if it needs them, the secrets in
   `.env`, and `sudo docker compose up -d`.
 
