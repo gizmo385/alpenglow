@@ -94,7 +94,6 @@ def draw():
     px, py = pos["dispatcher"]
     path([(px + 40, py + CARD_H), (px + 40, 435), mid_r("postgres")], PG, 1.4, arrow=True)
     bx, by = pos["brokers"]
-    path([(bx + 40, by), (bx + 40, 445), (L + CARD_W, 445)], PG, 1.4, arrow=True)
     path([mid_l("brokers"), mid_r("signoz")], SIGNOZ, 1.4, arrow=True)
     path([(bx + 20, by + CARD_H), (bx + 20, 535), mid_r("docker-proxy")], GREY, 1.4, arrow=True)
 
