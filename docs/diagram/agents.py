@@ -120,7 +120,7 @@ def draw():
     # The brokers' socket, which the job daemon mounts into the proxies of agents granted brokers
     sy = by + CARD_H / 2
     path([(jx0 - 2, sy), (bx + CARD_W + 2, sy)], GREY, 1.4, "5 3", arrow=True)
-    text((bx + CARD_W + jx0) / 2, sy - 10, "broker socket", 11, C["muted"])
+    text((bx + CARD_W + jx0) / 2, sy - 10, "Unix socket", 11, C["muted"])
 
     # Key, one row under the two daemons
     kx, ky = 64, box_b + 32
@@ -128,7 +128,7 @@ def draw():
     for col, dash, label, x in [
         (C["pub"], None, "To the internet, allowed hosts only", kx + 50),
         (C["caddy"], None, "Job traffic and the Docker socket", kx + 340),
-        (GREY, "5 3", "Broker socket", kx + 620),
+        (GREY, "5 3", "Unix socket to the brokers", kx + 620),
     ]:
         path([(x, ky - 4), (x + 34, ky - 4)], col, 1.6, dash)
         text(x + 44, ky, label, 12, C["ink"], anchor="start")
