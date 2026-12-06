@@ -1,0 +1,73 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1500 550" width="1500" height="550" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" role="img" aria-label="Claude agent jobs: each in its own internal network, out only through its egress proxy">
+<defs><marker id="ah-6fb7f0" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#6fb7f0"/></marker><marker id="ah-9a94a3" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#9a94a3"/></marker><marker id="ah-a68cf2" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#a68cf2"/></marker><marker id="ah-cfd6de" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#cfd6de"/></marker><marker id="ah-f27a9b" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#f27a9b"/></marker></defs>
+<rect width="1500" height="550" fill="#131116"/>
+<rect x="20" y="100" width="1460" height="426" rx="14" fill="none" stroke="#5b9be0" stroke-width="1.5"/>
+<text x="40" y="140" font-size="30" fill="#5b9be0" text-anchor="start" font-weight="400">Alpenglow Server</text>
+<rect x="44" y="180" width="392" height="290" rx="12" fill="#14232a" stroke="#2f4b55" stroke-width="1.5"/>
+<text x="420" y="460" font-size="15" fill="#9a94a3" text-anchor="end" font-weight="400">Docker Compose (main daemon)</text>
+<rect x="560" y="180" width="900" height="290" rx="12" fill="#14232a" stroke="#2f4b55" stroke-width="1.5" stroke-dasharray="8 5"/>
+<text x="1442" y="460" font-size="15" fill="#9a94a3" text-anchor="end" font-weight="400">Job Docker daemon (rootless, claude-jobs user)</text>
+<rect x="930" y="24" width="160" height="46" rx="5" fill="#131116" stroke="#f27a9b" stroke-width="1.4"/>
+<text x="1010" y="52.76" font-size="16" fill="#f27a9b" text-anchor="middle" font-weight="500">Internet</text>
+<rect x="64" y="200" width="160" height="30" rx="5" fill="#1a1f26" stroke="#4a5563" stroke-width="1.4"/>
+<text x="144" y="219.68" font-size="13" fill="#e9e6ee" text-anchor="middle" font-weight="500">Vikunja</text>
+<rect x="64" y="240" width="160" height="30" rx="5" fill="#1a1f26" stroke="#4a5563" stroke-width="1.4"/>
+<text x="144" y="259.68" font-size="13" fill="#e9e6ee" text-anchor="middle" font-weight="500">Dashboard</text>
+<rect x="64" y="280" width="160" height="30" rx="5" fill="#1a1f26" stroke="#4a5563" stroke-width="1.4"/>
+<text x="144" y="299.68" font-size="13" fill="#e9e6ee" text-anchor="middle" font-weight="500">Discord Bot</text>
+<rect x="64" y="330" width="160" height="30" rx="5" fill="#1a1f26" stroke="#a68cf2" stroke-width="1.4"/>
+<text x="144" y="349.68" font-size="13" fill="#a68cf2" text-anchor="middle" font-weight="500">Postgres</text>
+<rect x="64" y="370" width="160" height="30" rx="5" fill="#1a1f26" stroke="#6fb7f0" stroke-width="1.4"/>
+<text x="144" y="389.68" font-size="13" fill="#6fb7f0" text-anchor="middle" font-weight="500">SigNoz</text>
+<rect x="64" y="410" width="160" height="30" rx="5" fill="#1a1f26" stroke="#4a5563" stroke-width="1.4"/>
+<text x="144" y="429.68" font-size="13" fill="#e9e6ee" text-anchor="middle" font-weight="500">Docker Proxy</text>
+<rect x="252" y="240" width="160" height="30" rx="5" fill="#1a1f26" stroke="#cfd6de" stroke-width="1.4"/>
+<text x="332" y="259.68" font-size="13" fill="#e9e6ee" text-anchor="middle" font-weight="600">Claude Dispatcher</text>
+<rect x="252" y="370" width="160" height="30" rx="5" fill="#1a1f26" stroke="#4a5563" stroke-width="1.4"/>
+<text x="332" y="389.68" font-size="13" fill="#e9e6ee" text-anchor="middle" font-weight="500">Credential Brokers</text>
+<path d="M224,215 L228,215 L228,247 L252,247" fill="none" stroke="#9a94a3" stroke-width="1.4" marker-end="url(#ah-9a94a3)" stroke-linejoin="round"/>
+<path d="M224,255 L252,255" fill="none" stroke="#9a94a3" stroke-width="1.4" marker-end="url(#ah-9a94a3)" stroke-linejoin="round"/>
+<path d="M224,295 L228,295 L228,263 L252,263" fill="none" stroke="#9a94a3" stroke-width="1.4" marker-end="url(#ah-9a94a3)" stroke-linejoin="round"/>
+<path d="M292,270 L292,345 L224,345" fill="none" stroke="#a68cf2" stroke-width="1.4" marker-end="url(#ah-a68cf2)" stroke-linejoin="round"/>
+<path d="M252,385 L224,385" fill="none" stroke="#6fb7f0" stroke-width="1.4" marker-end="url(#ah-6fb7f0)" stroke-linejoin="round"/>
+<path d="M272,400 L272,425 L224,425" fill="none" stroke="#9a94a3" stroke-width="1.4" marker-end="url(#ah-9a94a3)" stroke-linejoin="round"/>
+<path d="M412,255 L558,255" fill="none" stroke="#cfd6de" stroke-width="1.6" marker-end="url(#ah-cfd6de)" stroke-linejoin="round"/>
+<text x="486" y="245" font-size="11" fill="#9a94a3" text-anchor="middle" font-weight="400">Docker socket</text>
+<rect x="576" y="210" width="868" height="36" rx="6" fill="#1a1f26" stroke="#f27a9b" stroke-width="1.4"/>
+<text x="592" y="233" font-size="13" fill="#f27a9b" text-anchor="start" font-weight="600">claude-egress-out</text>
+<text x="1428" y="233" font-size="12" fill="#9a94a3" text-anchor="end" font-weight="400">internet access</text>
+<path d="M1010,210 L1010,72" fill="none" stroke="#f27a9b" stroke-width="1.6" marker-end="url(#ah-f27a9b)" stroke-linejoin="round"/>
+<rect x="576" y="262" width="278.667" height="172" rx="10" fill="#111d23" stroke="#4a5563" stroke-width="1.2"/>
+<text x="588" y="286" font-size="13" fill="#e9e6ee" text-anchor="start" font-weight="600">Agent A</text>
+<rect x="592" y="298" width="246.667" height="40" rx="5" fill="#1a1f26" stroke="#cfd6de" stroke-width="1.4"/>
+<text x="715.333" y="322.68" font-size="13" fill="#e9e6ee" text-anchor="middle" font-weight="600">Egress proxy</text>
+<path d="M715.333,298 L715.333,248" fill="none" stroke="#f27a9b" stroke-width="1.6" marker-end="url(#ah-f27a9b)" stroke-linejoin="round"/>
+<rect x="608" y="380" width="214.667" height="32" rx="5" fill="#1a1f26" stroke="#4a5563" stroke-width="1.4"/>
+<text x="715.333" y="400.68" font-size="13" fill="#e9e6ee" text-anchor="middle" font-weight="500">Job</text>
+<path d="M715.333,380 L715.333,340" fill="none" stroke="#cfd6de" stroke-width="1.4" marker-end="url(#ah-cfd6de)" stroke-linejoin="round"/>
+<rect x="870.667" y="262" width="278.667" height="172" rx="10" fill="#111d23" stroke="#4a5563" stroke-width="1.2"/>
+<text x="882.667" y="286" font-size="13" fill="#e9e6ee" text-anchor="start" font-weight="600">Agent B</text>
+<rect x="886.667" y="298" width="246.667" height="40" rx="5" fill="#1a1f26" stroke="#cfd6de" stroke-width="1.4"/>
+<text x="1010" y="322.68" font-size="13" fill="#e9e6ee" text-anchor="middle" font-weight="600">Egress proxy</text>
+<path d="M1010,298 L1010,248" fill="none" stroke="#f27a9b" stroke-width="1.6" marker-end="url(#ah-f27a9b)" stroke-linejoin="round"/>
+<rect x="902.667" y="380" width="214.667" height="32" rx="5" fill="#1a1f26" stroke="#4a5563" stroke-width="1.4"/>
+<text x="1010" y="400.68" font-size="13" fill="#e9e6ee" text-anchor="middle" font-weight="500">Job</text>
+<path d="M1010,380 L1010,340" fill="none" stroke="#cfd6de" stroke-width="1.4" marker-end="url(#ah-cfd6de)" stroke-linejoin="round"/>
+<rect x="1165.33" y="262" width="278.667" height="172" rx="10" fill="#111d23" stroke="#4a5563" stroke-width="1.2"/>
+<text x="1177.33" y="286" font-size="13" fill="#e9e6ee" text-anchor="start" font-weight="600">Agent C</text>
+<rect x="1181.33" y="298" width="246.667" height="40" rx="5" fill="#1a1f26" stroke="#cfd6de" stroke-width="1.4"/>
+<text x="1304.67" y="322.68" font-size="13" fill="#e9e6ee" text-anchor="middle" font-weight="600">Egress proxy</text>
+<path d="M1304.67,298 L1304.67,248" fill="none" stroke="#f27a9b" stroke-width="1.6" marker-end="url(#ah-f27a9b)" stroke-linejoin="round"/>
+<rect x="1197.33" y="380" width="214.667" height="32" rx="5" fill="#1a1f26" stroke="#4a5563" stroke-width="1.4"/>
+<text x="1304.67" y="400.68" font-size="13" fill="#e9e6ee" text-anchor="middle" font-weight="500">Job</text>
+<path d="M1304.67,380 L1304.67,340" fill="none" stroke="#cfd6de" stroke-width="1.4" marker-end="url(#ah-cfd6de)" stroke-linejoin="round"/>
+<path d="M558,385 L414,385" fill="none" stroke="#9a94a3" stroke-width="1.4" stroke-dasharray="5 3" marker-end="url(#ah-9a94a3)" stroke-linejoin="round"/>
+<text x="486" y="375" font-size="11" fill="#9a94a3" text-anchor="middle" font-weight="400">Unix socket</text>
+<text x="64" y="502" font-size="14" fill="#9a94a3" text-anchor="start" font-weight="600">Key</text>
+<path d="M114,498 L148,498" fill="none" stroke="#f27a9b" stroke-width="1.6" stroke-linejoin="round"/>
+<text x="158" y="502" font-size="12" fill="#e9e6ee" text-anchor="start" font-weight="400">To the internet, allowed hosts only</text>
+<path d="M404,498 L438,498" fill="none" stroke="#cfd6de" stroke-width="1.6" stroke-linejoin="round"/>
+<text x="448" y="502" font-size="12" fill="#e9e6ee" text-anchor="start" font-weight="400">Job traffic and the Docker socket</text>
+<path d="M684,498 L718,498" fill="none" stroke="#9a94a3" stroke-width="1.6" stroke-dasharray="5 3" stroke-linejoin="round"/>
+<text x="728" y="502" font-size="12" fill="#e9e6ee" text-anchor="start" font-weight="400">Unix socket to the brokers</text>
+</svg>
