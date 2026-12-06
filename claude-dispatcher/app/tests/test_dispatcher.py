@@ -1717,7 +1717,7 @@ def test_the_session_wrapper_swaps_in_a_fresh_repo_and_carries_later_changes(tmp
     import subprocess
     import tarfile
 
-    from dispatcher.jobs import CHANGES_MARK, SESSION_SH, STATE_MARK
+    from dispatcher.jobs import SESSION_SH
 
     work, scratch, bin_ = tmp_path / "work", tmp_path / "tmp", tmp_path / "bin"
     for p in (work / "repo", scratch, bin_):
@@ -1762,9 +1762,11 @@ def test_the_session_wrapper_swaps_in_a_fresh_repo_and_carries_later_changes(tmp
     assert (repo / "notes.md").read_text() == "later\n"  # carried over
     assert not (work / "unapplied.patch").exists() and not (work / ".fresh").exists()
     # The diff it reports is only what's new since the fresh copy.
+    from dispatcher.jobs import split_session_output, split_unapplied
+
     stdout = out.stdout.decode()
-    import base64
-    diff = base64.b64decode(stdout.split(CHANGES_MARK + "\n", 1)[1].split(STATE_MARK, 1)[0]).decode()
+    diff = split_session_output(stdout)[1]
+    assert split_unapplied(stdout) is None  # never applied
     assert "notes.md" in diff and "compose.yaml" not in diff
 
 
@@ -1936,3 +1938,154 @@ def test_held_sites_are_answered_during_a_run_and_a_late_allow_continues(tmp_pat
         assert client.post(f"/sessions/{run.session_id}/sites", json={"host": "docs.rs"},
                            headers=auth).json()["run"] is None
     assert r.sessions[-1].approved[-1] == "pypi.org" and "pypi.org" not in r.sessions[-1].denied
+
+
+# ── applying a session's diff to the server's checkout ──────────────────────
+
+PATCH1 = "diff --git a/caddy/x b/caddy/x\n--- a/caddy/x\n+++ b/caddy/x\n@@ -1 +1 @@\n-a\n+b\n"
+
+
+def test_the_pending_patch_for_apply_to_server(tmp_path, monkeypatch):
+    import hashlib
+
+    from dispatcher.sessions import SessionFiles
+
+    snap = repos.Snapshot(repo="gizmo385/alpenglow", commit="a" * 40, tar=b"", files=0)
+    monkeypatch.setattr(repos, "fetch", lambda spec: snap)
+    repo = config.RepoInput(repo="gizmo385/alpenglow")
+    d, _, r = make(manual=True, sessions=True, repo=repo)
+    d.sessions = SessionFiles(tmp_path / "sessions")
+    run, _, _ = d.accept_manual("test", "Fix the healthcheck", "chris")
+    r.result = JobResult("Done.", False, 1, 0.01, session_id="c1", state=b"WS1", changes=PATCH1)
+    asyncio.run(d.handle_manual(run, "Fix the healthcheck"))
+    # Not for an agent without direct_apply.
+    assert d.pending_patch(run.session_id)[0] == 422
+    assert "direct_apply" not in r.prompts[-1] and "apply your diff" not in r.prompts[-1]
+
+    d.cfg = Config(profiles={"test": dataclasses.replace(d.cfg.profiles["test"], direct_apply=True)})
+    code, _, got = d.pending_patch(run.session_id)
+    sha = hashlib.sha256(PATCH1.encode()).hexdigest()
+    assert code == 200 and got["patch"] == PATCH1 and got["sha256"] == sha and not got["since_applied"]
+    assert got["base"] == f"gizmo385/alpenglow@{'a' * 12}" and got["title"] == "Fix the healthcheck"
+
+    # Recording needs the same diff, and then it can't be applied again.
+    assert d.record_applied(run.session_id, "0" * 64, "abc1234", "chris")[0] == 409
+    assert d.record_applied(run.session_id, sha, "not a commit!", "chris")[0] == 422
+    assert d.record_applied(run.session_id, sha, "abc1234def", "chris") == (200, "recorded")
+    code, why, _ = d.pending_patch(run.session_id)
+    assert code == 409 and "already applied" in why and "abc1234def" in why
+
+    # The next turn tags the copy and is told; its unapplied diff is what's pending now.
+    r.result = JobResult("More.", False, 1, 0.01, session_id="c1", state=b"WS2", changes=PATCH1 + "x",
+                         unapplied="diff --git a/y b/y\n")
+    nxt, _, _ = d.accept_manual("test", "and the other one", "chris", run.session_id)
+    asyncio.run(d.handle_manual(nxt, "and the other one"))
+    assert r.sessions[-1].mark_applied and "applied to the server's own checkout" in r.prompts[-1]
+    assert "abc1234def" in r.prompts[-1] and not d.store.get_session(run.session_id).apply_mark
+    code, _, got = d.pending_patch(run.session_id)
+    assert code == 200 and got["patch"] == "diff --git a/y b/y\n" and got["since_applied"]
+
+    # Nothing new since the apply.
+    r.result = JobResult("Talked.", False, 1, 0.01, session_id="c1", state=b"WS3", changes=PATCH1, unapplied="")
+    talk, _, _ = d.accept_manual("test", "thanks", "chris", run.session_id)
+    asyncio.run(d.handle_manual(talk, "thanks"))
+    assert not r.sessions[-1].mark_applied
+    code, why, _ = d.pending_patch(run.session_id)
+    assert code == 409 and "nothing new" in why
+
+    with TestClient(create_app(d, SECRET, runs_token="t0k")) as client:
+        auth = {"Authorization": "Bearer t0k"}
+        assert client.get(f"/sessions/{run.session_id}", headers=auth).json()["direct_apply"] is True
+        assert client.get(f"/sessions/{run.session_id}/patch", headers=auth).status_code == 409
+        assert client.get(f"/sessions/{run.session_id}/patch").status_code == 401
+        assert client.post(f"/sessions/{run.session_id}/applied", json={}, headers=auth).status_code == 422
+
+
+@pytest.mark.parametrize("patch,why", [
+    ("diff --git a/x b/x\nBinary files a/x and b/x differ\n", "binary"),
+    ("diff --git a/x b/x\n+caf�\n", "UTF-8"),
+    ("x" * 1_000_000, "too big"),
+])
+def test_patches_that_cant_be_applied_as_shown(tmp_path, monkeypatch, patch, why):
+    from dispatcher.sessions import SessionFiles
+
+    snap = repos.Snapshot(repo="gizmo385/alpenglow", commit="a" * 40, tar=b"", files=0)
+    monkeypatch.setattr(repos, "fetch", lambda spec: snap)
+    d, _, r = make(manual=True, sessions=True, direct_apply=True, repo=config.RepoInput(repo="gizmo385/alpenglow"))
+    d.sessions = SessionFiles(tmp_path / "sessions")
+    run, _, _ = d.accept_manual("test", "x", "chris")
+    r.result = JobResult("Done.", False, 1, 0.01, session_id="c1", state=b"WS1", changes=patch)
+    asyncio.run(d.handle_manual(run, "x"))
+    code, got, _ = d.pending_patch(run.session_id)
+    assert code == 422 and why in got
+    assert "apply your diff straight to the server" in r.prompts[0]
+
+
+def test_direct_apply_needs_a_session_agent_with_a_repo(tmp_path):
+    folder = tmp_path / "agents" / "fixer"
+    folder.mkdir(parents=True)
+    (folder / "agent.yaml").write_text("triggers: {manual: true}\nsessions: true\ndirect_apply: true\n")
+    with pytest.raises(config.ConfigError, match="direct_apply"):
+        config.load(tmp_path / "agents")
+    (folder / "agent.yaml").write_text(
+        "triggers: {manual: true}\nsessions: true\ndirect_apply: true\ninputs: {repo: {name: gizmo385/alpenglow}}\n")
+    assert config.load(tmp_path / "agents").profiles["fixer"].direct_apply
+
+
+def test_split_unapplied():
+    import base64
+
+    from dispatcher.jobs import split_session_output, split_unapplied
+
+    diff = base64.b64encode(b"diff two").decode()
+    state = base64.b64encode(b"WS").decode()
+    base = f"{{\"result\":\"x\"}}\n@@dispatcher-end@@ 0\n@@dispatcher-changes@@\n{base64.b64encode(b'diff one').decode()}\n"
+    tail = f"@@dispatcher-state@@\n{state}\n@@dispatcher-done@@\n"
+    applied = base + f"@@dispatcher-unapplied@@\napplied\n{diff}\n" + tail
+    assert split_unapplied(applied) == "diff two"
+    assert split_session_output(applied)[1:3] == ("diff one", b"WS")
+    assert split_unapplied(base + "@@dispatcher-unapplied@@\napplied\n" + tail) == ""
+    assert split_unapplied(base + "@@dispatcher-unapplied@@\n" + tail) is None
+    assert split_unapplied(base + tail) is None
+
+
+def test_the_session_wrapper_tags_what_was_applied(tmp_path):
+    """SESSION_SH with MARK_APPLIED: the repo copy is tagged as applied, and
+    the run reports the change since then as well as the whole diff."""
+    import subprocess
+
+    from dispatcher.jobs import SESSION_SH, split_session_output, split_unapplied
+
+    work, scratch, bin_ = tmp_path / "work", tmp_path / "tmp", tmp_path / "bin"
+    for p in (work / "repo", scratch, bin_):
+        p.mkdir(parents=True)
+    # A stub claude that changes one more file, as a turn would.
+    (bin_ / "claude").write_text(f"#!/bin/sh\ncat > /dev/null\necho new > {work}/repo/later.md\n"
+                                 "echo '{\"result\": \"ok\"}'\n")
+    (bin_ / "claude").chmod(0o755)
+    env = {"PATH": f"{bin_}:/usr/bin:/bin", "HOME": str(tmp_path), "GIT_AUTHOR_NAME": "C",
+           "GIT_AUTHOR_EMAIL": "c@x", "GIT_COMMITTER_NAME": "C", "GIT_COMMITTER_EMAIL": "c@x"}
+
+    def git(*args):
+        subprocess.run(["git", "-C", str(work / "repo"), *args], check=True, env=env, capture_output=True)
+
+    (work / "repo" / "compose.yaml").write_text("image: v1\n")
+    git("init", "-q")
+    git("add", "-A")
+    git("commit", "-qm", "snapshot")
+    git("tag", "dispatcher-snapshot")
+    (work / "repo" / "compose.yaml").write_text("image: v2\n")  # what was applied
+
+    script = SESSION_SH.replace("/tmp/", f"{scratch}/").replace("/work", str(work))
+    out = subprocess.run(["sh", "-c", script, "claude"], input=b"hello", capture_output=True,
+                         check=True, env={**env, "INPUT_BYTES": "0", "STATE_BYTES": "0", "MARK_APPLIED": "1"})
+    stdout = out.stdout.decode()
+    whole = split_session_output(stdout)[1]
+    assert "compose.yaml" in whole and "later.md" in whole
+    since = split_unapplied(stdout)
+    assert "later.md" in since and "compose.yaml" not in since
+
+    # The next run, without the mark, still reports both.
+    out = subprocess.run(["sh", "-c", script, "claude"], input=b"hello", capture_output=True,
+                         check=True, env={**env, "INPUT_BYTES": "0", "STATE_BYTES": "0"})
+    assert "later.md" in split_unapplied(out.stdout.decode())

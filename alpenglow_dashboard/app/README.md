@@ -199,6 +199,46 @@ Code: `backend/alpenglow_dashboard/agents.py` (passes the dispatcher's
 for the Run button) and
 `frontend/src/views/Agents.tsx`, `AgentRun.tsx`.
 
+### Apply to server
+
+An agent with `direct_apply: true` (claude-dispatcher's README, "Apply to
+server") has **Apply to server** under its conversation's diff, beside Open
+pull request, for a quick fix you've reviewed with it. The dialog loads what
+would be applied (the same diff, or only what changed since the last apply),
+the files and services it touches, and anything that stops it, and asks for
+a commit message. **Apply and commit** applies it to `/services`, commits
+just those files there as `AGENT_APPLY_GIT_AUTHOR` (default "Claude
+(<agent> agent)") with an `Applied-by:` line naming you and a link to the
+conversation, and offers **Restart** for each service whose files changed.
+Nothing is pushed and nothing restarts by itself, but files a service reads
+live (a Caddyfile, Home Assistant's config) change at once. The page then
+says "Applied to the server's checkout as …". The agent is told in its next
+turn.
+
+What keeps it a quick-fix button and not a way onto the host:
+
+- **Exactly what you read.** The dialog sends back the sha256 of the diff it
+  showed; if the pending diff is any other (a newer turn), nothing happens.
+- **Policy** (`backend/alpenglow_dashboard/agent_apply.py`). Refused, so a
+  pull request instead: anything in `claude-dispatcher/` (the sandbox can't
+  loosen itself), `alpenglow_dashboard/` (this, which runs `./pin` as the
+  checkout's owner), `docker-proxy/`, `.github/`, `tools/`, `caddy/`,
+  `keycloak/`, `crowdsec/`; top-level files other than Markdown
+  (`versions.yaml`, setup scripts); anything named like a secret (`.env*`,
+  keys); links and submodules; in compose files, added `privileged`,
+  `cap_add`, `devices`, `network_mode`, `pid`, `security_opt`, `extends` and
+  similar, `docker.sock` or the `docker-proxy` network, absolute host
+  mounts, and any `../`; more than 20 files or 200 KB.
+- **The checkout as it stands.** Files it changes or deletes must be tracked;
+  files it adds must not exist or be gitignored. `git apply --index --check`
+  must pass, which also refuses files with uncommitted edits, like an Update
+  button's pins. If the commit fails, the patch is reversed.
+- **Admins only**, like every button here. From Discord, the bot passes the
+  clicker's Discord id with its own `DISCORD_APPLY_TOKEN`
+  (`/internal/agents/sessions/<id>/apply`), and the dashboard checks that
+  the id is linked to an admin itself.
+- Each apply goes in the audit log (`agent-apply`, with the commit).
+
 ### Discord links
 
 The agents bot (`alpenglow_dashboard/discord/`) only answers people whose

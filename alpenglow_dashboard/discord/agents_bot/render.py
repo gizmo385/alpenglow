@@ -250,3 +250,38 @@ def steps_text(steps: list[dict]) -> str:
     if len(body) > LIMIT - 60:
         body = body[: LIMIT - 80].rsplit("\n", 1)[0] + "\n…"
     return f"```\n{body}\n```"
+
+
+def _code(text: str) -> str:
+    return "`" + str(text).replace("`", "'")[:120] + "`"
+
+
+def apply_summary(preview: dict) -> str:
+    """The Apply to server modal's text: what changes, and what it means."""
+    files = preview.get("files") or []
+    added = sum(int(f.get("added") or 0) for f in files)
+    removed = sum(int(f.get("removed") or 0) for f in files)
+    lines = [f"**{len(files)} file{'s' if len(files) != 1 else ''}, +{added} −{removed}**"
+             + (" (only what changed since the last apply)" if preview.get("sinceApplied") else "")]
+    for f in files[:10]:
+        lines.append(f"- {_code(f.get('path'))} {f.get('status')}, +{f.get('added')} −{f.get('removed')}")
+    if len(files) > 10:
+        lines.append(f"- and {len(files) - 10} more")
+    services = preview.get("services") or []
+    lines.append("")
+    lines.append("Commits this diff (changes.diff above) to the server's checkout. Nothing is pushed to GitHub, "
+                 "and nothing restarts" + (f" ({', '.join(services)} will need one)" if services else "")
+                 + ", but files a service reads live change at once.")
+    return "\n".join(lines)[:3800]
+
+
+def applied_text(done: dict, public_url: str) -> str:
+    """The thread's note once it's applied."""
+    files = ", ".join(_code(f.get("path")) for f in (done.get("files") or [])[:10])
+    commit = str(done.get("commit") or "")[:12]
+    text = f"Applied to the server's checkout as {_code(commit)}: {files}. Not pushed to GitHub."
+    services = done.get("services") or []
+    if services:
+        links = ", ".join(f"[{s}](<{public_url}/services/{s}>)" for s in services)
+        text += f" Restart {links} to pick it up."
+    return text

@@ -64,6 +64,7 @@ brokers:                             # read-only credential brokers (../README.m
     log_lines: 300                   # the most lines one call returns
 
 sessions: true                       # dashboard runs can be replied to (needs triggers.manual)
+direct_apply: true                   # Apply to server on its diff (needs sessions and inputs.repo)
 ```
 
 Unknown keys are an error, so a typo can't silently drop a limit.

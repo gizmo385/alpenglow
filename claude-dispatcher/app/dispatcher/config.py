@@ -30,6 +30,7 @@ IMAGE_DIR = "image"
 
 AGENT_KEYS = {
     "description", "tools", "egress", "model", "models", "limits", "runtime", "triggers", "output", "brokers", "inputs", "sessions",
+    "direct_apply",
 }
 DEFAULTS_KEYS = {"limits", "runtime"}
 LIMIT_KEYS = {"max_turns", "timeout_minutes", "memory", "cpus", "runs_per_day", "max_concurrent"}
@@ -153,6 +154,10 @@ class Profile:
     # Whether a run from the dashboard opens a session that can be replied
     # to: the next run resumes the conversation and the workspace.
     sessions: bool = False
+    # Whether a session's reviewed diff may be applied to the server's own
+    # checkout of the repo (the dashboard's Apply to server, which commits it
+    # there locally and never pushes). Needs sessions and inputs.repo.
+    direct_apply: bool = False
 
     @property
     def approvals(self) -> bool:
@@ -359,6 +364,7 @@ def load_agent(folder: Path, defaults: dict) -> tuple[Profile, tuple[int, ...]]:
         repo=_repo_input(inputs),
         brokers=_brokers(raw.get("brokers")),
         sessions=_bool(raw.get("sessions", False), "sessions"),
+        direct_apply=_bool(raw.get("direct_apply", False), "direct_apply"),
     )
     projects = tuple(int(p) for p in _tuple(vikunja_in.get("projects")))
     if profile.brokers.names:
@@ -371,6 +377,8 @@ def load_agent(folder: Path, defaults: dict) -> tuple[Profile, tuple[int, ...]]:
         # Brokers are fine: a broker agent already has no egress, no write
         # tools and no cards (_check_broker_agent), so what it read riding
         # along into later replies can only reach its answers, same as before.
+    if profile.direct_apply and not (profile.sessions and profile.repo):
+        raise ValueError("direct_apply: needs sessions: true and inputs.repo, since it applies a conversation's repo copy")
     return profile, projects
 
 

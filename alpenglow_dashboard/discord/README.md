@@ -84,6 +84,19 @@ anything changed since the pull request), so the diff holds only the new
 work and the button opens a new pull request. The pull request
 links back to the conversation on the dashboard.
 
+### Apply to server
+
+If the agent allows it (`direct_apply`) and the bot has
+`DISCORD_APPLY_TOKEN`, an answer with a diff also has **Apply to server**.
+The bot asks the dashboard what would be applied: if it can't be (a
+protected folder, a compose setting that widens host access, local edits on
+the server), only you see why. Otherwise a modal lists the files, +/- counts
+and services, and asks for the commit message; submitting it applies the
+diff to the server's checkout and commits it there (alpenglow_dashboard/app/README.md,
+"Apply to server"). The thread gets the commit and a link to restart each
+service it touched. The dashboard checks your link and admin group itself,
+so the token can't apply anything for anyone else.
+
 ### Sites
 
 For an agent with site approvals, the egress proxy holds a request to a
@@ -117,7 +130,8 @@ doesn't:
   `@everyone` or a role. The bot's only ping is of whoever sent a turn, when
   the proxy holds a site for them to answer.
 
-The bot holds the Discord bot token and the two API tokens, nothing else: no
+The bot holds the Discord bot token and the two (or three, with Apply to
+server) API tokens, nothing else: no
 Docker socket, no database, read-only root, no capabilities. It needs the
 Message Content intent to read replies in conversation threads. It ignores
 every message outside its own threads.
@@ -137,6 +151,7 @@ every message outside its own threads.
 2. **Tokens**: two random values (`openssl rand -hex 32`).
    - `DISCORD_API_TOKEN` in `claude-dispatcher/.env` and in `.discord_env`.
    - `DISCORD_IDENTITY_TOKEN` in the dashboard's `.env` and in `.discord_env`.
+   - Optional, for Apply to server: `DISCORD_APPLY_TOKEN` in both too.
 3. `cp discord.env.example .discord_env && chmod 600 .discord_env` (in
    `alpenglow_dashboard/`, next to the dashboard's `.env`), fill in the bot token and server id.
 4. Restart the dispatcher and the dashboard so they pick up their tokens, then

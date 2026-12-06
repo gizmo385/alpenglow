@@ -552,6 +552,10 @@ export interface AgentSession {
     updatedAt: string;
     prNumber?: number | null;
     prUrl?: string | null;
+    /** The last Apply to server: the local commit it made, who, when. */
+    appliedCommit?: string | null;
+    appliedBy?: string | null;
+    appliedAt?: string | null;
   };
   /** Oldest first, each with its request and result. */
   runs: AgentRun[];
@@ -563,6 +567,32 @@ export interface AgentSession {
   approvals?: boolean;
   /** Whether a pull request can be opened from its changes. */
   pullRequests?: boolean;
+  /** Whether its agent allows Apply to server (direct_apply). */
+  directApply?: boolean;
+}
+
+/** What Apply to server would put on the server's checkout. */
+export interface ApplyPreview {
+  /** Exactly the diff that was shown; its hash goes back with the click. */
+  patch: string;
+  sha256: string;
+  agent: string | null;
+  base: string | null;
+  title: string;
+  /** Only what changed since the last apply. */
+  sinceApplied: boolean;
+  files: { path: string; status: "added" | "deleted" | "modified" | "renamed"; added: number; removed: number; from?: string }[];
+  /** Services whose files change: they need a restart to pick it up. */
+  services: string[];
+  /** Why it can't be applied; empty when it can. */
+  problems: string[];
+  canApply: boolean;
+}
+
+export interface ApplyResult {
+  commit: string;
+  files: ApplyPreview["files"];
+  services: string[];
 }
 
 export interface AgentInfo {

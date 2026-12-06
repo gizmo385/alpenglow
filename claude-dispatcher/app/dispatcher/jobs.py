@@ -112,6 +112,9 @@ class JobResult:
     state: bytes | None = None
     state_note: str = ""
     changes: str | None = None
+    # The change since the repo copy was last applied to the server's
+    # checkout (None: never applied, or not since a refresh).
+    unapplied: str | None = None
     # Hosts its egress proxy refused during the run, and how often (agents
     # with approvals only).
     blocked: dict[str, int] | None = None
@@ -134,6 +137,9 @@ class SessionIO:
     # The pull request was merged: swap the repo copy for the fresh snapshot
     # sent ahead of the workspace, carrying over what came after it.
     refresh_repo: bool = False
+    # The repo copy is what was just applied to the server's checkout: tag
+    # it, so later runs can show what came after.
+    mark_applied: bool = False
 
 
 def job_network(profile: Profile) -> str:
@@ -231,6 +237,9 @@ UNPACK = (
 END_MARK, CHANGES_MARK, STATE_MARK, DONE_MARK, TOO_BIG = (
     "@@dispatcher-end@@", "@@dispatcher-changes@@", "@@dispatcher-state@@", "@@dispatcher-done@@", "@@too-big@@",
 )
+# The change since the repo copy was last applied to the server's checkout,
+# after a line saying it was ("applied"); without that line it never was.
+UNAPPLIED_MARK, APPLIED_LINE = "@@dispatcher-unapplied@@", "applied"
 STATE_MAX_BYTES = 64 * 1024 * 1024  # gzipped
 CHANGES_MAX_BYTES = 1_000_000
 
@@ -246,7 +255,11 @@ CHANGES_MAX_BYTES = 1_000_000
 # the repo copy as it was then and tags it dispatcher-pr. REFRESH_REPO (the
 # first run after it was merged) replaces the repo copy with the fresh
 # snapshot, re-applying what changed since dispatcher-pr; a patch that won't
-# apply is left in /work/unapplied.patch.
+# apply is left in /work/unapplied.patch. MARK_APPLIED (the first run after
+# the diff was applied to the server's checkout) does the same as MARK_PR with
+# a dispatcher-applied tag, and from then on each run also prints the change
+# since that tag, which is what the next Apply would put on the server. A
+# refresh starts the repo copy over, so the tag goes with it.
 SESSION_SH = f"""
 fail() {{ echo "$1" >&2; exit 3; }}
 if [ "${{INPUT_BYTES:-0}}" -gt 0 ]; then
@@ -261,6 +274,10 @@ fi
 if [ -n "${{MARK_PR:-}}" ] && [ -d /work/repo/.git ]; then
   (cd /work/repo && git add -A && git commit -q --allow-empty -m "in the pull request" \
     && git tag -f dispatcher-pr) >/dev/null 2>&1
+fi
+if [ -n "${{MARK_APPLIED:-}}" ] && [ -d /work/repo/.git ]; then
+  (cd /work/repo && git add -A && git commit -q --allow-empty -m "applied to the server" \
+    && git tag -f dispatcher-applied) >/dev/null 2>&1
 fi
 if [ -n "${{REFRESH_REPO:-}}" ] && [ -d /work/.fresh/repo ]; then
   : > /tmp/.carry.patch
@@ -291,6 +308,11 @@ if git -C /work/repo rev-parse -q --verify dispatcher-snapshot >/dev/null 2>&1; 
   git -C /work/repo add -A -N >/dev/null 2>&1
   git -C /work/repo diff dispatcher-snapshot 2>/dev/null | head -c {CHANGES_MAX_BYTES} | base64
 fi
+echo "{UNAPPLIED_MARK}"
+if git -C /work/repo rev-parse -q --verify dispatcher-applied >/dev/null 2>&1; then
+  echo "{APPLIED_LINE}"
+  git -C /work/repo diff dispatcher-applied 2>/dev/null | head -c {CHANGES_MAX_BYTES} | base64
+fi
 echo "{STATE_MARK}"
 tar -cz -f /tmp/.state.tgz -C / --exclude=home/node/.claude/.credentials.json work home/node/.claude 2>/dev/null
 size=$(wc -c < /tmp/.state.tgz)
@@ -299,6 +321,41 @@ rm -f /tmp/.state.tgz
 echo "{DONE_MARK}"
 exit $code
 """
+
+
+def _sections(rest: str) -> dict[str, list[str]]:
+    sections: dict[str, list[str]] = {}
+    current = None
+    for line in rest.splitlines():
+        if line in (CHANGES_MARK, UNAPPLIED_MARK, STATE_MARK, DONE_MARK):
+            current = line
+            sections[line] = []
+        elif current is not None:
+            sections[current].append(line)
+    return sections
+
+
+def decode(lines: list[str]) -> bytes | None:
+    try:
+        return base64.b64decode("".join(lines), validate=True)
+    except (binascii.Error, ValueError):
+        return None
+
+
+def split_unapplied(stdout: str) -> str | None:
+    """A session run's change since its repo copy was last applied to the
+    server's checkout: None if it never was (or not since a refresh), "" if
+    nothing changed since."""
+    _, mark, rest = stdout.partition(END_MARK)
+    if not mark or DONE_MARK not in rest:
+        return None
+    lines = _sections(rest).get(UNAPPLIED_MARK, [])
+    if not lines or lines[0] != APPLIED_LINE:
+        return None
+    raw = decode(lines[1:])
+    if raw is None:
+        return None
+    return raw.decode(errors="replace")
 
 
 def split_session_output(stdout: str) -> tuple[str, str | None, bytes | None, str]:
@@ -313,21 +370,7 @@ def split_session_output(stdout: str) -> tuple[str, str | None, bytes | None, st
             return stdout, None, None, "the job stopped before saving its workspace"
     if DONE_MARK not in rest:
         return head, None, None, "the job stopped while saving its workspace"
-    sections: dict[str, list[str]] = {}
-    current = None
-    for line in rest.splitlines():
-        if line in (CHANGES_MARK, STATE_MARK, DONE_MARK):
-            current = line
-            sections[line] = []
-        elif current is not None:
-            sections[current].append(line)
-
-    def decode(lines: list[str]) -> bytes | None:
-        try:
-            return base64.b64decode("".join(lines), validate=True)
-        except (binascii.Error, ValueError):
-            return None
-
+    sections = _sections(rest)
     raw_changes = decode(sections.get(CHANGES_MARK, []))
     changes = raw_changes.decode(errors="replace") if raw_changes else None
     state_lines = sections.get(STATE_MARK, [])
@@ -698,6 +741,8 @@ class Runner:
                 options["environment"]["MARK_PR"] = "1"
             if session.refresh_repo:
                 options["environment"]["REFRESH_REPO"] = "1"
+            if session.mark_applied:
+                options["environment"]["MARK_APPLIED"] = "1"
             stdin = (files or b"") + (session.state or b"") + prompt.encode()
         elif files:
             options["entrypoint"] = ["sh", "-c", UNPACK, "claude"]
@@ -734,8 +779,9 @@ class Runner:
             stdout = container.logs(stdout=True, stderr=False).decode(errors="replace")
             extra: dict = {}
             if session is not None:
+                unapplied = split_unapplied(stdout)
                 stdout, changes, state, note = split_session_output(stdout)
-                extra = {"changes": changes, "state": state, "state_note": note}
+                extra = {"changes": changes, "unapplied": unapplied, "state": state, "state_note": note}
             result = result_line(stdout)
             if result is None:
                 stderr = container.logs(stdout=False, stderr=True).decode(errors="replace")

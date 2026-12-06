@@ -1,5 +1,6 @@
-"""The two services the bot talks to: the dispatcher's runs API (the same one
-the dashboard's Agents pages use) and the dashboard's Discord identity lookup."""
+"""The services the bot talks to: the dispatcher's runs API (the same one the
+dashboard's Agents pages use), the dashboard's Discord identity lookup, and,
+with DISCORD_APPLY_TOKEN, the dashboard's Apply to server."""
 
 from __future__ import annotations
 
@@ -118,3 +119,32 @@ class Identities:
             return None
         body = resp.json()
         return Person(user=str(body["user"]), is_admin=bool(body.get("isAdmin")), discord_name=body.get("discordName"))
+
+
+class Applier:
+    """The dashboard's Apply to server, for the bot. The dashboard checks the
+    clicker's Discord link and admin group itself on every call, so this
+    token alone can't apply anything for someone who isn't an admin."""
+
+    def __init__(self, url: str, token: str, client: httpx.AsyncClient | None = None):
+        self.http = client or httpx.AsyncClient(base_url=url, timeout=60)
+        self.headers = {"Authorization": f"Bearer {token}"}
+
+    async def _call(self, method: str, path: str, **kw) -> dict:
+        try:
+            resp = await self.http.request(method, path, headers=self.headers, **kw)
+        except httpx.HTTPError as err:
+            raise DispatcherError(502, f"the dashboard isn't reachable ({type(err).__name__})") from err
+        if resp.status_code >= 400:
+            raise DispatcherError(resp.status_code, _detail(resp))
+        return resp.json()
+
+    async def preview(self, session_id: str, discord_id: int) -> dict:
+        return await self._call("GET", f"/internal/agents/sessions/{session_id}/apply",
+                                params={"discordId": str(int(discord_id))})
+
+    async def apply(self, session_id: str, discord_id: int, sha256: str, message: str | None,
+                    link: str | None) -> dict:
+        return await self._call("POST", f"/internal/agents/sessions/{session_id}/apply", json={
+            "discordId": str(int(discord_id)), "sha256": sha256, "message": message, "link": link,
+        })

@@ -4,6 +4,8 @@
 import type {
   ActionRequest,
   AgentRunDetail,
+  ApplyPreview,
+  ApplyResult,
   Agents,
   AutoUpdates,
   CustomBuilds,
@@ -160,6 +162,10 @@ export const api = {
       "POST",
       text,
     ),
+  applyPreview: (session: string) =>
+    request<ApplyPreview>(`/api/agents/sessions/${encodeURIComponent(session)}/apply`),
+  applyToServer: (session: string, body: { sha256: string; message?: string; link?: string }) =>
+    mutate<ApplyResult>(`/api/agents/sessions/${encodeURIComponent(session)}/apply`, "POST", body),
   /** With `continueRun`, a conversation that isn't running goes on by itself; its new run's id comes back. */
   approveSite: (session: string, host: string, continueRun = false) =>
     mutate<{ ok: boolean; detail: string; run?: string | null }>(
