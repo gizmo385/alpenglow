@@ -60,8 +60,6 @@ services:
     security_opt: [no-new-privileges]
     mem_limit: 256m
     pids_limit: 64
-    # Without .discord_env it isn't started: `docker compose --profile discord up -d`.
-    profiles: [discord]
     networks:
       # The dispatcher and the dashboard are both on board. Discord itself is
       # reached over the gateway (an outbound websocket), so nothing listens.
