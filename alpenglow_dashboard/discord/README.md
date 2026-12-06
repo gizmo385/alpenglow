@@ -12,7 +12,7 @@ and can do nothing that API doesn't allow.
 ```
 Discord ──gateway (outbound websocket)──▶ discord bot ──▶ dispatcher runs API (DISCORD_API_TOKEN)
                                                ├──────▶ dashboard identity lookup (DISCORD_IDENTITY_TOKEN)
-                                               └──────▶ dashboard Apply to server (DISCORD_APPLY_TOKEN, optional)
+                                               └──────▶ dashboard Commit to server (DISCORD_APPLY_TOKEN, optional)
                          all over the agents-bot network, which only these three share
 ```
 
@@ -86,15 +86,15 @@ anything changed since the pull request), so the diff holds only the new
 work and the button opens a new pull request. The pull request
 links back to the conversation on the dashboard.
 
-### Apply to server
+### Commit to server
 
 If the agent allows it (`direct_apply`) and the bot has
-`DISCORD_APPLY_TOKEN`, an answer with a diff also has **Apply to server**.
+`DISCORD_APPLY_TOKEN`, an answer with a diff also has **Commit to server**.
 The bot asks the dashboard what would be applied: if it can't be (local
 edits on the server, a link or binary file), only you see why. Otherwise a modal lists the files, +/- counts
 and services, and asks for the commit message; submitting it applies the
 diff to the server's checkout and commits it there (alpenglow_dashboard/app/README.md,
-"Apply to server"). The thread gets the commit and a link to restart each
+"Commit to server"). The thread gets the commit and a link to restart each
 service it touched. The dashboard checks your link and admin group itself,
 so the token can't apply anything for anyone else.
 
@@ -155,7 +155,7 @@ every message outside its own threads.
 2. **Tokens**: two random values (`openssl rand -hex 32`).
    - `DISCORD_API_TOKEN` in `claude-dispatcher/.env` and in `.discord_env`.
    - `DISCORD_IDENTITY_TOKEN` in the dashboard's `.env` and in `.discord_env`.
-   - Optional, for Apply to server: `DISCORD_APPLY_TOKEN` in both too.
+   - Optional, for Commit to server: `DISCORD_APPLY_TOKEN` in both too.
 3. `cp discord.env.example .discord_env && chmod 600 .discord_env` (in
    `alpenglow_dashboard/`, next to the dashboard's `.env`), fill in the bot token and server id.
 4. Start the bot and the dashboard first (`sudo docker compose --profile

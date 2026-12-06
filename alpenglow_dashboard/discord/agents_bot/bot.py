@@ -73,7 +73,7 @@ def run_view(cfg: Config, run_id: str, pr_label: str | None = None, session_id: 
         view.add_item(discord.ui.Button(label=pr_label, style=discord.ButtonStyle.primary,
                                         custom_id=f"{PR_PREFIX}{session_id}"))
     if apply and session_id:
-        view.add_item(discord.ui.Button(label="Apply to server", style=discord.ButtonStyle.secondary,
+        view.add_item(discord.ui.Button(label="Commit to server", style=discord.ButtonStyle.secondary,
                                         custom_id=f"{APPLY_PREFIX}{session_id}"))
     view.add_item(discord.ui.Button(label="Steps", style=discord.ButtonStyle.secondary,
                                     custom_id=f"{STEPS_PREFIX}{run_id}"))
@@ -597,7 +597,7 @@ class AgentsBot(discord.Client):
         if await self.allowed(interaction) is None:
             return
         if self.applier is None:
-            await interaction.response.send_message("Apply to server isn't set up for the bot.", ephemeral=True)
+            await interaction.response.send_message("Commit to server isn't set up for the bot.", ephemeral=True)
             return
         try:
             preview = await self.applier.preview(session_id, interaction.user.id)
@@ -731,7 +731,7 @@ class PullRequestModal(discord.ui.Modal, title="Open a pull request"):
             await interaction.response.send_message("Something went wrong opening that pull request.", ephemeral=True)
 
 
-class ApplyModal(discord.ui.Modal, title="Apply to server"):
+class ApplyModal(discord.ui.Modal, title="Commit to server"):
     """Submitting it is the confirmation: it says which files and services
     change, and carries the hash of the diff the dashboard showed, so a newer
     turn can't swap in something else."""
@@ -742,8 +742,7 @@ class ApplyModal(discord.ui.Modal, title="Apply to server"):
         self.session_id = session_id
         self.preview = preview
         self.add_item(discord.ui.TextDisplay(render.apply_summary(preview)))
-        default = (preview.get("title") or "").strip()[:100] or None
-        self.message = discord.ui.TextInput(style=discord.TextStyle.short, max_length=100, default=default,
+        self.message = discord.ui.TextInput(style=discord.TextStyle.short, max_length=100,
                                             placeholder="What the fix does")
         self.add_item(discord.ui.Label(text="Commit message", component=self.message))
 

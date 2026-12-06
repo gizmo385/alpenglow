@@ -276,11 +276,8 @@ def apply_summary(preview: dict) -> str:
         lines.append(f"- {_code(f.get('path'))} {f.get('status')}, +{f.get('added')} −{f.get('removed')}")
     if len(files) > 10:
         lines.append(f"- and {len(files) - 10} more")
-    services = preview.get("services") or []
     lines.append("")
-    lines.append("Commits this diff (changes.diff above) to the server's checkout. Nothing is pushed to GitHub, "
-                 "and nothing restarts" + (f" ({', '.join(services)} will need one)" if services else "")
-                 + ", but files a service reads live change at once.")
+    lines.append("Applies this diff to the server's local checkout and commits it there.")
     return "\n".join(lines)[:3800]
 
 

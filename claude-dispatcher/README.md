@@ -280,10 +280,10 @@ contents and pull requests. No job ever gets the key or a token.
    and `GITHUB_APP_ID=<App ID>` in `.env`, then `docker compose up -d`.
    Delete the downloaded `.pem`.
 
-### Apply to server
+### Commit to server
 
 For a quick fix that doesn't need a pull request, an agent with
-`direct_apply: true` gets **Apply to server** beside Open pull request, on the
+`direct_apply: true` gets **Commit to server** beside Open pull request, on the
 run page and in Discord. The dashboard, not the dispatcher, does it: it
 already holds the server's checkout (`/services`) read-write for repins, and
 the dispatcher still never touches the host. The dispatcher only serves the
@@ -302,7 +302,7 @@ diff and remembers that it was applied:
 What lands is the text that was shown, not the files in the workspace, so a
 repo copy that hides a change from `git diff` (a `.gitattributes` trick)
 can't get it applied. The dashboard's side, and what it checks, is in
-`alpenglow_dashboard/app/README.md` ("Apply to server"). The commit stays on
+`alpenglow_dashboard/app/README.md` ("Commit to server"). The commit stays on
 the server until someone pushes it. A pull request from the same
 conversation still carries everything, applied or not. A pull request merged
 after an apply starts the repo copy over, and the tag with it, so the next

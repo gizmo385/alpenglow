@@ -199,14 +199,14 @@ Code: `backend/alpenglow_dashboard/agents.py` (passes the dispatcher's
 for the Run button) and
 `frontend/src/views/Agents.tsx`, `AgentRun.tsx`.
 
-### Apply to server
+### Commit to server
 
 An agent with `direct_apply: true` (claude-dispatcher's README, "Apply to
-server") has **Apply to server** under its conversation's diff, beside Open
+server") has **Commit to server** under its conversation's diff, beside Open
 pull request, for a quick fix you've reviewed with it. The dialog loads what
 would be applied (the same diff, or only what changed since the last apply),
 the files and services it touches, and anything that stops it, and asks for
-a commit message. **Apply and commit** applies it to `/services`, commits
+a commit message. **Commit** applies it to `/services`, commits
 just those files there as `AGENT_APPLY_GIT_AUTHOR` (default "Claude
 (<agent> agent)") with an `Applied-by:` line naming you and a link to the
 conversation, and offers **Restart** for each service whose files changed.

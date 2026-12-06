@@ -633,8 +633,8 @@ function Changes({
             <span className={styles.stepNote}>Not pushed anywhere. Pull requests aren't set up for this agent.</span>
           )}
           {session.directApply && (
-            <button className="btn" onClick={() => setApplying(true)} disabled={busy} title="Apply a quick fix to the server's checkout, without a pull request">
-              <HardDrivesIcon size={14} /> Apply to server
+            <button className="btn" onClick={() => setApplying(true)} disabled={busy} title="Commit a quick fix to the server's checkout, without a pull request">
+              <HardDrivesIcon size={14} /> Commit to server
             </button>
           )}
         </div>
@@ -795,7 +795,6 @@ function ApplyDialog({
       .then((p) => {
         if (!live) return;
         setPreview(p);
-        setMessage(p.title);
       })
       .catch((e) => live && setError(e instanceof ApiError ? e.detail : "Couldn't load the diff."));
     const onKey = (e: KeyboardEvent) => e.key === "Escape" && close.current();
@@ -844,15 +843,13 @@ function ApplyDialog({
         className={`${styles.dialog} ${styles.applyDialog}`}
         onClick={(e) => e.stopPropagation()}
         role="dialog"
-        aria-label="Apply to server"
+        aria-label="Commit to server"
       >
         <div className={styles.dialogHead}>
           <div>
-            <div className={styles.agentName}>Apply to server</div>
+            <div className={styles.agentName}>Commit to server</div>
             <div className={styles.agentMeta}>
-              Applies this diff to the server's checkout and commits it there. Nothing is pushed to GitHub, and nothing
-              restarts until you say so, but files a service reads live (a Caddyfile, Home Assistant's config) change
-              at once.
+              Applies this diff to the server's local checkout and commits it there.
             </div>
           </div>
           <button className="btn btn-ghost" onClick={onClose} aria-label="Close">
@@ -923,7 +920,7 @@ function ApplyDialog({
               onClick={() => void apply()}
               disabled={sending || !preview?.canApply || !message.trim()}
             >
-              <HardDrivesIcon size={14} /> {sending ? "Applying…" : "Apply and commit"}
+              <HardDrivesIcon size={14} /> {sending ? "Committing…" : "Commit"}
             </button>
           )}
         </div>

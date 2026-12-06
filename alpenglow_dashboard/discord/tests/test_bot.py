@@ -413,12 +413,12 @@ async def test_apply_button_only_with_direct_apply_and_a_token():
     b = apply_bot(Person("chris@acbc.house", is_admin=True))
     view, _ = await b.answer_view("run1", "abcdef012345", {"status": "done", "changes": "diff --git a/x b/x"})
     labels = [c.label for c in view.children]
-    assert labels == ["Open pull request", "Apply to server", "Steps", "Dashboard"]
+    assert labels == ["Open pull request", "Commit to server", "Steps", "Dashboard"]
     assert view.children[1].custom_id == f"{APPLY_PREFIX}abcdef012345"
     # Without the bot's token there's no button, whatever the agent allows.
     b.applier = None
     view, _ = await b.answer_view("run1", "abcdef012345", {"status": "done", "changes": "diff --git a/x b/x"})
-    assert "Apply to server" not in [c.label for c in view.children]
+    assert "Commit to server" not in [c.label for c in view.children]
 
 
 async def test_apply_opens_a_modal_that_says_what_it_touches():
@@ -430,10 +430,10 @@ async def test_apply_opens_a_modal_that_says_what_it_touches():
     modal = i.response.modal
     assert isinstance(modal, ApplyModal)
     payload = modal.to_dict()
-    assert payload["title"] == "Apply to server"
+    assert payload["title"] == "Commit to server"
     text = payload["components"][0]["content"]
-    assert "linkwarden/compose.yaml" in text and "+2 −1" in text and "Nothing is pushed" in text
-    assert payload["components"][1]["component"]["value"] == "Use curl for the healthcheck"
+    assert "linkwarden/compose.yaml" in text and "+2 −1" in text and "local checkout" in text
+    assert not payload["components"][1]["component"].get("value")
 
 
 async def test_apply_refused_by_policy_says_why_and_opens_nothing():
