@@ -376,3 +376,94 @@ async def test_a_held_site_pings_whoever_sent_the_turn_once(monkeypatch):
     # Held again after it was refused: a fresh message that pings again.
     assert again.content.startswith("<@42> ⏸") and again.kw["allowed_mentions"].users[0].id == 42
     assert again.edits[0]["content"] == "-# ✓ `pypi.org` allowed by chris" and again.edits[0]["view"] is None
+
+
+# ── Apply to server ─────────────────────────────────────────────────────
+
+class FakeApplier:
+    def __init__(self, preview):
+        self.preview_body, self.applied = preview, []
+
+    async def preview(self, session_id, discord_id):
+        return self.preview_body
+
+    async def apply(self, session_id, discord_id, sha256, message, link):
+        self.applied.append((session_id, discord_id, sha256, message, link))
+        return {"commit": "4b825dc642cb6eb9a060e54bf8d69288fbee4904",
+                "files": [{"path": "linkwarden/compose.yaml"}], "services": ["linkwarden"]}
+
+
+PREVIEW = {"patch": "diff", "sha256": "ab" * 32, "title": "Use curl for the healthcheck", "canApply": True,
+           "problems": [], "services": ["linkwarden"], "sinceApplied": False,
+           "files": [{"path": "linkwarden/compose.yaml", "status": "modified", "added": 2, "removed": 1}]}
+
+
+class ApplyDispatcher(FakeDispatcher):
+    async def session(self, session_id):
+        return {**await super().session(session_id), "direct_apply": True}
+
+
+def apply_bot(person, preview=PREVIEW):
+    return AgentsBot(CFG, ApplyDispatcher(), FakeIdentities(person), FakeApplier(preview))
+
+
+async def test_apply_button_only_with_direct_apply_and_a_token():
+    from agents_bot.bot import APPLY_PREFIX
+
+    b = apply_bot(Person("chris@acbc.house", is_admin=True))
+    view, _ = await b.answer_view("run1", "abcdef012345", {"status": "done", "changes": "diff --git a/x b/x"})
+    labels = [c.label for c in view.children]
+    assert labels == ["Open pull request", "Apply to server", "Steps", "Dashboard"]
+    assert view.children[1].custom_id == f"{APPLY_PREFIX}abcdef012345"
+    # Without the bot's token there's no button, whatever the agent allows.
+    b.applier = None
+    view, _ = await b.answer_view("run1", "abcdef012345", {"status": "done", "changes": "diff --git a/x b/x"})
+    assert "Apply to server" not in [c.label for c in view.children]
+
+
+async def test_apply_opens_a_modal_that_says_what_it_touches():
+    from agents_bot.bot import ApplyModal
+
+    b = apply_bot(Person("chris@acbc.house", is_admin=True))
+    i = interaction()
+    await b.apply_clicked(i, "abcdef012345")
+    modal = i.response.modal
+    assert isinstance(modal, ApplyModal)
+    payload = modal.to_dict()
+    assert payload["title"] == "Apply to server"
+    text = payload["components"][0]["content"]
+    assert "linkwarden/compose.yaml" in text and "+2 −1" in text and "Nothing is pushed" in text
+    assert payload["components"][1]["component"]["value"] == "Use curl for the healthcheck"
+
+
+async def test_apply_refused_by_policy_says_why_and_opens_nothing():
+    b = apply_bot(Person("chris@acbc.house", is_admin=True),
+                  {**PREVIEW, "canApply": False, "problems": ["claude-dispatcher/x: only through a pull request"]})
+    i = interaction()
+    await b.apply_clicked(i, "abcdef012345")
+    (content, kw), = i.response.sent
+    assert "needs a pull request" in content and "claude-dispatcher/x" in content and kw["ephemeral"]
+    assert i.response.modal is None
+
+
+async def test_apply_refuses_non_admins():
+    b = apply_bot(Person("guest@acbc.house", is_admin=False))
+    i = interaction()
+    await b.apply_clicked(i, "abcdef012345")
+    assert "admin group" in i.response.sent[0][0] and i.response.modal is None
+
+
+async def test_applying_posts_the_commit_and_what_to_restart():
+    b = apply_bot(Person("chris@acbc.house", is_admin=True))
+    sent = []
+
+    async def followup(content=None, **kw):
+        sent.append((content, kw))
+
+    i = interaction()
+    i.followup = types.SimpleNamespace(send=followup)
+    await b.send_apply(i, "abcdef012345", PREVIEW, "Use curl")
+    assert b.applier.applied == [("abcdef012345", 42, "ab" * 32, "Use curl", "https://acbc.house/agents/runs/run2")]
+    content = sent[0][0]
+    assert "`4b825dc642cb`" in content and "Restart [linkwarden](<https://acbc.house/services/linkwarden>)" in content
+    assert content.startswith("Applied to the server's checkout as `4b825dc642cb`: `linkwarden/compose.yaml`.")

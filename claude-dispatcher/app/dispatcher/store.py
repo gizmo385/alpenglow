@@ -114,6 +114,17 @@ CREATE TABLE IF NOT EXISTS session_blocked_sites (
 -- Sites the proxy held for a person during a run, and what became of them
 -- (holds.py).
 ALTER TABLE runs ADD COLUMN IF NOT EXISTS holds JSONB;
+-- A session run's change since the repo copy was last applied to the
+-- server's checkout (NULL: never applied, or not since the copy was refreshed).
+ALTER TABLE runs ADD COLUMN IF NOT EXISTS unapplied TEXT;
+-- The last time a session's diff was applied to the server's checkout (the
+-- dashboard's Apply to server), and whether the next run should tag the repo
+-- copy as what was applied.
+ALTER TABLE sessions ADD COLUMN IF NOT EXISTS apply_mark BOOLEAN NOT NULL DEFAULT FALSE;
+ALTER TABLE sessions ADD COLUMN IF NOT EXISTS applied_sha TEXT;
+ALTER TABLE sessions ADD COLUMN IF NOT EXISTS applied_commit TEXT;
+ALTER TABLE sessions ADD COLUMN IF NOT EXISTS applied_by TEXT;
+ALTER TABLE sessions ADD COLUMN IF NOT EXISTS applied_at TIMESTAMPTZ;
 """
 
 # More than this and the timeline says the rest is in SigNoz.
@@ -122,7 +133,7 @@ MAX_STEPS = 400
 COLUMNS = (
     "id", "profile", "trigger", "task_id", "title", "requested_by", "status", "created_at",
     "started_at", "finished_at", "turns", "cost_usd", "verdict", "result", "repo", "session_id", "request",
-    "changes", "blocked", "holds", "model",
+    "changes", "blocked", "holds", "model", "unapplied",
 )
 CHANGES_MAX_CHARS = 1_000_000
 
@@ -158,11 +169,12 @@ class Run:
     blocked: dict[str, int] | None = None
     holds: list[dict] | None = None
     model: str | None = None
+    unapplied: str | None = None
 
     def to_json(self, with_result: bool = True) -> dict:
         d = {k: _iso(v) for k, v in asdict(self).items()}
         if not with_result:
-            for k in ("result", "request", "changes"):
+            for k in ("result", "request", "changes", "unapplied"):
                 d.pop(k)
         return d
 
@@ -181,6 +193,11 @@ class Session:
     pr_round: int = 0
     pr_mark: bool = False
     model: str | None = None
+    apply_mark: bool = False
+    applied_sha: str | None = None
+    applied_commit: str | None = None
+    applied_by: str | None = None
+    applied_at: dt.datetime | None = None
 
     def to_json(self) -> dict:
         return {k: _iso(v) for k, v in asdict(self).items()}
@@ -327,6 +344,21 @@ class Store:
         copy as what it was made from."""
         self._execute("UPDATE sessions SET pr_number = %s, pr_url = %s, pr_mark = TRUE WHERE id = %s",
                       (number, url, session_id))
+
+    def set_unapplied(self, run_id: str, unapplied: str) -> None:
+        self._execute("UPDATE runs SET unapplied = %s WHERE id = %s", (unapplied[:CHANGES_MAX_CHARS], run_id))
+
+    def set_applied(self, session_id: str, sha: str, commit: str, applied_by: str | None) -> None:
+        """A session's diff was applied to the server's checkout: the next run
+        tags the repo copy as what was applied."""
+        self._execute(
+            "UPDATE sessions SET apply_mark = TRUE, applied_sha = %s, applied_commit = %s, applied_by = %s, "
+            "applied_at = %s WHERE id = %s",
+            (sha, commit, applied_by, now(), session_id),
+        )
+
+    def apply_marked(self, session_id: str) -> None:
+        self._execute("UPDATE sessions SET apply_mark = FALSE WHERE id = %s", (session_id,))
 
     def set_session_model(self, session_id: str, model: str | None) -> None:
         self._execute("UPDATE sessions SET model = %s WHERE id = %s", (model, session_id))

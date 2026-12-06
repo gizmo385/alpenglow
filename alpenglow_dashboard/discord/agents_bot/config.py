@@ -15,6 +15,8 @@ class Config:
     dashboard_url: str
     identity_token: str
     public_url: str  # the dashboard as people reach it, for links
+    # The dashboard's Apply to server for the bot; empty: no Apply button.
+    apply_token: str = ""
 
     @classmethod
     def from_env(cls) -> "Config":
@@ -33,4 +35,5 @@ class Config:
             dashboard_url=os.environ.get("DASHBOARD_URL", "http://alpenglow_dashboard:8080").rstrip("/"),
             identity_token=need("DISCORD_IDENTITY_TOKEN"),
             public_url=os.environ.get("DASHBOARD_PUBLIC_URL", "https://acbc.house").rstrip("/"),
+            apply_token=os.environ.get("DISCORD_APPLY_TOKEN", "").strip(),
         )

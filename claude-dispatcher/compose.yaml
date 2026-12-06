@@ -47,6 +47,10 @@ services:
         aliases: [claude-dispatcher]
       # The shared Postgres, for the run table.
       postgres:
+      # The agents' Discord bot (alpenglow_dashboard/compose.yaml creates it):
+      # the runs API with DISCORD_API_TOKEN.
+      agents-bot:
+        aliases: [claude-dispatcher]
 
   # Credential brokers (app/dispatcher/brokers/): read-only SigNoz and Docker
   # for agents whose agent.yaml grants them. Its own uid, its own env file (only
@@ -90,6 +94,8 @@ services:
 
 networks:
   board:
+    external: true
+  agents-bot:
     external: true
   postgres:
     external: true

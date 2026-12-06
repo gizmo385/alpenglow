@@ -20,6 +20,9 @@ import {
   CheckCircleIcon,
   CheckIcon,
   CubeIcon,
+  HardDrivesIcon,
+  ArrowClockwiseIcon,
+  WarningIcon,
   GlobeIcon,
   KanbanIcon,
   PlayIcon,
@@ -35,7 +38,15 @@ import {
 
 import { ApiError, api } from "../api/client";
 import { useAgentRun } from "../api/hooks";
-import type { AgentInfo, AgentRun as AgentRunT, AgentSession, AgentStep, SiteHold } from "../api/types";
+import type {
+  AgentInfo,
+  AgentRun as AgentRunT,
+  AgentSession,
+  AgentStep,
+  ApplyPreview,
+  ApplyResult,
+  SiteHold,
+} from "../api/types";
 import { Card } from "../components";
 import { relativeAgo } from "../lib/format";
 import { Markdown } from "../lib/markdown";
@@ -566,6 +577,10 @@ function Changes({
   const [note, setNote] = useState<string | null>(null);
   const pr = session.session.prNumber ? { number: session.session.prNumber, url: session.session.prUrl ?? "" } : null;
   const [writing, setWriting] = useState(false);
+  const [applying, setApplying] = useState(false);
+  const applied = session.session.appliedCommit
+    ? { commit: session.session.appliedCommit, by: session.session.appliedBy, at: session.session.appliedAt }
+    : null;
   const open = async (text: { title?: string; description?: string } = {}) => {
     setSending(true);
     setError(null);
@@ -617,10 +632,29 @@ function Changes({
           ) : (
             <span className={styles.stepNote}>Not pushed anywhere. Pull requests aren't set up for this agent.</span>
           )}
+          {session.directApply && (
+            <button className="btn" onClick={() => setApplying(true)} disabled={busy} title="Apply a quick fix to the server's checkout, without a pull request">
+              <HardDrivesIcon size={14} /> Apply to server
+            </button>
+          )}
         </div>
+        {applied && (
+          <p className={styles.sideNote}>
+            <CheckCircleIcon size={13} weight="fill" className={styles.stepIconOk} /> Applied to the server's checkout as{" "}
+            <code>{applied.commit.slice(0, 12)}</code> by {applied.by ?? "someone"}
+            {applied.at ? `, ${relativeAgo(applied.at)}` : ""}. Not on GitHub until someone pushes it.
+          </p>
+        )}
       </Diff>
       {writing && (
         <PullRequestDialog session={session} sending={sending} onClose={() => setWriting(false)} onOpen={open} />
+      )}
+      {applying && (
+        <ApplyDialog
+          session={session}
+          onClose={() => setApplying(false)}
+          onApplied={() => onChange()}
+        />
       )}
     </Card>
   );
@@ -724,6 +758,174 @@ function PullRequestDialog({
           >
             <GitPullRequestIcon size={14} /> {sending ? "Opening…" : "Open draft"}
           </button>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+/** Apply to server: the diff as it stands, the files and services it
+ *  touches, and anything that stops it; then the local commit it made and
+ *  Restart for each service. The hash of the diff shown here goes back with
+ *  the click, so a newer turn can't slip something else in. */
+function ApplyDialog({
+  session,
+  onClose,
+  onApplied,
+}: {
+  session: AgentSession;
+  onClose: () => void;
+  onApplied: () => void;
+}) {
+  const [preview, setPreview] = useState<ApplyPreview | null>(null);
+  const [message, setMessage] = useState("");
+  const [error, setError] = useState<string | null>(null);
+  const [sending, setSending] = useState(false);
+  const [done, setDone] = useState<ApplyResult | null>(null);
+  const [restarts, setRestarts] = useState<Record<string, string>>({});
+  const close = useRef(onClose);
+  close.current = onClose;
+
+  // Loaded once per opening: the page refreshing underneath mustn't swap the
+  // diff (and its hash) while it's being read.
+  useEffect(() => {
+    let live = true;
+    api
+      .applyPreview(session.session.id)
+      .then((p) => {
+        if (!live) return;
+        setPreview(p);
+        setMessage(p.title);
+      })
+      .catch((e) => live && setError(e instanceof ApiError ? e.detail : "Couldn't load the diff."));
+    const onKey = (e: KeyboardEvent) => e.key === "Escape" && close.current();
+    window.addEventListener("keydown", onKey);
+    return () => {
+      live = false;
+      window.removeEventListener("keydown", onKey);
+    };
+  }, [session.session.id]);
+
+  const apply = async () => {
+    if (!preview) return;
+    setSending(true);
+    setError(null);
+    try {
+      const got = await api.applyToServer(session.session.id, {
+        sha256: preview.sha256,
+        message,
+        link: window.location.href,
+      });
+      setDone(got);
+      onApplied();
+    } catch (e) {
+      setError(e instanceof ApiError ? e.detail : "Couldn't apply it.");
+    } finally {
+      setSending(false);
+    }
+  };
+
+  const restart = async (svc: string) => {
+    setRestarts((r) => ({ ...r, [svc]: "Restarting…" }));
+    try {
+      await api.action(svc, { action: "restart" });
+      setRestarts((r) => ({ ...r, [svc]: "Restart started" }));
+    } catch (e) {
+      setRestarts((r) => ({ ...r, [svc]: e instanceof ApiError ? e.detail : "Couldn't restart" }));
+    }
+  };
+
+  const added = preview?.files.reduce((n, f) => n + f.added, 0) ?? 0;
+  const removed = preview?.files.reduce((n, f) => n + f.removed, 0) ?? 0;
+
+  return (
+    <div className={styles.backdrop} onClick={onClose}>
+      <div
+        className={`${styles.dialog} ${styles.applyDialog}`}
+        onClick={(e) => e.stopPropagation()}
+        role="dialog"
+        aria-label="Apply to server"
+      >
+        <div className={styles.dialogHead}>
+          <div>
+            <div className={styles.agentName}>Apply to server</div>
+            <div className={styles.agentMeta}>
+              Applies this diff to the server's checkout and commits it there. Nothing is pushed to GitHub, and nothing
+              restarts until you say so, but files a service reads live (a Caddyfile, Home Assistant's config) change
+              at once.
+            </div>
+          </div>
+          <button className="btn btn-ghost" onClick={onClose} aria-label="Close">
+            <XIcon size={16} />
+          </button>
+        </div>
+        <div className={styles.dialogBody}>
+          {!preview && !error && <span className={styles.stepNote}>Loading the diff…</span>}
+          {done ? (
+            <>
+              <p>
+                <CheckCircleIcon size={14} weight="fill" className={styles.stepIconOk} /> Committed as{" "}
+                <code>{done.commit.slice(0, 12)}</code> in the server's checkout.
+              </p>
+              {done.services.length > 0 ? (
+                <>
+                  <span className={styles.fieldLabel}>Restart to pick it up</span>
+                  {done.services.map((svc) => (
+                    <div key={svc} className={styles.prRow}>
+                      <Link to={`/services/${svc}`}>{svc}</Link>
+                      <span className={styles.stepNote}>{restarts[svc] ?? ""}</span>
+                      <button className="btn" onClick={() => void restart(svc)} disabled={!!restarts[svc]}>
+                        <ArrowClockwiseIcon size={14} /> Restart
+                      </button>
+                    </div>
+                  ))}
+                </>
+              ) : (
+                <span className={styles.stepNote}>None of the files belong to a service, so there's nothing to restart.</span>
+              )}
+            </>
+          ) : (
+            preview && (
+              <>
+                <span className={styles.stepNote}>
+                  {preview.files.length} file{preview.files.length === 1 ? "" : "s"}, +{added} −{removed}
+                  {preview.sinceApplied ? ", only what changed since the last apply" : ""}
+                  {preview.services.length > 0 ? `. Services: ${preview.services.join(", ")}` : ""}.
+                </span>
+                {preview.problems.length > 0 && (
+                  <div className={`${styles.dialogError} ${styles.applyProblems}`}>
+                    <WarningIcon size={14} /> It can't be applied directly:
+                    <ul>
+                      {preview.problems.map((p) => (
+                        <li key={p}>{p}</li>
+                      ))}
+                    </ul>
+                    {session.pullRequests ? "Open a pull request instead." : ""}
+                  </div>
+                )}
+                <label className={styles.field}>
+                  <span className={styles.fieldLabel}>Commit message</span>
+                  <input className="input" value={message} maxLength={100} onChange={(e) => setMessage(e.target.value)} />
+                </label>
+                <Diff diff={preview.patch} title="What will be applied" />
+              </>
+            )
+          )}
+        </div>
+        <div className={styles.dialogFoot}>
+          <span className={styles.dialogError}>{error ?? ""}</span>
+          <button className="btn btn-ghost" onClick={onClose}>
+            {done ? "Close" : "Cancel"}
+          </button>
+          {!done && (
+            <button
+              className="btn btn-primary"
+              onClick={() => void apply()}
+              disabled={sending || !preview?.canApply || !message.trim()}
+            >
+              <HardDrivesIcon size={14} /> {sending ? "Applying…" : "Apply and commit"}
+            </button>
+          )}
         </div>
       </div>
     </div>

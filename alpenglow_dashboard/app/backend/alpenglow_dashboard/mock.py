@@ -941,7 +941,8 @@ def agent_run(run_id: str) -> dict | None:
                                "createdAt": _mock_run(mine[0], False)["createdAt"],
                                "updatedAt": _mock_run(mine[-1], False)["createdAt"]},
                    "runs": [{**_mock_run(r, with_result=True), "changes": None} for r in mine],
-                   "sites": list(_MOCK_APPROVED), "blockedSites": list(_MOCK_KEPT_BLOCKED), "approvals": True, "pullRequests": True}
+                   "sites": list(_MOCK_APPROVED), "blockedSites": list(_MOCK_KEPT_BLOCKED), "approvals": True, "pullRequests": True,
+                   "directApply": True}
         session["session"].update(prNumber=_MOCK_PR.get("number"), prUrl=_MOCK_PR.get("url"))
     return {"enabled": True, "run": _mock_run(row, with_result=True), "agent": agent, "session": session,
             "steps": _mock_steps(row),

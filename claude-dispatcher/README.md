@@ -280,6 +280,35 @@ contents and pull requests. No job ever gets the key or a token.
    and `GITHUB_APP_ID=<App ID>` in `.env`, then `docker compose up -d`.
    Delete the downloaded `.pem`.
 
+### Apply to server
+
+For a quick fix that doesn't need a pull request, an agent with
+`direct_apply: true` gets **Apply to server** beside Open pull request, on the
+run page and in Discord. The dashboard, not the dispatcher, does it: it
+already holds the server's checkout (`/services`) read-write for repins, and
+the dispatcher still never touches the host. The dispatcher only serves the
+diff and remembers that it was applied:
+
+- `GET /sessions/<id>/patch`: the diff the last turn showed, as text, with
+  its sha256. After an apply, only what changed since (the next run tags the
+  repo copy `dispatcher-applied` and prints `git diff dispatcher-applied` as
+  well). Refused while a turn runs, when it was already applied, and when the
+  diff can't be applied as shown: cut at 1 MB, a binary file, or text that
+  isn't UTF-8.
+- `POST /sessions/<id>/applied` with `{"sha256", "commit", "applied_by"}`:
+  only for the diff that's pending. The next turn is told its changes went
+  onto the server as that local commit.
+
+What lands is the text that was shown, not the files in the workspace, so a
+repo copy that hides a change from `git diff` (a `.gitattributes` trick)
+can't get it applied. The dashboard's side, and what it refuses, is in
+`alpenglow_dashboard/app/README.md` ("Apply to server"). The commit stays on
+the server until someone pushes it. A pull request from the same
+conversation still carries everything, applied or not. A pull request merged
+after an apply starts the repo copy over, and the tag with it, so the next
+Apply shows everything since that refresh: changes already on the server
+then don't apply and are refused, rather than doubled.
+
 ## Images
 
 There's no build step to remember. Before each run, the dispatcher hashes
@@ -321,6 +350,8 @@ The dashboard's Agents pages use it (`CLAUDE_DISPATCHER_TOKEN` there):
 - `GET /runs?profile=&status=&limit=50`: newest first, without replies.
 - `GET /runs/<id>`: one run, with Claude's reply.
 - `GET /runs/<id>/steps?after=<seq>`: what it did, step by step (below).
+- `GET /sessions/<id>/patch` and `POST /sessions/<id>/applied`: Apply to
+  server (above), for the dashboard.
 - `POST /runs` with `{"agent", "request", "requested_by"}`: start a run by
   hand, for agents with `triggers.manual`. The same token starts runs, so
   treat it like the webhook secret. Daily limits apply (429 when reached).

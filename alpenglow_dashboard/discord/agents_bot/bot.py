@@ -17,7 +17,10 @@ thread is the next turn of the same session. Which session a thread belongs
 to is read back from the Dashboard link on its first message, so threads
 keep working after the bot restarts. When a turn changes the agent's repo
 copy, its answer carries the diff as changes.diff and, if the agent can open
-pull requests, a button that asks for a title and description. A turn that
+pull requests, a button that asks for a title and description. If the agent
+allows it (direct_apply) and the bot has DISCORD_APPLY_TOKEN, there's also
+Apply to server: the dashboard applies the diff to the server's checkout and
+commits it there, after a modal that says what it touches. A turn that
 changed nothing new has neither. When the egress proxy holds a request to a
 site the agent isn't allowed, the thread gets Allow and Deny buttons for it
 while the proxy waits, pinging whoever sent that turn; unanswered, it's refused, and "Allow and carry on"
@@ -40,7 +43,7 @@ import discord
 from discord import app_commands
 
 from . import render
-from .clients import Dispatcher, DispatcherError, Identities, Person
+from .clients import Applier, Dispatcher, DispatcherError, Identities, Person
 from .config import Config
 from .follow import follow
 
@@ -49,6 +52,7 @@ log = logging.getLogger(__name__)
 NO_MENTIONS = discord.AllowedMentions.none()
 STEPS_PREFIX = "agents:steps:"
 PR_PREFIX = "agents:pr:"
+APPLY_PREFIX = "agents:apply:"
 SITE_PREFIX = "agents:site:"  # agents:site:<allow|deny|retry>:<run id>:<hold index>
 SITE_ID = re.compile(r"(allow|deny|retry):([0-9a-f]{12}):(\d{1,3})")
 PROMPT_MAX = 4000
@@ -62,11 +66,15 @@ def link_view(cfg: Config) -> discord.ui.View:
     return view
 
 
-def run_view(cfg: Config, run_id: str, pr_label: str | None = None, session_id: str | None = None) -> discord.ui.View:
+def run_view(cfg: Config, run_id: str, pr_label: str | None = None, session_id: str | None = None,
+             apply: bool = False) -> discord.ui.View:
     view = discord.ui.View(timeout=None)
     if pr_label and session_id:
         view.add_item(discord.ui.Button(label=pr_label, style=discord.ButtonStyle.primary,
                                         custom_id=f"{PR_PREFIX}{session_id}"))
+    if apply and session_id:
+        view.add_item(discord.ui.Button(label="Apply to server", style=discord.ButtonStyle.secondary,
+                                        custom_id=f"{APPLY_PREFIX}{session_id}"))
     view.add_item(discord.ui.Button(label="Steps", style=discord.ButtonStyle.secondary,
                                     custom_id=f"{STEPS_PREFIX}{run_id}"))
     view.add_item(discord.ui.Button(label="Dashboard", url=f"{cfg.public_url}/agents/runs/{run_id}"))
@@ -126,7 +134,7 @@ class Conversation:
 
 
 class AgentsBot(discord.Client):
-    def __init__(self, cfg: Config, dispatcher: Dispatcher, identities: Identities):
+    def __init__(self, cfg: Config, dispatcher: Dispatcher, identities: Identities, applier: Applier | None = None):
         # Message Content (privileged, switched on in the Developer Portal) so
         # replies in a conversation's thread can be read. Messages anywhere
         # else are ignored.
@@ -138,6 +146,7 @@ class AgentsBot(discord.Client):
         self.cfg = cfg
         self.dispatcher = dispatcher
         self.identities = identities
+        self.applier = applier
         self.tree = app_commands.CommandTree(self)
         self.tasks: set[asyncio.Task] = set()
         self.threads: dict[int, Conversation | None] = {}  # thread id → its conversation (None: not one)
@@ -403,10 +412,13 @@ class AgentsBot(discord.Client):
         except DispatcherError as err:
             log.warning("session %s: couldn't load it: %s", session_id, err.detail)
             return plain, True
-        if not sess.get("pull_requests"):
+        apply = bool(sess.get("direct_apply") and self.applier is not None)
+        if not sess.get("pull_requests") and not apply:
             return plain, True
-        label = "Update pull request" if (sess.get("session") or {}).get("pr_number") else "Open pull request"
-        return run_view(self.cfg, run_id, pr_label=label, session_id=session_id), True
+        label = None
+        if sess.get("pull_requests"):
+            label = "Update pull request" if (sess.get("session") or {}).get("pr_number") else "Open pull request"
+        return run_view(self.cfg, run_id, pr_label=label, session_id=session_id, apply=apply), True
 
     # ── conversations ───────────────────────────────────────────────────
 
@@ -576,6 +588,48 @@ class AgentsBot(discord.Client):
         await interaction.followup.send(f"{what} [#{pr.get('number')}](<{pr.get('url')}>).",
                                         allowed_mentions=NO_MENTIONS)
 
+    # ── apply to server ─────────────────────────────────────────────────
+
+    async def apply_clicked(self, interaction: discord.Interaction, session_id: str) -> None:
+        """What would be applied, from the dashboard; refused there if it
+        can't be, otherwise a modal that says what it touches and asks for
+        the commit message."""
+        if await self.allowed(interaction) is None:
+            return
+        if self.applier is None:
+            await interaction.response.send_message("Apply to server isn't set up for the bot.", ephemeral=True)
+            return
+        try:
+            preview = await self.applier.preview(session_id, interaction.user.id)
+        except DispatcherError as err:
+            await interaction.response.send_message(f"Can't apply it: {err.detail}", ephemeral=True)
+            return
+        if not preview.get("canApply"):
+            reasons = "\n".join(f"- {p}" for p in (preview.get("problems") or [])[:8])
+            await interaction.response.send_message(
+                f"This can't be applied directly, so it needs a pull request:\n{reasons}"[:1900], ephemeral=True,
+                allowed_mentions=NO_MENTIONS)
+            return
+        await interaction.response.send_modal(ApplyModal(self, session_id, preview))
+
+    async def send_apply(self, interaction: discord.Interaction, session_id: str, preview: dict,
+                         message: str | None) -> None:
+        """Apply it (the interaction is already deferred) and say so in the thread."""
+        try:
+            sess = await self.dispatcher.session(session_id)
+            runs = sess.get("runs") or []
+        except DispatcherError:
+            runs = []
+        link = f"{self.cfg.public_url}/agents/runs/{runs[-1]['id']}" if runs else None
+        try:
+            done = await self.applier.apply(session_id, interaction.user.id, preview["sha256"], message, link)
+        except DispatcherError as err:
+            await interaction.followup.send(f"It wasn't applied: {err.detail}", ephemeral=True,
+                                            allowed_mentions=NO_MENTIONS)
+            return
+        await interaction.followup.send(render.applied_text(done, self.cfg.public_url), allowed_mentions=NO_MENTIONS,
+                                        suppress_embeds=True)
+
     # ── buttons ─────────────────────────────────────────────────────────
 
     async def on_interaction(self, interaction: discord.Interaction) -> None:
@@ -587,6 +641,11 @@ class AgentsBot(discord.Client):
         if custom_id.startswith(SITE_PREFIX):
             if m := SITE_ID.fullmatch(custom_id.removeprefix(SITE_PREFIX)):
                 await self.site_clicked(interaction, m.group(1), m.group(2), int(m.group(3)))
+            return
+        if custom_id.startswith(APPLY_PREFIX):
+            session_id = custom_id.removeprefix(APPLY_PREFIX)
+            if SESSION_ID.fullmatch(session_id):
+                await self.apply_clicked(interaction, session_id)
             return
         if custom_id.startswith(PR_PREFIX):
             session_id = custom_id.removeprefix(PR_PREFIX)
@@ -670,3 +729,31 @@ class PullRequestModal(discord.ui.Modal, title="Open a pull request"):
         log.exception("pull request modal failed", exc_info=error)
         if not interaction.response.is_done():
             await interaction.response.send_message("Something went wrong opening that pull request.", ephemeral=True)
+
+
+class ApplyModal(discord.ui.Modal, title="Apply to server"):
+    """Submitting it is the confirmation: it says which files and services
+    change, and carries the hash of the diff the dashboard showed, so a newer
+    turn can't swap in something else."""
+
+    def __init__(self, bot: AgentsBot, session_id: str, preview: dict):
+        super().__init__(timeout=900)
+        self.bot = bot
+        self.session_id = session_id
+        self.preview = preview
+        self.add_item(discord.ui.TextDisplay(render.apply_summary(preview)))
+        default = (preview.get("title") or "").strip()[:100] or None
+        self.message = discord.ui.TextInput(style=discord.TextStyle.short, max_length=100, default=default,
+                                            placeholder="What the fix does")
+        self.add_item(discord.ui.Label(text="Commit message", component=self.message))
+
+    async def on_submit(self, interaction: discord.Interaction) -> None:
+        if await self.bot.allowed(interaction) is None:
+            return
+        await interaction.response.defer(thinking=True)
+        await self.bot.send_apply(interaction, self.session_id, self.preview, self.message.value.strip() or None)
+
+    async def on_error(self, interaction: discord.Interaction, error: Exception) -> None:
+        log.exception("apply modal failed", exc_info=error)
+        if not interaction.response.is_done():
+            await interaction.response.send_message("Something went wrong applying that.", ephemeral=True)

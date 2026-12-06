@@ -4,7 +4,8 @@
 #
 # It works on a copy of what's committed (no .env files) and can't push: its
 # changes show on the run page as a diff, and a person opens a pull request
-# from there (README "Pull requests"). Its egress is the model API, GitHub, docs
+# from there (README "Pull requests") or applies a small fix to the server's
+# checkout (direct_apply below). Its egress is the model API, GitHub, docs
 # sites and the container registries ./pin reads; WebSearch runs on
 # Anthropic's side, so it needs none.
 description: Answers questions about the home server and makes changes in a copy of its repo. Replies continue the conversation.
@@ -37,6 +38,12 @@ triggers:
   manual: true
 
 sessions: true
+
+# Apply to server: an admin can apply a reviewed diff straight to the
+# server's checkout instead of opening a pull request (README "Apply to
+# server"). The dashboard refuses changes to the sandbox, itself, CI, pins,
+# secrets and compose settings that widen host access.
+direct_apply: true
 
 inputs:
   repo:
