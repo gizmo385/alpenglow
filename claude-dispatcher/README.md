@@ -5,11 +5,13 @@ card, or a comment starting with `@claude`, in a mapped project starts a job.
 The job runs in a locked-down container, and its answer comes back as a
 comment on the card.
 
-```
-Vikunja ──webhook──▶ dispatcher ──job daemon (rootless)──▶ claude-job container
-   ▲                     │                                        │ HTTPS only
-   └──── comment ◀───────┘                         claude-egress-<profile> proxy ──▶ allowlisted hosts
-```
+[![How agent jobs are wired up](../docs/agents.svg)](../docs/agents.svg)
+
+Each agent's jobs run on a separate rootless Docker daemon, in an internal
+network of their own whose only way out is that agent's egress proxy. The
+drawing is generated from `agents/*/agent.yaml` by
+[`docs/diagram/agents.py`](../docs/diagram/agents.py); run it after adding an
+agent or changing one's egress, brokers or sessions.
 
 ## What keeps a job contained
 
