@@ -24,6 +24,13 @@ services:
         required: true
     environment:
       SIGNOZ_SQLSTORE_PROVIDER: postgres
+      # SigNoz's pool defaults to 100 connections, the shared Postgres's whole
+      # max_connections. Every panel query runs a permission check that reads
+      # Postgres, so a dashboard load can open enough connections to hit "too
+      # many clients". SigNoz treats a failed check as a denial ("user/... is
+      # not authorized to perform metrics:read"), so panels failed at random.
+      # 20 leaves room for the other services on that Postgres.
+      SIGNOZ_SQLSTORE_MAX__OPEN__CONNS: "20"
       SIGNOZ_TELEMETRYSTORE_PROVIDER: clickhouse
       SIGNOZ_TELEMETRYSTORE_CLICKHOUSE_DSN: tcp://signoz-telemetrystore-clickhouse-0-0:9000
       # Don't phone home usage stats (which include user emails by default).
