@@ -768,6 +768,8 @@ class FakeRunner:
         self.approved: list = []
         self.denied: list = []
         self.holds: list = []
+        self.files: list = []
+        self.profiles: list = []
 
     def set_approved(self, profile, hosts):
         self.approved.append(list(hosts))
@@ -779,6 +781,8 @@ class FakeRunner:
         self.prompts.append(prompt)
         self.holds.append(holds)
         self.sessions.append(session)
+        self.files.append(files)
+        self.profiles.append(profile)
         self.runs.append((run_id, trigger))
         if on_step:
             on_step(Step("start", "Started"), 0)
@@ -1577,8 +1581,11 @@ def test_an_agent_without_approvals_refuses_them(tmp_path):
 
 
 class FakeGitHubApp:
-    def __init__(self, fail=None):
-        self.calls, self.fail = [], fail
+    def __init__(self, fail=None, state="open"):
+        self.calls, self.fail, self.state = [], fail, state
+
+    def pull_state(self, repo, number):
+        return self.state
 
     def open_or_update(self, repo, commit, branch, state, title, body, paths=(), existing=None, base_branch=None):
         from dispatcher.github_app import GitHubError, PullRequest
@@ -1645,6 +1652,122 @@ def test_opening_a_pull_request_from_a_session(tmp_path, monkeypatch):
         assert client.post("/sessions/000000000000/pull-request", json={}, headers=auth).status_code == 404
 
 
+def test_after_a_pull_request_is_merged_the_next_one_starts_from_fresh(tmp_path, monkeypatch):
+    from dispatcher.sessions import SessionFiles
+
+    first = repos.Snapshot(repo="gizmo385/alpenglow", commit="a" * 40, tar=b"OLD", files=1)
+    fresh = repos.Snapshot(repo="gizmo385/alpenglow", commit="b" * 40, tar=b"NEW", files=1)
+    snaps = [first]
+    monkeypatch.setattr(repos, "fetch", lambda spec: snaps[-1])
+    d, _, r = make(manual=True, sessions=True, repo=config.RepoInput(repo="gizmo385/alpenglow"))
+    d.sessions, d.github = SessionFiles(tmp_path / "sessions"), FakeGitHubApp()
+    run, _, _ = d.accept_manual("test", "Bump immich", "chris")
+    r.result = JobResult("Bumped.", False, 1, 0.01, session_id="c1", state=b"WS1", changes="diff1")
+    asyncio.run(d.handle_manual(run, "Bump immich"))
+    assert asyncio.run(d.pull_request(run.session_id, "chris"))[1] == "opened"
+
+    def reply(text, changes):
+        r.result = JobResult("Ok.", False, 1, 0.01, session_id="c1", state=b"WS", changes=changes)
+        nxt, code, _ = d.accept_manual("test", text, "chris", run.session_id)
+        assert code == 202, code
+        asyncio.run(d.handle_manual(nxt, text))
+        return nxt
+
+    # Still open: the next turn tags the repo copy as what the pull request
+    # holds, and the copy isn't replaced.
+    reply("and the healthcheck", "diff2")
+    io = r.sessions[-1]
+    assert io.mark_pull_request and not io.refresh_repo and r.files[-1] is None
+    assert not d.store.get_session(run.session_id).pr_mark
+    assert not r.sessions[-1].refresh_repo
+
+    # Merged: the next turn gets a fresh snapshot to swap in, and is told so.
+    d.github.state = "merged"
+    snaps.append(fresh)
+    after = reply("now the config change", "diff3")
+    io = r.sessions[-1]
+    assert io.refresh_repo and r.files[-1] == b"NEW" and "Pull request #9 was merged" in r.prompts[-1]
+    assert d.store.get(after.id).repo == f"gizmo385/alpenglow@{'b' * 12}"
+    sess = d.store.get_session(run.session_id)
+    assert (sess.pr_number, sess.pr_url, sess.pr_round) == (None, None, 1)
+
+    # The next pull request is a new one, on a new branch, from the fresh commit.
+    d.github.state = "open"
+    assert asyncio.run(d.pull_request(run.session_id, "chris"))[1] == "opened"
+    call = d.github.calls[-1]
+    assert call["branch"] == f"claude/test-{run.session_id}-2" and call["commit"] == "b" * 12
+    assert call["existing"] is None
+
+    # A turn after that keeps the fresh copy (no refresh, same repo label).
+    later = reply("one more", "diff4")
+    assert not r.sessions[-1].refresh_repo and d.store.get(later.id).repo.endswith("b" * 12)
+
+    # Closed without merging: the next pull request is new too, but the
+    # repo copy stays (nothing went in).
+    d.github.state = "closed"
+    reply("never mind that", "diff5")
+    assert not r.sessions[-1].refresh_repo and d.store.get_session(run.session_id).pr_round == 2
+
+
+def test_the_session_wrapper_swaps_in_a_fresh_repo_and_carries_later_changes(tmp_path):
+    """SESSION_SH itself, with /work and /tmp moved under tmp_path and a stub
+    claude: a merged pull request's repo copy is replaced, and what was
+    changed after the pull request is applied on top."""
+    import io as iolib
+    import subprocess
+    import tarfile
+
+    from dispatcher.jobs import CHANGES_MARK, SESSION_SH, STATE_MARK
+
+    work, scratch, bin_ = tmp_path / "work", tmp_path / "tmp", tmp_path / "bin"
+    for p in (work / "repo", scratch, bin_):
+        p.mkdir(parents=True)
+    (bin_ / "claude").write_text("#!/bin/sh\ncat > /dev/null\necho '{\"result\": \"ok\"}'\n")
+    (bin_ / "claude").chmod(0o755)
+    env = {"PATH": f"{bin_}:/usr/bin:/bin", "HOME": str(tmp_path), "GIT_AUTHOR_NAME": "C",
+           "GIT_AUTHOR_EMAIL": "c@x", "GIT_COMMITTER_NAME": "C", "GIT_COMMITTER_EMAIL": "c@x"}
+
+    def git(*args):
+        subprocess.run(["git", "-C", str(work / "repo"), *args], check=True, env=env, capture_output=True)
+
+    # The repo copy: a snapshot, then the change that went in the pull
+    # request (tagged dispatcher-pr), then a later change.
+    (work / "repo" / "compose.yaml").write_text("image: v1\n")
+    git("init", "-q")
+    git("add", "-A")
+    git("commit", "-qm", "snapshot")
+    git("tag", "dispatcher-snapshot")
+    (work / "repo" / "compose.yaml").write_text("image: v2\n")
+    git("add", "-A")
+    git("commit", "-qm", "pr")
+    git("tag", "dispatcher-pr")
+    (work / "repo" / "notes.md").write_text("later\n")
+
+    # Main after the merge (with someone else's change too).
+    buf = iolib.BytesIO()
+    with tarfile.open(fileobj=buf, mode="w") as tar:
+        for name, text in [("repo/compose.yaml", "image: v2\n"), ("repo/README.md", "hi\n")]:
+            data = text.encode()
+            info = tarfile.TarInfo(name)
+            info.size = len(data)
+            tar.addfile(info, iolib.BytesIO(data))
+    snapshot = buf.getvalue()
+
+    script = SESSION_SH.replace("/tmp/", f"{scratch}/").replace("/work", str(work))
+    out = subprocess.run(["sh", "-c", script, "claude"], input=snapshot + b"hello", capture_output=True,
+                         env={**env, "INPUT_BYTES": str(len(snapshot)), "STATE_BYTES": "0", "REFRESH_REPO": "1"})
+    repo = work / "repo"
+    assert (repo / "README.md").read_text() == "hi\n"  # the fresh copy
+    assert (repo / "compose.yaml").read_text() == "image: v2\n"
+    assert (repo / "notes.md").read_text() == "later\n"  # carried over
+    assert not (work / "unapplied.patch").exists() and not (work / ".fresh").exists()
+    # The diff it reports is only what's new since the fresh copy.
+    stdout = out.stdout.decode()
+    import base64
+    diff = base64.b64decode(stdout.split(CHANGES_MARK + "\n", 1)[1].split(STATE_MARK, 1)[0]).decode()
+    assert "notes.md" in diff and "compose.yaml" not in diff
+
+
 def test_no_pull_requests_for_an_agent_without_a_repo(tmp_path):
     from dispatcher.sessions import SessionFiles
 
@@ -1653,6 +1776,47 @@ def test_no_pull_requests_for_an_agent_without_a_repo(tmp_path):
     run, _, _ = d.accept_manual("test", "hi", "chris")
     asyncio.run(d.handle_manual(run, "hi"))
     assert asyncio.run(d.pull_request(run.session_id, "chris"))[0] == 422
+
+
+
+
+def test_picking_a_model_for_a_run_and_a_conversation(tmp_path):
+    from dispatcher.sessions import SessionFiles
+
+    d, _, r = make(manual=True, sessions=True, model="sonnet", models=("opus", "haiku"))
+    d.sessions = SessionFiles(tmp_path / "sessions")
+    assert d.accept_manual("test", "hi", "chris", model="gpt-9")[1] == 422
+    run, code, _ = d.accept_manual("test", "hi", "chris", model="opus")
+    assert code == 202 and run.model == "opus"
+    r.result = JobResult("Hi.", False, 1, 0.01, session_id="c1", state=b"WS")
+    asyncio.run(d.handle_manual(run, "hi"))
+    assert r.profiles[-1].model == "opus"
+    # A reply without a model keeps the conversation's; with one, it changes it.
+    reply, _, _ = d.accept_manual("test", "more", "chris", run.session_id)
+    assert reply.model == "opus"
+    asyncio.run(d.handle_manual(reply, "more"))
+    switched, _, _ = d.accept_manual("test", "quick one", "chris", run.session_id, model="haiku")
+    asyncio.run(d.handle_manual(switched, "quick one"))
+    assert r.profiles[-1].model == "haiku" and d.store.get_session(run.session_id).model == "haiku"
+    # The agent's own default is always allowed, and no model means it.
+    plain, _, _ = d.accept_manual("test", "fresh", "chris", model="sonnet")
+    assert plain.model == "sonnet"
+    with TestClient(create_app(d, SECRET, runs_token="t0k")) as client:
+        auth = {"Authorization": "Bearer t0k"}
+        agents = client.get("/agents", headers=auth).json()["agents"]
+        assert agents[0]["model"] == "sonnet" and agents[0]["models"] == ["opus", "haiku"]
+        bad = client.post("/runs", json={"agent": "test", "request": "x", "model": "gpt-9"}, headers=auth)
+        assert bad.status_code == 422 and "opus, haiku" in bad.json()["detail"]
+
+
+def test_models_in_agent_yaml(tmp_path):
+    folder = tmp_path / "a"
+    folder.mkdir()
+    (folder / "agent.yaml").write_text("model: sonnet\nmodels: [opus, claude-haiku-5-5]\n")
+    assert config.load_agent(folder, {})[0].models == ("opus", "claude-haiku-5-5")
+    (folder / "agent.yaml").write_text("models: ['opus; rm -rf /']\n")
+    with pytest.raises(ValueError, match="isn't a model name"):
+        config.load_agent(folder, {})
 
 
 # ── held sites ──────────────────────────────────────────────────────────────

@@ -212,6 +212,16 @@ and `.brokers_env`, `BROKERS_UID` (`id -u claude-brokers`) in `.env`, and the
 role's password as `PGPASSWORD` in `.brokers_env`, and run
 `sudo docker compose up -d --build`.
 
+## Models
+
+An agent runs on its `model` (unset: Claude Code's default). `models` in
+agent.yaml lists others a person may pick when starting a run (`model` in
+`POST /runs`, the Discord modal); anything else is refused. In a
+conversation the choice carries on to later turns until someone picks
+another (`/agents model` in its Discord thread). Switching mid-conversation
+works, but the prompt cache is per model, so the first turn after a switch
+re-reads the whole conversation at full price.
+
 ## Sessions
 
 Agents with `sessions: true` (agents/README.md) keep their workspace between
@@ -239,7 +249,16 @@ PR (the button opens a dialog with a title and description to edit first, and
 the dispatcher adds a footer saying Claude wrote it, with a link to the
 conversation; left blank, they come from what was asked); later replies get
 **Update pull request**, which adds a commit to the same branch and leaves the
-title and description alone. It goes through a GitHub App whose key only the dispatcher can read
+title and description alone.
+
+Once that pull request is merged, the conversation's next turn starts the
+repo copy over: the dispatcher sees the merge on GitHub, sends a fresh
+snapshot of the repo, and the job swaps it in and re-applies whatever
+changed after the pull request was last opened or updated (a patch that
+won't apply is left in `/work/unapplied.patch` for the agent). The diff then
+shows only the new work, and the next pull request is a new one on
+`claude/<agent>-<session>-2`. A pull request closed without merging also
+makes the next one new, but the repo copy stays as it is. It goes through a GitHub App whose key only the dispatcher can read
 (`app/dispatcher/github_app.py`), with a token for that one repo and only
 contents and pull requests. No job ever gets the key or a token.
 

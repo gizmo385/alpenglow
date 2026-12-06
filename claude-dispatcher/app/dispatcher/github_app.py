@@ -185,6 +185,15 @@ class GitHubApp:
         })
         return got["token"]
 
+    def pull_state(self, repo: str, number: int) -> str | None:
+        """"open", "merged" or "closed" (without merging), or None if it's gone."""
+        pr = self._call("GET", f"/repos/{repo}/pulls/{number}", self.repo_token(repo), ok404=True)
+        if pr is None:
+            return None
+        if pr.get("merged_at"):
+            return "merged"
+        return "open" if pr.get("state") == "open" else "closed"
+
     def open_or_update(
         self, repo: str, base_commit: str, branch: str, state: bytes, title: str, body: str,
         paths: tuple[str, ...] = (), existing: int | None = None, base_branch: str | None = None,

@@ -26,7 +26,7 @@ from .cards import (
     reply_text,
     verdict_color,
 )
-from .config import Config, Profile
+from .config import Config, Profile, allows_model
 from .images import Images
 from .github_app import GitHubApp, GitHubError
 from .holds import SiteHolds
@@ -203,6 +203,7 @@ class Dispatcher:
             self.store.start(run_id)
             files = None
             io = None
+            sess = None
             if session_id is not None and self.sessions is not None:
                 sess = self.store.get_session(session_id)
                 state = self.sessions.load(session_id) if sess and sess.claude_session else None
@@ -223,11 +224,38 @@ class Dispatcher:
                         prompt = (f"(This session's saved workspace has expired, after {self.sessions.keep_days} "
                                   "days.)\n\n" + prompt)
                     prompt = recap + prompt
-            if io is not None and io.resume is not None:
-                # The repo copy in the workspace is the one the session's first run got.
-                first_repo = next((r.repo for r in self.store.session_runs(session_id) if r.repo), None)
-                if first_repo:
-                    self.store.set_repo(run_id, first_repo)
+            refreshed = False
+            if io is not None and io.resume is not None and sess is not None:
+                if sess.pr_mark:
+                    io = dataclasses.replace(io, mark_pull_request=True)
+                    self.store.pull_request_marked(session_id)
+                merged = await self._pull_request_ended(sess, profile)
+                if merged:
+                    # Start the repo copy over from the branch the pull request
+                    # went into, carrying over what came after it.
+                    try:
+                        snapshot = await asyncio.to_thread(repos.fetch, profile.repo)
+                    except repos.RepoError as err:
+                        log.warning("run %s: couldn't refresh the repo copy: %s", run_id, err)
+                    else:
+                        io = dataclasses.replace(io, refresh_repo=True)
+                        files = snapshot.tar
+                        self.store.set_repo(run_id, snapshot.label)
+                        refreshed = True
+                        prompt = (
+                            f"(Pull request #{sess.pr_number} was merged, so /work/repo is now a fresh copy of "
+                            f"{snapshot.label} with it in. Changes you made after that pull request are carried "
+                            "over; if /work/unapplied.patch exists they didn't apply cleanly, so apply them by "
+                            "hand and delete it. What you change from here goes in a new pull request.)\n\n"
+                            + prompt
+                        )
+            if io is not None and io.resume is not None and not refreshed:
+                # The repo copy in the workspace is the one the session's last
+                # refresh (or first run) got.
+                last_repo = next((r.repo for r in reversed(self.store.session_runs(session_id))
+                                  if r.repo and r.id != run_id), None)
+                if last_repo:
+                    self.store.set_repo(run_id, last_repo)
             if profile.repo is not None and (io is None or io.resume is None):
                 try:
                     snapshot = await asyncio.to_thread(repos.fetch, profile.repo)
@@ -255,6 +283,22 @@ class Dispatcher:
                 result = self._keep_session(session_id, run_id, result)
             return result
 
+    async def _pull_request_ended(self, sess: Session, profile: Profile) -> bool:
+        """Whether the session's pull request was merged since the last run.
+        Merged or closed, the next pull request is a new one."""
+        if not sess.pr_number or profile.repo is None or self.github is None:
+            return False
+        try:
+            state = await asyncio.to_thread(self.github.pull_state, profile.repo.repo, sess.pr_number)
+        except (GitHubError, httpx.HTTPError) as err:
+            log.warning("session %s: couldn't check pull request #%s: %s", sess.id, sess.pr_number, err)
+            return False
+        if state == "open":
+            return False
+        log.info("session %s: pull request #%s is %s", sess.id, sess.pr_number, state or "gone")
+        self.store.next_pull_request(sess.id)
+        return state == "merged"
+
     async def pull_request(
         self, session_id: str, requested_by: str | None, title: str | None = None,
         description: str | None = None, link: str | None = None,
@@ -279,7 +323,8 @@ class Dispatcher:
         state = self.sessions.load(session_id)
         if state is None:
             return 409, "this conversation's workspace wasn't kept, so there's nothing to open a pull request from", None
-        started = next((r.repo for r in runs if r.repo), None)
+        # The repo copy as of its last refresh (or the first run).
+        started = next((r.repo for r in reversed(runs) if r.repo), None)
         if not started or "@" not in started:
             return 409, "this conversation has no repo copy", None
         repo, commit = started.split("@", 1)
@@ -301,9 +346,11 @@ class Dispatcher:
             "",
             "🤖 Generated with [Claude Code](https://claude.com/claude-code)",
         ])
+        # A new branch for each pull request after the first is merged or closed.
+        branch = f"claude/{profile.name}-{session_id}" + (f"-{sess.pr_round + 1}" if sess.pr_round else "")
         try:
             pr = await asyncio.to_thread(
-                self.github.open_or_update, repo, commit, f"claude/{profile.name}-{session_id}", state, title, body,
+                self.github.open_or_update, repo, commit, branch, state, title, body,
                 profile.repo.paths, sess.pr_number, profile.repo.ref or None,
             )
         except (GitHubError, httpx.HTTPError) as err:
@@ -397,16 +444,23 @@ class Dispatcher:
         return None
 
     def accept_manual(
-        self, name: str, request: str, requested_by: str | None, session_id: str | None = None
+        self, name: str, request: str, requested_by: str | None, session_id: str | None = None,
+        model: str | None = None,
     ) -> tuple[Run | None, int, str]:
         """A run started from the dashboard: (the queued run, or None with an
         HTTP status and why). For an agent with sessions it opens a new
-        session, or continues ``session_id``."""
+        session, or continues ``session_id``. ``model`` is one the agent's
+        ``models`` allows; in a conversation it carries on to the next turns
+        until changed, and without it a turn uses the conversation's."""
         profile = self.cfg.profiles.get(name)
         if profile is None:
             return None, 404, f"there's no agent {name!r}"
         if not profile.manual:
             return None, 403, f"{name} doesn't allow runs from the dashboard (triggers.manual)"
+        if model is not None and not allows_model(profile, model):
+            allowed = ", ".join(dict.fromkeys([*([profile.model] if profile.model else []), *profile.models]))
+            return None, 422, (f"{name} can't use {model}: its agent.yaml allows " + (allowed or "only its default")
+                               + " (models)")
         if session_id is not None:
             if not profile.sessions:
                 return None, 422, f"{name} doesn't keep sessions, so its runs can't be replied to"
@@ -427,8 +481,13 @@ class Dispatcher:
         if profile.sessions and session_id is None:
             session_id = new_run_id()
             self.store.create_session(Session(id=session_id, profile=profile.name, requested_by=who,
-                                              created_at=now(), updated_at=now()))
+                                              created_at=now(), updated_at=now(), model=model))
             self.sessions.prune()
+        elif session_id is not None:
+            sess = self.store.get_session(session_id)
+            if model is not None and sess.model != model:
+                self.store.set_session_model(session_id, model)
+            model = model or sess.model
         run = Run(
             id=new_run_id(),
             profile=profile.name,
@@ -440,6 +499,7 @@ class Dispatcher:
             created_at=now(),
             session_id=session_id,
             request=request,
+            model=model,
         )
         if not self.store.try_create(run):
             return None, 409, "the last message in this session is still being answered"
@@ -447,6 +507,8 @@ class Dispatcher:
 
     async def handle_manual(self, run: Run, request: str) -> None:
         profile = self.cfg.profiles[run.profile]
+        if run.model:
+            profile = dataclasses.replace(profile, model=run.model)
         finished = False
         try:
             first = build_manual_prompt(profile, request, run.requested_by)
@@ -550,6 +612,7 @@ def agent_json(profile: Profile) -> dict:
         "tools": list(profile.allowed_tools),
         "egress": list(profile.all_egress),
         "model": profile.model,
+        "models": list(profile.models),
         "runtime": profile.runtime,
         "custom_image": profile.image_dir is not None,
         "brokers": {
@@ -756,12 +819,15 @@ def create_app(
         except ValueError:
             raise HTTPException(status_code=400, detail="expected JSON") from None
         if not isinstance(body, dict) or not isinstance(body.get("agent"), str) or not isinstance(body.get("request"), str):
-            raise HTTPException(status_code=422, detail="expected {agent, request, requested_by?}")
+            raise HTTPException(status_code=422, detail="expected {agent, request, requested_by?, session?, model?}")
         requested_by = body.get("requested_by") if isinstance(body.get("requested_by"), str) else None
         session_id = body.get("session")
         if session_id is not None and (not isinstance(session_id, str) or not SESSION_ID.fullmatch(session_id)):
             raise HTTPException(status_code=422, detail="session: a session id")
-        run, code, why = d.accept_manual(body["agent"], body["request"], requested_by, session_id)
+        model = body.get("model")
+        if model is not None and not isinstance(model, str):
+            raise HTTPException(status_code=422, detail="model: a model name")
+        run, code, why = d.accept_manual(body["agent"], body["request"], requested_by, session_id, model or None)
         log.info("manual run of %s by %s: %s", body["agent"], requested_by, why)
         if run is None:
             raise HTTPException(status_code=code, detail=why)

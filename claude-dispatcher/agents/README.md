@@ -25,6 +25,7 @@ tools: [WebSearch, WebFetch, Read]  # claude --allowedTools; anything else is re
 egress:                              # hosts beyond api.anthropic.com; a name allows its subdomains
   - github.com
 model: sonnet                        # optional
+models: [sonnet, opus, haiku]        # optional: others a person may pick per run or conversation
 limits:                              # on top of defaults.yaml
   max_turns: 30
   timeout_minutes: 20

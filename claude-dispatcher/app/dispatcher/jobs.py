@@ -128,6 +128,12 @@ class SessionIO:
     # the ones a person kept blocked, refused without asking again.
     approved: tuple[str, ...] = ()
     denied: tuple[str, ...] = ()
+    # The workspace's repo copy is what a pull request was just made from:
+    # tag it, so a later refresh knows what came after.
+    mark_pull_request: bool = False
+    # The pull request was merged: swap the repo copy for the fresh snapshot
+    # sent ahead of the workspace, carrying over what came after it.
+    refresh_repo: bool = False
 
 
 def job_network(profile: Profile) -> str:
@@ -229,19 +235,47 @@ STATE_MAX_BYTES = 64 * 1024 * 1024  # gzipped
 CHANGES_MAX_BYTES = 1_000_000
 
 # For a session run. stdin holds, in order: the repo snapshot (INPUT_BYTES,
-# first run only), the last run's workspace (STATE_BYTES, later runs), then
-# the prompt. The first run makes the repo copy a git repo, so the change so
-# far is `git diff dispatcher-snapshot`. After Claude exits it prints that
-# diff and the workspace (/work and ~/.claude, where the transcript is), each
-# base64 after a marker line, and exits with Claude's code.
+# the first run, or a run after its pull request was merged), the last run's
+# workspace (STATE_BYTES, later runs), then the prompt. The first run makes
+# the repo copy a git repo, so the change so far is `git diff
+# dispatcher-snapshot`. After Claude exits it prints that diff and the
+# workspace (/work and ~/.claude, where the transcript is), each base64 after
+# a marker line, and exits with Claude's code.
+#
+# MARK_PR (the first run after a pull request was opened or updated) commits
+# the repo copy as it was then and tags it dispatcher-pr. REFRESH_REPO (the
+# first run after it was merged) replaces the repo copy with the fresh
+# snapshot, re-applying what changed since dispatcher-pr; a patch that won't
+# apply is left in /work/unapplied.patch.
 SESSION_SH = f"""
 fail() {{ echo "$1" >&2; exit 3; }}
 if [ "${{INPUT_BYTES:-0}}" -gt 0 ]; then
-  head -c "$INPUT_BYTES" | tar -x -f - -C /work --no-same-owner --no-same-permissions \
+  dest=/work
+  if [ -n "${{REFRESH_REPO:-}}" ]; then dest=/work/.fresh; mkdir -p "$dest"; fi
+  head -c "$INPUT_BYTES" | tar -x -f - -C "$dest" --no-same-owner --no-same-permissions \
     || fail "couldn't unpack the repo into /work"
 fi
 if [ "${{STATE_BYTES:-0}}" -gt 0 ]; then
   head -c "$STATE_BYTES" | tar -xz -f - -C / --no-same-owner || fail "couldn't restore the session's workspace"
+fi
+if [ -n "${{MARK_PR:-}}" ] && [ -d /work/repo/.git ]; then
+  (cd /work/repo && git add -A && git commit -q --allow-empty -m "in the pull request" \
+    && git tag -f dispatcher-pr) >/dev/null 2>&1
+fi
+if [ -n "${{REFRESH_REPO:-}}" ] && [ -d /work/.fresh/repo ]; then
+  : > /tmp/.carry.patch
+  if git -C /work/repo rev-parse -q --verify dispatcher-pr >/dev/null 2>&1; then
+    git -C /work/repo add -A -N >/dev/null 2>&1
+    git -C /work/repo diff --binary dispatcher-pr > /tmp/.carry.patch 2>/dev/null
+  fi
+  rm -rf /work/repo && mv /work/.fresh/repo /work/repo && rm -rf /work/.fresh
+  (cd /work/repo && git init -q && git add -A && git commit -q --allow-empty -m snapshot \
+    && git tag dispatcher-snapshot) >/dev/null 2>&1
+  if [ -s /tmp/.carry.patch ]; then
+    git -C /work/repo apply --whitespace=nowarn /tmp/.carry.patch 2>/dev/null \
+      || cp /tmp/.carry.patch /work/unapplied.patch
+  fi
+  rm -f /tmp/.carry.patch
 fi
 if [ -d /work/repo ] && [ ! -d /work/repo/.git ]; then
   (cd /work/repo && git init -q && git add -A && git commit -q --allow-empty -m snapshot \
@@ -660,6 +694,10 @@ class Runner:
                 "GIT_AUTHOR_NAME": "Claude", "GIT_AUTHOR_EMAIL": "claude@localhost",
                 "GIT_COMMITTER_NAME": "Claude", "GIT_COMMITTER_EMAIL": "claude@localhost",
             })
+            if session.mark_pull_request:
+                options["environment"]["MARK_PR"] = "1"
+            if session.refresh_repo:
+                options["environment"]["REFRESH_REPO"] = "1"
             stdin = (files or b"") + (session.state or b"") + prompt.encode()
         elif files:
             options["entrypoint"] = ["sh", "-c", UNPACK, "claude"]
