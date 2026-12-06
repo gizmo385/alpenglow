@@ -1,0 +1,13 @@
+#!/bin/sh
+# `pin` on PATH in every job: runs the pin tool (tools/pin) from the repo copy
+# at /work/repo with the Python this image ships (/opt/pin), fetching nothing.
+# Unlike the repo's ./pin wrapper, it works on a copy from before the wrapper
+# knew about PIN_PYTHON (a conversation that started earlier keeps its copy).
+set -eu
+REPO="${PIN_REPO:-/work/repo}"
+if [ ! -f "$REPO/versions.yaml" ] || [ ! -d "$REPO/tools/pin/src/pin" ]; then
+    echo "pin: no repo copy with tools/pin at $REPO" >&2
+    exit 2
+fi
+PYTHONPATH="$REPO/tools/pin/src" exec "$PIN_PYTHON" -c \
+    'import sys; from pin.cli import main; sys.exit(main())' --root "$REPO" "$@"

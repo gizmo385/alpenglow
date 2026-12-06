@@ -21,6 +21,8 @@ RUN apt-get update && apt-get install -y --no-install-recommends git python3 pyt
 ARG RUAMEL_YAML_VERSION=0.19.1
 RUN python3 -m venv /opt/pin \
     && /opt/pin/bin/pip install --no-cache-dir "ruamel.yaml==${RUAMEL_YAML_VERSION}"
+# `pin` on PATH, for any repo copy, old or new (see the script).
+COPY pin /usr/local/bin/pin
 
 # The node user (uid 1000). Jobs run with a read-only root filesystem and
 # tmpfs for $HOME and /work.
