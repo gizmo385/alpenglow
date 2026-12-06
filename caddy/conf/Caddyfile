@@ -57,6 +57,7 @@
 		zone_token {env.CF_ZONE_TOKEN}
 		api_token {env.CF_API_TOKEN}
 	}
+	key_type p384
 }
 
 # Prometheus metrics for SigNoz's Alloy agent, served apart from the admin API.
@@ -74,7 +75,7 @@ http://:9180 {
 # (see Caddyfile.autosave in the container).
 *.acbc.house {
 	log
-	respond 404
+	respond 404	
 }
 
 *.acbc.house:10443 {
