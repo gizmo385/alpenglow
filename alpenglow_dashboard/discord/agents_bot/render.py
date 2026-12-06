@@ -196,6 +196,27 @@ def run_messages(agent: str, request: str, run: dict, steps: list[dict],
     return messages, attach
 
 
+def _unix(value) -> int | None:
+    when = _when(value)
+    return int(when.timestamp()) if when else None
+
+
+def hold_text(hold: dict) -> str:
+    """One site the egress proxy is holding (or held) for a person."""
+    host = f"`{str(hold.get('host', '?')).replace('`', '')}`"
+    by = activity.escape(str(hold.get("by") or "someone"))
+    state = hold.get("state")
+    if state == "waiting":
+        until = _unix(hold.get("until"))
+        when = f", or it's refused <t:{until}:R>" if until else ""
+        return f"⏸ It wants to reach {host}. Allow it for this conversation{when}?"
+    if state == "allowed":
+        return f"-# ✓ {host} allowed by {by}"
+    if state == "blocked":
+        return f"-# ✗ {host} denied by {by} for this conversation"
+    return f"-# ✗ {host} was refused: nobody answered in time."
+
+
 def starter(agent: str, request: str) -> str:
     """The channel message a conversation's thread hangs off."""
     return f"{header(request)}\n-# {activity.escape(agent)} · the conversation is in the thread below"

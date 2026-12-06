@@ -5,7 +5,7 @@ answers in the channel: one message that quotes the question and shows
 which agent is working and what it's doing, then the answer under the
 question with a footer of what it did, how long it took and what it cost.
 Agents with conversations answer in a thread instead, and every reply there
-continues the conversation. Nobody is pinged. It's
+continues the conversation. It's
 another client of the dispatcher's runs API, like the dashboard's Run button,
 and can do nothing that API doesn't allow.
 
@@ -14,10 +14,10 @@ Discord ──gateway (outbound websocket)──▶ discord bot ──▶ dispat
                                                └──────▶ dashboard identity lookup (DISCORD_IDENTITY_TOKEN)
 ```
 
-This covers phases 1 to 3 of the design in the project files (the "Discord
-bot for the agent factory" doc): agents that answer once, conversations in
-threads for agents with `sessions: true`, and pull requests from those
-conversations. Live site approvals (phase 4) come later.
+This covers the design in the project files (the "Discord bot for the agent
+factory" doc): agents that answer once, conversations in threads for agents
+with `sessions: true`, pull requests from those conversations, and approving
+sites while a turn runs.
 
 ## Who can use it
 
@@ -84,6 +84,19 @@ anything changed since the pull request), so the diff holds only the new
 work and the button opens a new pull request. The pull request
 links back to the conversation on the dashboard.
 
+### Sites
+
+For an agent with site approvals, the egress proxy holds a request to a
+site outside its egress list for up to a minute while someone decides. The
+thread gets a message for each one ("It wants to reach `pypi.org`...") that
+pings whoever sent that turn, with **Allow** and **Deny**: Allow lets the held request through and the site
+stays allowed for the rest of the conversation; Deny refuses it for the rest
+of the conversation. Nobody answering in time refuses it, and the message
+then offers **Allow and carry on**, which allows the site and, if the turn
+has ended, starts the next one where it stopped. The message is edited as
+the answer comes in, from Discord or the dashboard. Buttons name the hold by
+its place in the run, so they keep working after a restart.
+
 ### Models
 
 A model picked in the modal or with `/agents model` shows in the footer
@@ -101,7 +114,8 @@ doesn't:
   in it. Every message the bot sends has embeds suppressed, and masked links
   (`[text](url)`) are rewritten to show the real URL.
 - **Mentions.** Every message allows no mentions, so an answer can't ping
-  `@everyone` or a role. The bot doesn't ping anyone either.
+  `@everyone` or a role. The bot's only ping is of whoever sent a turn, when
+  the proxy holds a site for them to answer.
 
 The bot holds the Discord bot token and the two API tokens, nothing else: no
 Docker socket, no database, read-only root, no capabilities. It needs the
@@ -138,8 +152,7 @@ Turn on 2FA for your Discord account: it can start agents now.
 - The same goes for a conversation's turn: after a restart, the next message
   in the thread works, but the one that was running keeps its last activity
   line.
-- Live site approvals (phase 4 of the design). Until then, allow a refused
-  site on the conversation's dashboard page, then reply "try again".
+
 
 ## Development
 
