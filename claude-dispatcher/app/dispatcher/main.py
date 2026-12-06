@@ -59,8 +59,8 @@ APPROVALS_NOTE = (
 )
 DIRECT_APPLY_NOTE = (
     "{who} can also apply your diff straight to the server's own checkout of the repo instead of opening a pull "
-    "request, after reading it. That's for small fixes, and it refuses changes to the agent sandbox, the dashboard, "
-    "CI, secrets, pins and compose settings that widen host access, so keep a quick fix to just the files it needs."
+    "request, after reading it. That's for small fixes they can review at a glance, so keep a quick fix to just the "
+    "files it needs."
 )
 # The reply sent for someone who allows a site after the run that wanted it has ended.
 CONTINUE_REPLY = "{host} is allowed now. Carry on from where you stopped."

@@ -301,7 +301,7 @@ diff and remembers that it was applied:
 
 What lands is the text that was shown, not the files in the workspace, so a
 repo copy that hides a change from `git diff` (a `.gitattributes` trick)
-can't get it applied. The dashboard's side, and what it refuses, is in
+can't get it applied. The dashboard's side, and what it checks, is in
 `alpenglow_dashboard/app/README.md` ("Apply to server"). The commit stays on
 the server until someone pushes it. A pull request from the same
 conversation still carries everything, applied or not. A pull request merged

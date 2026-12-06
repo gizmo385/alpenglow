@@ -41,8 +41,8 @@ sessions: true
 
 # Apply to server: an admin can apply a reviewed diff straight to the
 # server's checkout instead of opening a pull request (README "Apply to
-# server"). The dashboard refuses changes to the sandbox, itself, CI, pins,
-# secrets and compose settings that widen host access.
+# server"). There's no policy on which files: the person reading the diff
+# decides, so read changes to the sandbox and compose files closely.
 direct_apply: true
 
 inputs:
