@@ -76,8 +76,8 @@ images:
     policy: float
     reason: Built from main with no release tags yet; pin once the repo publishes them
   ghcr.io/home-assistant/home-assistant:
-    tag: 2026.11.3
-    digest: sha256:24e541ddae5818bf8eb27898b9ba00d0c344a655aa5097e9e9bd4b19356be847
+    tag: 2026.12.0
+    digest: sha256:c9919da0a62f34530d1c640e15c4ec145e86360e22c30d6c55fb59304824f6b6
   ghcr.io/immichframe/immichframe:
     tag: v1.0.37.0
     digest: sha256:edae2c0b9ab6e1384634582b2bab6246429e14bc209ff6ecc091fc9eedd4582c
@@ -162,8 +162,8 @@ images:
     tag: 2.1.2-alpine
     digest: sha256:75d6662dee52c947dc9dd9c29f1d8d7ffef78ddaf38001caa09755681e8bbc98
   twentycrm/twenty:
-    tag: v2.67.0
-    digest: sha256:7e65ad8af74b3ede622595d68c180519ad3152054854a47bcefd2bfb7ce0fb29
+    tag: v2.68.1
+    digest: sha256:d8ea29a7e755b0e12d8b03307a602aab340f4f951acefde22b16f897cd5158a4
   ghcr.io/immich-app/immich-server:
     tag: v3.4.2
     digest: sha256:fc880c1bf665b4aab1e74c15e56ab871225989cd546536e6b77e771869af06bd
