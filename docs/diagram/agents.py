@@ -3,74 +3,50 @@
 # requires-python = ">=3.11"
 # dependencies = ["pyyaml"]
 # ///
-"""Draws how the Claude agents' jobs are wired up, in the server diagram's style.
+"""Draws how Claude agent jobs are contained, in the server diagram's style.
 
-Writes docs/agents.svg, linked from claude-dispatcher/README.md. Run it after
-adding an agent or changing one's egress, brokers or sessions:
+Writes docs/agents.svg, linked from claude-dispatcher/README.md:
 
     uv run docs/diagram/agents.py
 
-Where each part comes from:
-  one lane per agent        claude-dispatcher/agents/*/agent.yaml
-  asks before new sites     `sessions: true`, no brokers, max_concurrent 1
-                            (config.py Profile.approvals)
-
-The rest (the networks, the dispatcher's neighbours) is how jobs.py and
-claude-dispatcher/compose.yaml set things up, drawn by hand below.
+It shows the model, not any one agent's settings: every agent gets the same
+shape (an internal network, an egress proxy, a job), so the lanes are generic.
+It only needs redrawing if that model changes (jobs.py, egress-proxy.js).
 """
 import sys
 from pathlib import Path
-
-import yaml
 
 HERE = Path(__file__).parent
 sys.path.insert(0, str(HERE))
 import generate as g  # noqa: E402  (same style and drawing helpers as the server diagram)
 
 C, a, box, rect, text, path, dot = g.C, g.a, g.box, g.rect, g.text, g.path, g.dot
-AGENTS = g.REPO / "claude-dispatcher" / "agents"
 PG, SIGNOZ, GREY = g.PROVIDER_STYLE["postgres"][0], "#6fb7f0", C["muted"]
 CARD_W, CARD_H = 160, 30
 
 
-def load_agents():
-    defaults = yaml.safe_load((AGENTS / "defaults.yaml").read_text()) or {}
-    agents = []
-    for f in sorted(AGENTS.glob("*/agent.yaml")):
-        raw = yaml.safe_load(f.read_text()) or {}
-        limits = {**(defaults.get("limits") or {}), **(raw.get("limits") or {})}
-        brokers = raw.get("brokers") or {}
-        brokers = sorted(brokers) if isinstance(brokers, dict) else sorted(brokers)
-        sessions = bool(raw.get("sessions"))
-        agents.append({
-            "name": f.parent.name,
-            "egress": [str(h) for h in raw.get("egress") or []],
-            "brokers": brokers,
-            "sessions": sessions,
-            "holds": sessions and not brokers and int(limits.get("max_concurrent", 1)) == 1,
-        })
-    return agents
-
-
-def draw(agents):
+def draw():
     W = 1500
     LANE_GAP = 16
+    LANES = ["Agent A", "Agent B", None]  # None: the "and so on" lane
     jx0, jx1 = 560, W - 40  # the job daemon box
-    lane_w = (jx1 - jx0 - 32 - LANE_GAP * (len(agents) - 1)) / len(agents)
-    lane_x = [jx0 + 16 + i * (lane_w + LANE_GAP) for i in range(len(agents))]
-
-    def proxy_note(ag):
-        """The one thing about an agent's proxy worth showing, if any."""
-        if ag["holds"]:
-            return "asks before new sites", C["pub"]
-        return None
+    lane_w = (jx1 - jx0 - 32 - LANE_GAP * (len(LANES) - 1)) / len(LANES)
+    lane_x = [jx0 + 16 + i * (lane_w + LANE_GAP) for i in range(len(LANES))]
 
     band_y, lane_y = 230, 290
     proxy_y, proxy_h = lane_y + 40, 52
     job_y, job_h = proxy_y + proxy_h + 40, 34
     lane_b = job_y + job_h + 20
-    route_y = lane_b + 22
-    box_b = max(route_y + 26, 690)
+    rules_y = lane_b + 28
+    RULES = [
+        "Allowed hosts: a CONNECT tunnel; TLS stays end to end, so no CA",
+        "Model API: relayed, with the job's run token swapped for the real one",
+        "Other sites: refused, or held up to 60 s while a person decides",
+        "Never a LAN, loopback or Tailnet address, whatever the name",
+        "Every decision logged; the dispatcher reads the log",
+    ]
+    rules_b = rules_y + 34 + 18 * len(RULES) + 8
+    box_b = max(rules_b + 40, 690)
     server_b = box_b + 30
     H = server_b + 30
     cx = (jx0 + jx1) / 2
@@ -141,22 +117,29 @@ def draw(agents):
     text(jx1 - 32, band_y + 23, "internet access", 12, C["muted"], anchor="end")
     path([(cx, band_y), (cx, 72)], C["pub"], 1.6, arrow=True)
 
-    # One lane per agent: its internal network, its proxy, its job
-    text(jx0 + 16, lane_b + 22, "One internal network per agent, with no route out except its proxy", 12, C["muted"],
-         anchor="start")
-    for ag, x in zip(agents, lane_x):
+    # One lane per agent, all the same shape
+    for name, x in zip(LANES, lane_x):
         mx = x + lane_w / 2
+        if name is None:
+            rect(x, lane_y, lane_w, lane_b - lane_y, C["card_line"], rx=10, sw=1.2, dash="6 4")
+            text(mx, (lane_y + lane_b) / 2 - 4, "one per agent", 13, C["muted"])
+            text(mx, (lane_y + lane_b) / 2 + 14, "same shape", 11, C["muted"])
+            continue
         rect(x, lane_y, lane_w, lane_b - lane_y, C["card_line"], "#111d23", rx=10, sw=1.2)
-        text(x + 12, lane_y + 22, ag["name"], 13, C["ink"], anchor="start", weight=600)
-        rect(x + 10, proxy_y, lane_w - 20, proxy_h, C["caddy"], C["card"], rx=5, sw=1.6)
-        note = proxy_note(ag)
-        text(mx, proxy_y + (22 if note else 31), "Egress proxy", 13, C["ink"], weight=600)
-        if note:
-            text(mx, proxy_y + 40, note[0], 11, note[1])
-        ox = x + lane_w - 28  # clear of the lane's name
+        text(x + 12, lane_y + 22, name, 13, C["ink"], anchor="start", weight=600)
+        text(x + lane_w - 12, lane_y + 22, "internal network", 11, C["muted"], anchor="end")
+        box(x + 10, proxy_y, lane_w - 20, proxy_h, "Egress proxy", C["caddy"], 13, weight=600)
+        ox = x + lane_w - 40
         path([(ox, proxy_y), (ox, band_y + 38)], C["pub"], 1.6, arrow=True)
         box(x + 24, job_y, lane_w - 48, job_h, "Job", C["card_line"], 13)
         path([(mx, job_y), (mx, proxy_y + proxy_h + 2)], C["caddy"], 1.4, arrow=True)
+
+    # What every proxy does, said once
+    rect(jx0 + 16, rules_y, jx1 - jx0 - 32, rules_b - rules_y, C["caddy"], C["card"], rx=6, sw=1.2, dash="4 3")
+    text(jx0 + 32, rules_y + 24, "Every egress proxy", 13, C["ink"], anchor="start", weight=600)
+    for i, rule in enumerate(RULES):
+        text(jx0 + 32, rules_y + 46 + 18 * i, rule, 12, C["ink"], anchor="start")
+    text(jx1 - 32, rules_y + 24, "A job has no route anywhere else", 12, C["muted"], anchor="end")
 
     # The brokers' socket, which the job daemon mounts into the proxies of agents granted brokers
     sy = by + CARD_H / 2
@@ -179,7 +162,7 @@ def draw(agents):
 
 
 def main():
-    (HERE.parent / "agents.svg").write_text(draw(load_agents()))
+    (HERE.parent / "agents.svg").write_text(draw())
 
 
 if __name__ == "__main__":
