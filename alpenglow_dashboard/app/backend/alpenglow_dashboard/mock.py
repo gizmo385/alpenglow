@@ -743,6 +743,7 @@ _MOCK_CHANGES = {
 # (kept in memory, so the Allow button can be tried in mock mode).
 _MOCK_BLOCKED = {"5a1b2c3d4e02": {"ghcr.io": 2}}
 _MOCK_APPROVED: list[dict] = []
+_MOCK_KEPT_BLOCKED: list[dict] = []
 
 
 _MOCK_PR: dict = {}
@@ -754,7 +755,15 @@ def open_pull_request() -> dict:
     return {**_MOCK_PR, "created": created}
 
 
+def block_site(host: str) -> None:
+    _MOCK_APPROVED[:] = [s for s in _MOCK_APPROVED if s["host"] != host]
+    if not any(s["host"] == host for s in _MOCK_KEPT_BLOCKED):
+        _MOCK_KEPT_BLOCKED.append({"host": host, "blockedBy": "chris@acbc.house",
+                                   "blockedAt": datetime.now(timezone.utc).replace(microsecond=0).isoformat()})
+
+
 def approve_site(host: str) -> None:
+    _MOCK_KEPT_BLOCKED[:] = [s for s in _MOCK_KEPT_BLOCKED if s["host"] != host]
     if not any(s["host"] == host for s in _MOCK_APPROVED):
         _MOCK_APPROVED.append({"host": host, "approvedBy": "chris@acbc.house",
                                "approvedAt": datetime.now(timezone.utc).replace(microsecond=0).isoformat()})
@@ -932,7 +941,7 @@ def agent_run(run_id: str) -> dict | None:
                                "createdAt": _mock_run(mine[0], False)["createdAt"],
                                "updatedAt": _mock_run(mine[-1], False)["createdAt"]},
                    "runs": [{**_mock_run(r, with_result=True), "changes": None} for r in mine],
-                   "sites": list(_MOCK_APPROVED), "approvals": True, "pullRequests": True}
+                   "sites": list(_MOCK_APPROVED), "blockedSites": list(_MOCK_KEPT_BLOCKED), "approvals": True, "pullRequests": True}
         session["session"].update(prNumber=_MOCK_PR.get("number"), prUrl=_MOCK_PR.get("url"))
     return {"enabled": True, "run": _mock_run(row, with_result=True), "agent": agent, "session": session,
             "steps": _mock_steps(row),

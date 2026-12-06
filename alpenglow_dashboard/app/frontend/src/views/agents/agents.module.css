@@ -301,3 +301,8 @@ th.num { text-align: right; }
 .fieldTabs .btn { padding: 2px 9px; font-size: 12.5px; }
 .tabOn { color: var(--color-neutral-100); background: var(--color-bg); }
 .prPreview { height: 17.5em; overflow-y: auto; font-size: 13px; }
+/* A request the egress proxy is holding until someone answers. */
+.held { background: color-mix(in srgb, #e0a030 8%, transparent); box-shadow: inset 0 0 0 1px color-mix(in srgb, #e0a030 35%, transparent); }
+.held .sitesHead { color: #f2cf8a; }
+.heldHead { color: var(--color-neutral-400); }
+.heldButtons { margin-left: auto; display: flex; gap: 6px; flex-wrap: wrap; }

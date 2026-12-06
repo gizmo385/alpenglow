@@ -166,7 +166,15 @@ def test_approving_a_site_passes_through(client, live):
     headers = csrf(client)
     resp = client.post("/api/agents/sessions/5e55a1b2c3d4/sites", json={"host": "ghcr.io"}, headers=headers)
     assert resp.status_code == 200
-    assert live[-1] == ("POST", "/sessions/5e55a1b2c3d4/sites", {"host": "ghcr.io", "approved_by": "dev@localhost"})
+    assert live[-1] == ("POST", "/sessions/5e55a1b2c3d4/sites",
+                        {"host": "ghcr.io", "approved_by": "dev@localhost", "continue": False})
+    client.post("/api/agents/sessions/5e55a1b2c3d4/sites", json={"host": "ghcr.io", "continue": True}, headers=headers)
+    assert live[-1][2]["continue"] is True
+    resp = client.post("/api/agents/sessions/5e55a1b2c3d4/sites/block", json={"host": "evil.example"}, headers=headers)
+    assert resp.status_code == 200
+    assert live[-1] == ("POST", "/sessions/5e55a1b2c3d4/sites/block",
+                        {"host": "evil.example", "blocked_by": "dev@localhost"})
+    assert client.post("/api/agents/sessions/5e55a1b2c3d4/sites/block", json={"host": "a.b"}).status_code == 403
     assert client.post("/api/agents/sessions/../x/sites", json={"host": "a.b"}, headers=headers).status_code in (404, 405)
     assert client.post("/api/agents/sessions/5e55a1b2c3d4/sites", json={"host": "ghcr.io"}).status_code == 403
 

@@ -103,6 +103,17 @@ CREATE TABLE IF NOT EXISTS session_sites (
     approved_at TIMESTAMPTZ NOT NULL,
     PRIMARY KEY (session_id, host)
 );
+-- Sites someone kept blocked for a conversation: refused without asking.
+CREATE TABLE IF NOT EXISTS session_blocked_sites (
+    session_id TEXT NOT NULL REFERENCES sessions (id) ON DELETE CASCADE,
+    host       TEXT NOT NULL,
+    blocked_by TEXT,
+    blocked_at TIMESTAMPTZ NOT NULL,
+    PRIMARY KEY (session_id, host)
+);
+-- Sites the proxy held for a person during a run, and what became of them
+-- (holds.py).
+ALTER TABLE runs ADD COLUMN IF NOT EXISTS holds JSONB;
 """
 
 # More than this and the timeline says the rest is in SigNoz.
@@ -111,7 +122,7 @@ MAX_STEPS = 400
 COLUMNS = (
     "id", "profile", "trigger", "task_id", "title", "requested_by", "status", "created_at",
     "started_at", "finished_at", "turns", "cost_usd", "verdict", "result", "repo", "session_id", "request",
-    "changes", "blocked", "model",
+    "changes", "blocked", "holds", "model",
 )
 CHANGES_MAX_CHARS = 1_000_000
 
@@ -145,6 +156,7 @@ class Run:
     request: str | None = None
     changes: str | None = None
     blocked: dict[str, int] | None = None
+    holds: list[dict] | None = None
     model: str | None = None
 
     def to_json(self, with_result: bool = True) -> dict:
@@ -252,14 +264,37 @@ class Store:
     def set_blocked(self, run_id: str, blocked: dict[str, int]) -> None:
         self._execute("UPDATE runs SET blocked = %s WHERE id = %s", (Jsonb(blocked), run_id))
 
+    def set_holds(self, run_id: str, holds: list[dict]) -> None:
+        self._execute("UPDATE runs SET holds = %s WHERE id = %s", (Jsonb(holds), run_id))
+
     # ── sessions ──────────────────────────────────────────────────────────
 
     def approve_site(self, session_id: str, host: str, approved_by: str | None) -> None:
+        """Approve a site for a session, undoing any keep blocked."""
+        self._execute("DELETE FROM session_blocked_sites WHERE session_id = %s AND host = %s", (session_id, host))
         self._execute(
             "INSERT INTO session_sites (session_id, host, approved_by, approved_at) VALUES (%s, %s, %s, %s) "
             "ON CONFLICT DO NOTHING",
             (session_id, host, approved_by, now()),
         )
+
+    def block_site(self, session_id: str, host: str, blocked_by: str | None) -> None:
+        """Keep a site blocked for a session, undoing any approval."""
+        self._execute("DELETE FROM session_sites WHERE session_id = %s AND host = %s", (session_id, host))
+        self._execute(
+            "INSERT INTO session_blocked_sites (session_id, host, blocked_by, blocked_at) VALUES (%s, %s, %s, %s) "
+            "ON CONFLICT DO NOTHING",
+            (session_id, host, blocked_by, now()),
+        )
+
+    def session_blocked_sites(self, session_id: str) -> list[dict]:
+        """Sites kept blocked for a session, oldest first."""
+        rows = self._execute(
+            "SELECT host, blocked_by, blocked_at FROM session_blocked_sites WHERE session_id = %s "
+            "ORDER BY blocked_at, host",
+            (session_id,),
+        ).fetchall()
+        return [{k: _iso(v) for k, v in r.items()} for r in rows]
 
     def session_sites(self, session_id: str) -> list[dict]:
         """Sites approved for a session, oldest first."""

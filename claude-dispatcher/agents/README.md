@@ -128,13 +128,36 @@ session answers one message at a time.
 
 ### Approving sites
 
-When a session agent's egress proxy refuses a site, the run page lists it
-with an **Allow** button. Allowing it lets that exact host (not its
-subdomains) through for the rest of that conversation only, including a run
-that's still going; reply "try again" and the agent can use it. Approvals
-live in the run table (who and when), never in `agent.yaml`: a site every
-conversation needs belongs in `egress`, as a reviewed change. The
-private-address check still applies to approved sites.
+When a session agent asks its egress proxy for a site that isn't on its
+allowlist, the proxy doesn't refuse it at once: it holds the request for up to
+a minute and asks. The run page (and the Discord bot) shows the site with
+**Allow for this conversation** and **Keep blocked**, and a countdown. Allow
+in time and the request simply goes through; the agent never knew. Keep
+blocked refuses it at once and isn't asked about again in that conversation.
+
+Nobody answering in time is a refusal, and the proxy then refuses that host
+at once for the rest of the run, so a tool's retries don't each wait another
+minute. The site stays on the run page; allowing it after the run has ended
+(**Allow and continue**) sends a reply saying it's allowed, so the
+conversation picks up from there without anyone typing "try again".
+
+Allowing lets that exact host (not its subdomains) through for the rest of
+that conversation only. Approvals and blocks live in the run table (who and
+when), never in `agent.yaml`: a site every conversation needs belongs in
+`egress`, as a reviewed change. The private-address check still applies to
+approved sites, and nothing is looked up in DNS until a site is allowed.
+
+While a request is held the tool just sees a slow connection. curl, git,
+Python and Node wait out the minute on their own; the job gets
+`PIP_DEFAULT_TIMEOUT`, `UV_HTTP_TIMEOUT` and `CLAUDE_CODE_WEBFETCH_SILENCE_MS`
+so pip, uv and WebFetch do too (`HOLD_ENV` in jobs.py). The proxy holds at most
+16 requests at once.
+
+The runs API: a running run's held sites are its `holds` (`GET /runs/{id}`,
+each `{host, state, since, until, by}`, state `waiting`, `allowed`, `blocked`
+or `refused`); `POST /sessions/{id}/sites` with `{host, approved_by,
+continue?}` allows one, and `POST /sessions/{id}/sites/block` with `{host,
+blocked_by}` keeps one blocked.
 
 Approvals are only offered to agents with `sessions: true`, no brokers (a
 site would be a way to send out what they read) and `max_concurrent: 1`

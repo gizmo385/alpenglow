@@ -766,14 +766,20 @@ class FakeRunner:
         self.runs: list[tuple[str, str]] = []
         self.sessions: list = []
         self.approved: list = []
+        self.denied: list = []
+        self.holds: list = []
         self.files: list = []
         self.profiles: list = []
 
     def set_approved(self, profile, hosts):
         self.approved.append(list(hosts))
 
-    def run(self, profile, prompt, run_id="", trigger="", on_step=None, files=None, session=None):
+    def set_denied(self, profile, hosts):
+        self.denied.append(list(hosts))
+
+    def run(self, profile, prompt, run_id="", trigger="", on_step=None, files=None, session=None, holds=None):
         self.prompts.append(prompt)
+        self.holds.append(holds)
         self.sessions.append(session)
         self.files.append(files)
         self.profiles.append(profile)
@@ -1017,7 +1023,7 @@ def test_a_busy_profile_doesnt_hold_up_others():
     order = []
 
     class SlowRunner(FakeRunner):
-        def run(self, profile, prompt, run_id="", trigger="", on_step=None, files=None, session=None):
+        def run(self, profile, prompt, run_id="", trigger="", on_step=None, files=None, session=None, holds=None):
             order.append(profile.name)
             return self.result
 
@@ -1470,6 +1476,8 @@ def test_proxy_of_an_agent_with_approvals_reads_them_from_its_tmpfs():
     egress_runner(c).ensure_egress(Profile(name="test", sessions=True))
     created = c.created[0]
     assert created["environment"]["APPROVED_FILE"] == "/approved/hosts"
+    assert created["environment"]["DENIED_FILE"] == "/approved/denied"
+    assert created["environment"]["HOLD_SECONDS"] == "60"
     assert "/approved" in created["tmpfs"]
     c2 = EgressContainers()
     egress_runner(c2).ensure_egress(Profile(name="test"))
@@ -1529,7 +1537,7 @@ def test_approving_a_site_for_a_session(tmp_path):
     run, _, _ = d.accept_manual("test", "Check the image", "chris")
     asyncio.run(d.handle_manual(run, "Check the image"))
     assert d.store.get(run.id).blocked == {"ghcr.io": 2}
-    assert "can allow it for this conversation" in r.prompts[-1] and r.sessions[-1].approved == ()
+    assert "waits up to a minute" in r.prompts[-1] and r.sessions[-1].approved == ()
 
     assert asyncio.run(d.approve_site(run.session_id, "GHCR.io", "chris")) == (200, "ghcr.io allowed for this conversation")
     assert r.approved == []  # nothing running, so it applies from the next run
@@ -1566,7 +1574,7 @@ def test_an_agent_without_approvals_refuses_them(tmp_path):
     run, _, _ = d.accept_manual("test", "hi", "chris")
     asyncio.run(d.handle_manual(run, "hi"))
     assert asyncio.run(d.approve_site(run.session_id, "ghcr.io", "chris"))[0] == 422
-    assert "can allow it" not in r.prompts[-1]
+    assert "waits up to a minute" not in r.prompts[-1]
 
 
 # ── pull requests from sessions ─────────────────────────────────────────────
@@ -1770,6 +1778,8 @@ def test_no_pull_requests_for_an_agent_without_a_repo(tmp_path):
     assert asyncio.run(d.pull_request(run.session_id, "chris"))[0] == 422
 
 
+
+
 def test_picking_a_model_for_a_run_and_a_conversation(tmp_path):
     from dispatcher.sessions import SessionFiles
 
@@ -1807,3 +1817,122 @@ def test_models_in_agent_yaml(tmp_path):
     (folder / "agent.yaml").write_text("models: ['opus; rm -rf /']\n")
     with pytest.raises(ValueError, match="isn't a model name"):
         config.load_agent(folder, {})
+
+
+# ── held sites ──────────────────────────────────────────────────────────────
+
+
+def test_site_holds_follow_the_proxy_and_the_answers():
+    from dispatcher.holds import SiteHolds
+
+    seen = []
+    h = SiteHolds(on_change=seen.append)
+    h.seen("hold", "pypi.org", "waiting for approval", "t0", "t60")
+    h.seen("hold", "pypi.org", "waiting for approval", "t1", "t61")  # a second request for it: no change
+    h.seen("hold", "evil.example", "waiting for approval", "t2", "t62")
+    h.seen("hold", "slow.example", "waiting for approval", "t3", "t63")
+    assert len(seen) == 3 and [s["state"] for s in seen[-1]] == ["waiting"] * 3
+    assert seen[-1][0] == {"host": "pypi.org", "state": "waiting", "since": "t0", "until": "t60", "by": None}
+    h.answer("pypi.org", "allowed", "chris")
+    h.seen("allow", "pypi.org", "151.101.0.223, approved for this conversation")  # the proxy agrees: no change
+    h.answer("evil.example", "blocked", "chris")
+    h.seen("deny", "slow.example", "no answer in time")
+    h.answer("nowhere.example", "allowed", "chris")  # never held: nothing to change
+    states = {s["host"]: (s["state"], s["by"]) for s in h.snapshot()}
+    assert states == {"pypi.org": ("allowed", "chris"), "evil.example": ("blocked", "chris"),
+                      "slow.example": ("refused", None)}
+    h.seen("hold", "late.example", "waiting for approval", "t9", "t69")
+    h.finish()
+    assert h.snapshot()[-1]["state"] == "refused"
+
+
+def test_the_runner_reads_held_sites_from_the_proxy_log():
+    import threading
+
+    from dispatcher.holds import SiteHolds
+
+    lines = [
+        ("2026-12-05T19:00:00.100000000Z", {"verdict": "allow", "host": "model api", "why": "POST /v1/messages"}),
+        ("2026-12-05T19:00:01.000000000Z", {"verdict": "hold", "host": "pypi.org:443", "why": "waiting for approval",
+                                             "until": "2026-12-05T19:01:01.000Z", "time": "2026-12-05T19:00:01.000Z"}),
+        ("2026-12-05T19:00:02.000000000Z", {"verdict": "hold", "host": "bad name!:443", "why": "waiting for approval"}),
+        ("2026-12-05T19:00:09.000000000Z", {"verdict": "allow", "host": "pypi.org:443",
+                                             "why": "151.101.0.223, approved for this conversation"}),
+    ]
+    raw = "\n".join(f"{t} {json.dumps(e)}" for t, e in lines).encode()
+    proxy = ProxyWithLogs(raw)
+    r = runner_with_proxy(proxy)
+    h = SiteHolds()
+    stop = threading.Event()
+    stop.set()  # one read, then stop
+    r._follow_proxy(Profile(name="test", sessions=True), 1000.0, h, stop, every=0)
+    assert h.snapshot() == [{"host": "pypi.org", "state": "allowed", "since": "2026-12-05T19:00:01.000Z",
+                             "until": "2026-12-05T19:01:01.000Z", "by": None}]
+    assert proxy.log_args["timestamps"] is True
+
+
+def test_blocked_hosts_count_every_kind_of_refusal():
+    lines = [
+        {"verdict": "deny", "host": "pypi.org:443", "why": "no answer in time"},
+        {"verdict": "deny", "host": "pypi.org:443", "why": "no answer earlier in this run"},
+        {"verdict": "deny", "host": "evil.example:443", "why": "kept blocked by a person"},
+        {"verdict": "hold", "host": "pypi.org:443", "why": "waiting for approval"},
+    ]
+    r = runner_with_proxy(ProxyWithLogs("\n".join(json.dumps(x) for x in lines).encode()))
+    assert r.blocked_hosts(Profile(name="test", sessions=True), 0, 1) == {"pypi.org": 2, "evil.example": 1}
+
+
+def test_held_sites_are_answered_during_a_run_and_a_late_allow_continues(tmp_path):
+    from dispatcher.sessions import SessionFiles
+
+    d, _, r = make(manual=True, sessions=True)
+    d.sessions = SessionFiles(tmp_path / "sessions")
+    r.result = JobResult("I need pypi.org.", False, 1, 0.01, session_id="c1", state=b"WS", blocked={"pypi.org": 1})
+    run, _, _ = d.accept_manual("test", "Install it", "chris")
+    asyncio.run(d.handle_manual(run, "Install it"))
+    holds = r.holds[-1]
+    assert holds is not None and run.session_id not in d.live_holds  # dropped once the run ended
+
+    # A run going, with two held sites: the answers reach the proxy and the prompt at once.
+    going, _, _ = d.accept_manual("test", "go on", "chris", run.session_id)
+    d.store.start(going.id)
+    from dispatcher.holds import SiteHolds
+
+    live = SiteHolds(on_change=lambda sites: d.store.set_holds(going.id, sites))
+    d.live_holds[run.session_id] = live
+    live.seen("hold", "pypi.org", "waiting for approval", "t0", "t60")
+    live.seen("hold", "evil.example", "waiting for approval", "t0", "t60")
+    assert asyncio.run(d.approve_site(run.session_id, "pypi.org", "chris"))[0] == 200
+    assert asyncio.run(d.block_site(run.session_id, "Evil.Example", "chris")) == (
+        200, "evil.example kept blocked for this conversation")
+    assert r.approved[-1] == ["pypi.org"] and r.denied[-1] == ["evil.example"]
+    assert {s["host"]: s["state"] for s in d.store.get(going.id).holds} == {"pypi.org": "allowed",
+                                                                         "evil.example": "blocked"}
+    assert asyncio.run(d.block_site(run.session_id, "x", "chris"))[0] == 422
+
+    # Blocking undoes an approval and the other way round; the next run starts with both lists.
+    assert asyncio.run(d.block_site(run.session_id, "pypi.org", "chris"))[0] == 200
+    assert asyncio.run(d.approve_site(run.session_id, "evil.example", "chris"))[0] == 200
+    assert [s["host"] for s in d.store.session_sites(run.session_id)] == ["evil.example"]
+    assert [s["host"] for s in d.store.session_blocked_sites(run.session_id)] == ["pypi.org"]
+    d.store.finish(going.id, failed=False, result="ok")
+    d.live_holds.clear()
+
+    with TestClient(create_app(d, SECRET, runs_token="t0k")) as client:
+        auth = {"Authorization": "Bearer t0k"}
+        body = client.get(f"/sessions/{run.session_id}", headers=auth).json()
+        assert [s["host"] for s in body["blocked_sites"]] == ["pypi.org"]
+        assert client.get(f"/runs/{going.id}", headers=auth).json()["holds"][0]["host"] == "pypi.org"
+        blocked = client.post(f"/sessions/{run.session_id}/sites/block", json={"host": "docs.rs", "blocked_by": "c"},
+                              headers=auth)
+        assert blocked.status_code == 200
+        # Allowed after the run ended, with continue: the conversation goes on by itself.
+        ok = client.post(f"/sessions/{run.session_id}/sites",
+                         json={"host": "pypi.org", "approved_by": "chris", "continue": True}, headers=auth).json()
+        assert ok["run"]
+        cont = d.store.get(ok["run"])
+        assert cont.session_id == run.session_id and cont.request == "pypi.org is allowed now. Carry on from where you stopped."
+        # Without continue, nothing starts.
+        assert client.post(f"/sessions/{run.session_id}/sites", json={"host": "docs.rs"},
+                           headers=auth).json()["run"] is None
+    assert r.sessions[-1].approved[-1] == "pypi.org" and "pypi.org" not in r.sessions[-1].denied
