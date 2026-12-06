@@ -12,10 +12,8 @@ adding an agent or changing one's egress, brokers or sessions:
 
 Where each part comes from:
   one lane per agent        claude-dispatcher/agents/*/agent.yaml
-  hosts in each proxy       its `egress` list
-  holds unknown sites       `sessions: true`, no brokers, max_concurrent 1
+  asks before new sites     `sessions: true`, no brokers, max_concurrent 1
                             (config.py Profile.approvals)
-  line to the brokers       its `brokers`
 
 The rest (the networks, the dispatcher's neighbours) is how jobs.py and
 claude-dispatcher/compose.yaml set things up, drawn by hand below.
@@ -31,7 +29,7 @@ import generate as g  # noqa: E402  (same style and drawing helpers as the serve
 
 C, a, box, rect, text, path, dot = g.C, g.a, g.box, g.rect, g.text, g.path, g.dot
 AGENTS = g.REPO / "claude-dispatcher" / "agents"
-PG, SIGNOZ, GREY, BAD = g.PROVIDER_STYLE["postgres"][0], "#6fb7f0", C["muted"], "#e05a5a"
+PG, SIGNOZ, GREY = g.PROVIDER_STYLE["postgres"][0], "#6fb7f0", C["muted"]
 CARD_W, CARD_H = 160, 30
 
 
@@ -61,20 +59,18 @@ def draw(agents):
     lane_w = (jx1 - jx0 - 32 - LANE_GAP * (len(agents) - 1)) / len(agents)
     lane_x = [jx0 + 16 + i * (lane_w + LANE_GAP) for i in range(len(agents))]
 
-    def proxy_lines(ag):
-        lines = [(h, C["ink"]) for h in ag["egress"]] or [("no egress hosts", C["muted"])]
-        if ag["brokers"]:
-            lines.append(("brokers: " + ", ".join(ag["brokers"]), GREY))
+    def proxy_note(ag):
+        """The one thing about an agent's proxy worth showing, if any."""
         if ag["holds"]:
-            lines.append(("asks before other sites (60 s)", C["pub"]))
-        return lines
+            return "asks before new sites", C["pub"]
+        return None
 
-    band_y, lane_y, proxy_y = 230, 290, 344
-    proxy_h = 34 + 15 * max(len(proxy_lines(ag)) for ag in agents) + 8
-    job_y = proxy_y + proxy_h + 44
-    lane_b = job_y + 56 + 46
+    band_y, lane_y = 230, 290
+    proxy_y, proxy_h = lane_y + 40, 52
+    job_y, job_h = proxy_y + proxy_h + 40, 34
+    lane_b = job_y + job_h + 20
     route_y = lane_b + 22
-    box_b = route_y + 26
+    box_b = max(route_y + 26, 690)
     server_b = box_b + 30
     H = server_b + 30
     cx = (jx0 + jx1) / 2
@@ -137,11 +133,7 @@ def draw(agents):
     # The dispatcher drives the job daemon through its rootless socket
     sock_y = py + CARD_H / 2
     path([(px + CARD_W, sock_y), (jx0 - 2, sock_y)], C["caddy"], 1.6, arrow=True)
-    text((px + CARD_W + jx0) / 2, sock_y - 26, "rootless", 11, C["muted"])
-    text((px + CARD_W + jx0) / 2, sock_y - 12, "Docker socket", 11, C["muted"])
-    text((px + CARD_W + jx0) / 2, sock_y + 22, "starts jobs,", 11, C["muted"])
-    text((px + CARD_W + jx0) / 2, sock_y + 36, "reads proxy logs,", 11, C["muted"])
-    text((px + CARD_W + jx0) / 2, sock_y + 50, "writes approvals", 11, C["muted"])
+    text((px + CARD_W + jx0) / 2, sock_y - 10, "Docker socket", 11, C["muted"])
 
     # The one network with a way out
     rect(jx0 + 16, band_y, jx1 - jx0 - 32, 36, C["pub"], C["card"], rx=6, sw=1.4)
@@ -150,51 +142,38 @@ def draw(agents):
     path([(cx, band_y), (cx, 72)], C["pub"], 1.6, arrow=True)
 
     # One lane per agent: its internal network, its proxy, its job
+    text(jx0 + 16, lane_b + 22, "One internal network per agent, with no route out except its proxy", 12, C["muted"],
+         anchor="start")
     for ag, x in zip(agents, lane_x):
         mx = x + lane_w / 2
         rect(x, lane_y, lane_w, lane_b - lane_y, C["card_line"], "#111d23", rx=10, sw=1.2)
-        text(x + 12, lane_y + 20, f"claude-jobs-{ag['name']}", 12, C["ink"], anchor="start", weight=600)
-        text(x + 12, lane_y + 36, "internal: no route out", 11, C["muted"], anchor="start")
-        # Proxy: on the lane's network and on claude-egress-out
+        text(x + 12, lane_y + 22, ag["name"], 13, C["ink"], anchor="start", weight=600)
         rect(x + 10, proxy_y, lane_w - 20, proxy_h, C["caddy"], C["card"], rx=5, sw=1.6)
-        text(x + 22, proxy_y + 22, f"claude-egress-{ag['name']}", 13, C["ink"], anchor="start", weight=600)
-        for i, (line, col) in enumerate(proxy_lines(ag)):
-            text(x + 22, proxy_y + 42 + 15 * i, line, 11, col, anchor="start")
+        note = proxy_note(ag)
+        text(mx, proxy_y + (22 if note else 31), "Egress proxy", 13, C["ink"], weight=600)
+        if note:
+            text(mx, proxy_y + 40, note[0], 11, note[1])
         ox = x + lane_w - 28  # clear of the lane's name
         path([(ox, proxy_y), (ox, band_y + 38)], C["pub"], 1.6, arrow=True)
-        # Job
-        box(x + 24, job_y, lane_w - 48, 56, "", C["card_line"], 13)
-        text(mx, job_y + 24, "Job container", 13, C["ink"], weight=600)
-        text(mx, job_y + 42, "conversation" if ag["sessions"] else "one-off runs", 11, C["muted"])
+        box(x + 24, job_y, lane_w - 48, job_h, "Job", C["card_line"], 13)
         path([(mx, job_y), (mx, proxy_y + proxy_h + 2)], C["caddy"], 1.4, arrow=True)
-        text(mx + 6, job_y - 16, "HTTPS_PROXY", 10.5, C["muted"], anchor="start")
-        # Anything else: no route
-        path([(mx, job_y + 56), (mx, lane_b - 16)], BAD, 1.4, "4 3")
-        a(f'<path d="M{mx - 6:g},{lane_b - 22:g} l12,12 M{mx + 6:g},{lane_b - 22:g} l-12,12" '
-          f'stroke="{BAD}" stroke-width="2"/>')
 
-    # Proxies of agents with brokers reach them over a unix socket
-    for ag, x in zip(agents, lane_x):
-        if ag["brokers"]:
-            sx = x - LANE_GAP / 2
-            y_mid = proxy_y + proxy_h - 12
-            path([(x + 10, y_mid), (sx, y_mid), (sx, route_y), (jx0 - 12, route_y), (jx0 - 12, bx_mid := by + CARD_H / 2),
-                  (bx + CARD_W, bx_mid)], GREY, 1.4, "5 3", arrow=True)
-            text(jx0 - 18, route_y - 8, "broker socket", 11, C["muted"], anchor="end")
+    # The brokers' socket, which the job daemon mounts into the proxies of agents granted brokers
+    sy = by + CARD_H / 2
+    path([(jx0 - 2, sy), (bx + CARD_W + 2, sy)], GREY, 1.4, "5 3", arrow=True)
+    text((bx + CARD_W + jx0) / 2, sy - 10, "broker socket", 11, C["muted"])
 
     # Key
     kx, ky = 64, 596
     text(kx, ky, "Key", 14, C["muted"], anchor="start", weight=600)
     for j, (col, dash, label) in enumerate([
-        (C["pub"], None, "Out to the internet (HTTPS CONNECT only)"),
-        (C["caddy"], None, "Job to its proxy, dispatcher to the job daemon"),
-        (BAD, "4 3", "Anything else: no route"),
-        (GREY, "5 3", "Unix socket to the brokers"),
+        (C["pub"], None, "To the internet, allowed hosts only"),
+        (C["caddy"], None, "Job traffic and the Docker socket"),
+        (GREY, "5 3", "Broker socket"),
     ]):
         y = ky + 22 + j * 22
         path([(kx, y - 4), (kx + 34, y - 4)], col, 1.6, dash)
         text(kx + 44, y, label, 12, C["ink"], anchor="start")
-    text(kx, ky + 22 * 5 + 4, "Every proxy also relays the model API and telemetry.", 11, C["muted"], anchor="start")
     a("</svg>")
     return "\n".join(g.out) + "\n"
 
