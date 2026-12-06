@@ -28,25 +28,17 @@ CARD_W, CARD_H = 160, 30
 def draw():
     W = 1500
     LANE_GAP = 16
-    LANES = ["Agent A", "Agent B", None]  # None: the "and so on" lane
+    LANES = ["Agent A", "Agent B", "Agent C"]
     jx0, jx1 = 560, W - 40  # the job daemon box
     lane_w = (jx1 - jx0 - 32 - LANE_GAP * (len(LANES) - 1)) / len(LANES)
     lane_x = [jx0 + 16 + i * (lane_w + LANE_GAP) for i in range(len(LANES))]
 
     band_y, lane_y = 230, 290
-    proxy_y, proxy_h = lane_y + 40, 52
-    job_y, job_h = proxy_y + proxy_h + 40, 34
-    lane_b = job_y + job_h + 20
-    rules_y = lane_b + 28
-    RULES = [
-        "Allowed hosts: a CONNECT tunnel; TLS stays end to end, so no CA",
-        "Model API: relayed, with the job's run token swapped for the real one",
-        "Other sites: refused, or held up to 60 s while a person decides",
-        "Never a LAN, loopback or Tailnet address, whatever the name",
-        "Every decision logged; the dispatcher reads the log",
-    ]
-    rules_b = rules_y + 34 + 18 * len(RULES) + 8
-    box_b = max(rules_b + 40, 690)
+    box_b = 690
+    lane_b = box_b - 40
+    proxy_y, proxy_h = lane_y + 44, 44
+    job_h = 34
+    job_y = lane_b - 24 - job_h
     server_b = box_b + 30
     H = server_b + 30
     cx = (jx0 + jx1) / 2
@@ -117,29 +109,15 @@ def draw():
     text(jx1 - 32, band_y + 23, "internet access", 12, C["muted"], anchor="end")
     path([(cx, band_y), (cx, 72)], C["pub"], 1.6, arrow=True)
 
-    # One lane per agent, all the same shape
+    # One lane (internal network) per agent
     for name, x in zip(LANES, lane_x):
         mx = x + lane_w / 2
-        if name is None:
-            rect(x, lane_y, lane_w, lane_b - lane_y, C["card_line"], rx=10, sw=1.2, dash="6 4")
-            text(mx, (lane_y + lane_b) / 2 - 4, "one per agent", 13, C["muted"])
-            text(mx, (lane_y + lane_b) / 2 + 14, "same shape", 11, C["muted"])
-            continue
         rect(x, lane_y, lane_w, lane_b - lane_y, C["card_line"], "#111d23", rx=10, sw=1.2)
-        text(x + 12, lane_y + 22, name, 13, C["ink"], anchor="start", weight=600)
-        text(x + lane_w - 12, lane_y + 22, "internal network", 11, C["muted"], anchor="end")
-        box(x + 10, proxy_y, lane_w - 20, proxy_h, "Egress proxy", C["caddy"], 13, weight=600)
-        ox = x + lane_w - 40
-        path([(ox, proxy_y), (ox, band_y + 38)], C["pub"], 1.6, arrow=True)
-        box(x + 24, job_y, lane_w - 48, job_h, "Job", C["card_line"], 13)
+        text(x + 12, lane_y + 24, name, 13, C["ink"], anchor="start", weight=600)
+        box(x + 16, proxy_y, lane_w - 32, proxy_h, "Egress proxy", C["caddy"], 13, weight=600)
+        path([(mx, proxy_y), (mx, band_y + 38)], C["pub"], 1.6, arrow=True)
+        box(x + 32, job_y, lane_w - 64, job_h, "Job", C["card_line"], 13)
         path([(mx, job_y), (mx, proxy_y + proxy_h + 2)], C["caddy"], 1.4, arrow=True)
-
-    # What every proxy does, said once
-    rect(jx0 + 16, rules_y, jx1 - jx0 - 32, rules_b - rules_y, C["caddy"], C["card"], rx=6, sw=1.2, dash="4 3")
-    text(jx0 + 32, rules_y + 24, "Every egress proxy", 13, C["ink"], anchor="start", weight=600)
-    for i, rule in enumerate(RULES):
-        text(jx0 + 32, rules_y + 46 + 18 * i, rule, 12, C["ink"], anchor="start")
-    text(jx1 - 32, rules_y + 24, "A job has no route anywhere else", 12, C["muted"], anchor="end")
 
     # The brokers' socket, which the job daemon mounts into the proxies of agents granted brokers
     sy = by + CARD_H / 2
