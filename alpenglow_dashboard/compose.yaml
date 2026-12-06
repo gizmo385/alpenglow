@@ -66,8 +66,9 @@ services:
     profiles: [discord]
     networks:
       # Its own network, shared only with the dispatcher and the dashboard,
-      # so nothing else (Vikunja, the tracker's bot on board) can reach the
-      # routes it uses. Not internal: Discord itself is reached over the
+      # so nothing else on the server can reach the bot. (The dashboard and
+      # the dispatcher are still on board too, so their routes for it stay
+      # behind its tokens.) Not internal: Discord itself is reached over the
       # gateway (an outbound websocket), so nothing listens.
       - agents-bot
 

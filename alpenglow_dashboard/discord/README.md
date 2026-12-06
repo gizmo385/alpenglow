@@ -133,8 +133,9 @@ doesn't:
   the proxy holds a site for them to answer.
 
 The bot is only on its own `agents-bot` network, with the dispatcher and
-the dashboard, so nothing else on the server can reach it or the routes it
-uses. It holds the Discord bot token and the two (or three, with Apply to
+the dashboard, so nothing else on the server can reach it. The dashboard and
+the dispatcher are still on `board` as well, so the routes the bot calls stay
+behind its tokens. It holds the Discord bot token and the two (or three, with Apply to
 server) API tokens, nothing else: no
 Docker socket, no database, read-only root, no capabilities. It needs the
 Message Content intent to read replies in conversation threads. It ignores
