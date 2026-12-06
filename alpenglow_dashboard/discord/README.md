@@ -59,7 +59,7 @@ to you by someone else, tying their Discord account to your login.
 ### Conversations
 
 An agent with `sessions: true` answers in a thread. The channel gets the
-quoted question with a **Dashboard** link to the conversation, and a thread
+question as written (not quoted) with a **Dashboard** link to the conversation, and a thread
 opens off it. Each answer goes in the thread, without the question quoted
 again, with the same footer. Every message anyone linked posts in the
 thread is the next turn of the same session, started as them. A message

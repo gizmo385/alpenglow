@@ -308,7 +308,7 @@ class AgentsBot(discord.Client):
         return sent
 
     async def open_conversation(self, interaction: discord.Interaction, run_id: str, agent: str, request: str) -> None:
-        """The quoted question in the channel, and a thread off it for the
+        """The question in the channel, and a thread off it for the
         answers and every reply after."""
         await interaction.response.send_message(render.starter(agent, request), view=conversation_view(self.cfg, run_id),
                                                 suppress_embeds=True, allowed_mentions=NO_MENTIONS)

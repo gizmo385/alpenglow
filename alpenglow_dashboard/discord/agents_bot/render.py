@@ -218,8 +218,17 @@ def hold_text(hold: dict) -> str:
 
 
 def starter(agent: str, request: str) -> str:
-    """The channel message a conversation's thread hangs off."""
-    return f"{header(request)}\n-# {activity.escape(agent)} · the conversation is in the thread below"
+    """The channel message a conversation's thread hangs off: the question
+    as written (not quoted, it's all there is above the subtext)."""
+    sub = f"\n-# {activity.escape(agent)} · the conversation is in the thread below"
+    text = activity.escape(request.strip())
+    room = 1900 - len(sub)
+    if len(text) > room:
+        text = text[: room - 1]
+        if (len(text) - len(text.rstrip("\\"))) % 2:  # cut between an escape and its character
+            text = text[:-1]
+        text = text.rstrip() + "…"
+    return text + sub
 
 
 def thread_name(request: str) -> str:
