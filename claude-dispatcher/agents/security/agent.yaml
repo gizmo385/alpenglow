@@ -5,6 +5,9 @@
 # upgrade: fixing stays with a person.
 description: Assesses one service's open CVE findings, or answers a security question. Read-only tools and a copy of the alpenglow repo.
 tools: [WebSearch, WebFetch, Read, Grep, Glob]
+# Models a person may pick for a run or a conversation (Run modal, /agents
+# model in a thread). Unset model: Claude Code\'s default, Sonnet.
+models: [sonnet, opus, haiku]
 egress:
   - github.com              # advisories, fix commits, our compose files
   - githubusercontent.com

@@ -86,6 +86,15 @@ ALTER TABLE runs ADD COLUMN IF NOT EXISTS blocked JSONB;
 -- The pull request opened from a session's changes (github_app.py).
 ALTER TABLE sessions ADD COLUMN IF NOT EXISTS pr_number INTEGER;
 ALTER TABLE sessions ADD COLUMN IF NOT EXISTS pr_url TEXT;
+-- How many pull requests came before the current one (merged or closed), for
+-- the next one's branch name; and whether the next run should tag the repo
+-- copy as what the pull request was made from.
+ALTER TABLE sessions ADD COLUMN IF NOT EXISTS pr_round INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE sessions ADD COLUMN IF NOT EXISTS pr_mark BOOLEAN NOT NULL DEFAULT FALSE;
+-- The model a person picked for a run, and for a conversation's next turns
+-- (NULL: the agent's own).
+ALTER TABLE runs ADD COLUMN IF NOT EXISTS model TEXT;
+ALTER TABLE sessions ADD COLUMN IF NOT EXISTS model TEXT;
 -- Sites someone approved on a run's page, for that conversation only.
 CREATE TABLE IF NOT EXISTS session_sites (
     session_id  TEXT NOT NULL REFERENCES sessions (id) ON DELETE CASCADE,
@@ -102,7 +111,7 @@ MAX_STEPS = 400
 COLUMNS = (
     "id", "profile", "trigger", "task_id", "title", "requested_by", "status", "created_at",
     "started_at", "finished_at", "turns", "cost_usd", "verdict", "result", "repo", "session_id", "request",
-    "changes", "blocked",
+    "changes", "blocked", "model",
 )
 CHANGES_MAX_CHARS = 1_000_000
 
@@ -136,6 +145,7 @@ class Run:
     request: str | None = None
     changes: str | None = None
     blocked: dict[str, int] | None = None
+    model: str | None = None
 
     def to_json(self, with_result: bool = True) -> dict:
         d = {k: _iso(v) for k, v in asdict(self).items()}
@@ -156,6 +166,9 @@ class Session:
     state_bytes: int | None = None
     pr_number: int | None = None
     pr_url: str | None = None
+    pr_round: int = 0
+    pr_mark: bool = False
+    model: str | None = None
 
     def to_json(self) -> dict:
         return {k: _iso(v) for k, v in asdict(self).items()}
@@ -275,7 +288,21 @@ class Store:
         )
 
     def set_pull_request(self, session_id: str, number: int, url: str) -> None:
-        self._execute("UPDATE sessions SET pr_number = %s, pr_url = %s WHERE id = %s", (number, url, session_id))
+        """A pull request was opened or updated: the next run tags the repo
+        copy as what it was made from."""
+        self._execute("UPDATE sessions SET pr_number = %s, pr_url = %s, pr_mark = TRUE WHERE id = %s",
+                      (number, url, session_id))
+
+    def set_session_model(self, session_id: str, model: str | None) -> None:
+        self._execute("UPDATE sessions SET model = %s WHERE id = %s", (model, session_id))
+
+    def pull_request_marked(self, session_id: str) -> None:
+        self._execute("UPDATE sessions SET pr_mark = FALSE WHERE id = %s", (session_id,))
+
+    def next_pull_request(self, session_id: str) -> None:
+        """The pull request was merged or closed: the next one is new."""
+        self._execute("UPDATE sessions SET pr_number = NULL, pr_url = NULL, pr_mark = FALSE, "
+                      "pr_round = pr_round + 1 WHERE id = %s", (session_id,))
 
     def session_runs(self, session_id: str) -> list[Run]:
         """A session's runs, oldest first."""

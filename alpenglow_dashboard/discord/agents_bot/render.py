@@ -176,6 +176,8 @@ def run_messages(agent: str, request: str, run: dict, steps: list[dict],
     ``quote=False`` leaves the question out, for a reply in a conversation's
     thread, where the person's own message is right above it."""
     head = header(request) if quote else ""
+    if run.get("model"):
+        agent = f"{agent} · {run['model']}"
     if run.get("status") not in ("done", "failed"):
         live = status_line(agent, steps, run.get("status", "queued"))
         return ["\n".join([head, live]) if head else live], None

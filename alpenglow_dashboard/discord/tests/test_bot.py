@@ -28,19 +28,25 @@ class FakeDispatcher:
 
     async def agents(self):
         return [{"name": "upgrade", "description": "Assesses one image upgrade", "sessions": False,
-                 "triggers": {"manual": True}},
-                {"name": "assistant", "description": "Talks", "sessions": True, "triggers": {"manual": True}}]
+                 "triggers": {"manual": True}, "models": ["sonnet", "opus"]},
+                {"name": "assistant", "description": "Talks", "sessions": True, "triggers": {"manual": True},
+                 "models": ["sonnet", "opus", "haiku"]}]
 
-    async def start(self, agent, request, requested_by, session=None):
-        self.started.append((agent, request, requested_by, session))
+    async def start(self, agent, request, requested_by, session=None, model=None):
+        self.started.append((agent, request, requested_by, session) + ((model,) if model else ()))
         return "run1"
 
     async def run(self, run_id):
-        return {"id": run_id, "profile": "assistant", "session_id": "abcdef012345", "status": "done"}
+        return {"id": run_id, "profile": "assistant", "session_id": "abcdef012345", "status": "done",
+                "changes": await self.run_changes(run_id)}
 
     async def session(self, session_id):
         return {"session": {"id": session_id, "pr_number": None}, "pull_requests": True,
-                "runs": [{"id": "run1", "status": "done", "request": "Fix the flaky test\nmore"}]}
+                "runs": [{"id": "run1", "status": "done", "request": "Fix the flaky test\nmore"},
+                         {"id": "run2", "status": "done", "request": "and the README"}]}
+
+    async def run_changes(self, run_id):
+        return {"run1": "diff --git a/x b/x", "run2": "diff --git a/x b/x"}.get(run_id)
 
 
 class FakeResponse:
@@ -95,7 +101,9 @@ async def test_modal_lists_every_manual_agent_and_serialises():
     payload = modal.to_dict()
     assert payload["title"] == "Run an agent"
     kinds = [c["type"] for c in payload["components"]]
-    assert kinds == [18, 18]  # two Labels: the agent select and the prompt
+    assert kinds == [18, 18, 18]  # Labels: the agent select, the prompt, the model
+    model = payload["components"][2]["component"]
+    assert [o["value"] for o in model["options"]] == ["sonnet", "opus", "haiku"] and model["required"] is False
     assert payload["components"][1]["component"]["value"] == "> quoted\n\n"
 
 
@@ -168,11 +176,20 @@ async def test_threads_that_arent_conversations_and_bots_are_ignored():
 
 async def test_answer_with_changes_offers_a_pull_request():
     b = bot(Person("chris@acbc.house", is_admin=True))
-    view = await b.answer_view("run1", "abcdef012345", {"status": "done", "changes": "diff --git a/x b/x"})
+    view, changed = await b.answer_view("run1", "abcdef012345", {"status": "done", "changes": "diff --git a/x b/x"})
     pr = view.children[0]
-    assert pr.label == "Open pull request" and pr.custom_id == f"{PR_PREFIX}abcdef012345"
-    plain = await b.answer_view("run1", "abcdef012345", {"status": "done", "changes": None})
-    assert [c.label for c in plain.children] == ["Steps", "Dashboard"]
+    assert changed and pr.label == "Open pull request" and pr.custom_id == f"{PR_PREFIX}abcdef012345"
+    plain, changed = await b.answer_view("run1", "abcdef012345", {"status": "done", "changes": None})
+    assert not changed and [c.label for c in plain.children] == ["Steps", "Dashboard"]
+
+
+async def test_a_turn_that_changed_nothing_new_has_no_diff_or_button():
+    b = bot(Person("chris@acbc.house", is_admin=True))
+    # run2's diff is the same as run1's: it only talked.
+    view, changed = await b.answer_view("run2", "abcdef012345", {"status": "done", "changes": "diff --git a/x b/x"})
+    assert not changed and [c.label for c in view.children] == ["Steps", "Dashboard"]
+    view, changed = await b.answer_view("run2", "abcdef012345", {"status": "done", "changes": "diff --git a/y b/y"})
+    assert changed and view.children[0].label == "Open pull request"
 
 
 async def test_pull_request_button_opens_a_modal_with_the_first_ask_as_title():
@@ -206,3 +223,22 @@ def test_agent_descriptions_fit_discords_100_characters_without_a_cut_word():
     cut = option_description(one)
     assert len(cut) <= 100 and cut.endswith("word…")
     assert option_description("Short.") == "Short." and option_description("") is None
+
+
+async def test_switching_the_model_in_a_thread_applies_to_the_next_reply():
+    b = bot(Person("chris@acbc.house", is_admin=True))
+    thread = FakeThread(7)
+    b.threads[7] = Conversation("abcdef012345", "assistant")
+    b.spawn = lambda coro: coro.close()
+    i = interaction()
+    i.channel = thread
+    await b.switch_model(i, "gpt-9")
+    assert "can't use gpt-9" in i.response.sent[0][0] and i.response.sent[0][1]["ephemeral"]
+    i = interaction()
+    i.channel = thread
+    await b.switch_model(i, "opus")
+    assert "**opus**" in i.response.sent[0][0]
+    await b.on_message(FakeMessage(thread, content="go deeper"))
+    await b.on_message(FakeMessage(thread, content="and again"))
+    assert b.dispatcher.started == [("assistant", "go deeper", "chris@acbc.house", "abcdef012345", "opus"),
+                                    ("assistant", "and again", "chris@acbc.house", "abcdef012345")]
