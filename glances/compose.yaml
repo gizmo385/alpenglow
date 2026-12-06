@@ -15,7 +15,7 @@ services:
       # fs). The API has no auth, and host process command lines can carry
       # secrets (it once served Kopia's password), so no `pid: host`: it only
       # sees its own process. --disable-process still leaves the endpoint up.
-      - "GLANCES_OPT=-w --disable-webui --disable-process"
+      - "GLANCES_OPT=-w -B 0.0.0.0 --disable-webui --disable-process"
     networks:
       # Only so the dashboard can reach the API at glances:61208; no Caddy route.
       - caddy
