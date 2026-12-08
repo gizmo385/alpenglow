@@ -73,6 +73,43 @@ services:
     labels:
       socket-proxy.allow.get.export-image: '(/v[0-9.]+)?/images/(get|.+/get)'
 
+  # Only what the proving broker uses to run proving stacks
+  # (claude-dispatcher/app/dispatcher/proving): pull and build images, create,
+  # start, restart, remove and read the logs of containers, and create and
+  # remove networks and volumes. Creating containers is still root-equivalent
+  # (no proxy can tell a privileged container from a normal one), so the
+  # broker's code is what keeps it to proving stacks. Left out, so a bug there
+  # has less room: exec, copying files in or out of containers, attaching,
+  # connecting containers to other networks, commit, swarm, plugins, secrets
+  # and system-wide prune.
+  docker-proving:
+    environment:
+      DOCKER_HOST: tcp://docker-proxy:2375
+    networks:
+      - docker-proxy
+    labels:
+      socket-proxy.allow.head.ping: '(/v[0-9.]+)?/_ping'
+      socket-proxy.allow.get.ping: '(/v[0-9.]+)?/_ping'
+      socket-proxy.allow.get.version: '(/v[0-9.]+)?/version'
+      socket-proxy.allow.get.list-containers: '(/v[0-9.]+)?/containers/json'
+      socket-proxy.allow.get.inspect-container: '(/v[0-9.]+)?/containers/[^/]+/json'
+      socket-proxy.allow.get.container-logs: '(/v[0-9.]+)?/containers/[^/]+/logs'
+      socket-proxy.allow.post.create-container: '(/v[0-9.]+)?/containers/create'
+      socket-proxy.allow.post.start-container: '(/v[0-9.]+)?/containers/[^/]+/(start|restart|stop)'
+      socket-proxy.allow.delete.remove-container: '(/v[0-9.]+)?/containers/[^/]+'
+      socket-proxy.allow.get.list-images: '(/v[0-9.]+)?/images/json'
+      socket-proxy.allow.get.inspect-image: '(/v[0-9.]+)?/images/.+/json'
+      socket-proxy.allow.post.pull-image: '(/v[0-9.]+)?/images/create'
+      socket-proxy.allow.post.build-image: '(/v[0-9.]+)?/build'
+      socket-proxy.allow.delete.remove-image: '(/v[0-9.]+)?/images/.+'
+      socket-proxy.allow.get.list-networks: '(/v[0-9.]+)?/networks'
+      socket-proxy.allow.get.inspect-network: '(/v[0-9.]+)?/networks/[^/]+'
+      socket-proxy.allow.post.create-network: '(/v[0-9.]+)?/networks/create'
+      socket-proxy.allow.delete.remove-network: '(/v[0-9.]+)?/networks/[^/]+'
+      socket-proxy.allow.get.list-volumes: '(/v[0-9.]+)?/volumes'
+      socket-proxy.allow.post.create-volume: '(/v[0-9.]+)?/volumes/create'
+      socket-proxy.allow.delete.remove-volume: '(/v[0-9.]+)?/volumes/[^/]+'
+
   # Everything, including creating containers: root-equivalent on the host.
   # Only for the dashboard (docker compose up/pull/restart), which sits behind
   # Keycloak's Admin group.

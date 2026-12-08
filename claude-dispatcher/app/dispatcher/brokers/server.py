@@ -39,7 +39,7 @@ from fastapi.concurrency import run_in_threadpool
 
 from .. import config as config_mod
 from ..config import Config, Profile
-from . import docker_read, policy, signoz, tokens
+from . import docker_read, policy, proving, signoz, tokens
 
 log = logging.getLogger("brokers")
 
@@ -107,7 +107,7 @@ def handle_rpc(state: State, broker: str, profile: Profile, run_id: str, msg: di
         usage, why = state.budgets.begin(run_id)
         if usage is None:
             log.warning(json.dumps({"run": run_id, "agent": profile.name, "broker": broker, "tool": name,
-                                    "args": args, "refused": why}, default=str))
+                                    "args": _logged_args(broker, args), "refused": why}, default=str))
             return _rpc_result(rid, {"content": [{"type": "text", "text": why}], "isError": True})
         try:
             text, is_error = tool.run(profile, args), False
@@ -121,7 +121,7 @@ def handle_rpc(state: State, broker: str, profile: Profile, run_id: str, msg: di
             text = policy.UNTRUSTED_NOTE + text
         text = state.budgets.end(usage, text)
         log.info(json.dumps({"run": run_id, "agent": profile.name, "broker": broker, "tool": name,
-                             "args": args, "error": is_error, "chars": len(text)}, default=str))
+                             "args": _logged_args(broker, args), "error": is_error, "chars": len(text)}, default=str))
         return _rpc_result(rid, {"content": [{"type": "text", "text": text}], "isError": is_error})
     return _rpc_error(rid, -32601, f"method {method!r} isn't supported")
 
@@ -132,7 +132,15 @@ BROKER_INSTRUCTIONS = {
               "numbers, find a metric with `metric_names` and summarise it with `metrics`.",
     "docker": "Read-only access to the home server's containers on the main Docker daemon: list them, inspect "
               "one (environment variables are removed), and read its recent logs.",
+    "proving": "Start throwaway trials of a service (proving stacks) at https://<name>.proving.acbc.house from a "
+               "compose file, then check on them, read their logs and take them down. `up` returns the URL. "
+               "Trials reach the internet but not the home network, and expire on their own.",
 }
+
+# Which brokers this process serves (BROKERS, comma-separated). The read-only
+# ones run in the `brokers` service; the proving broker, which can create
+# containers, runs alone in `proving-broker` with its own socket.
+DEFAULT_BROKERS = "signoz,docker"
 
 
 class RunTable:
@@ -164,11 +172,19 @@ class RunTable:
         return None
 
 
-def build_brokers() -> dict[str, dict[str, Tool]]:
-    return {
-        "signoz": {t.name: t for t in signoz.tools(Tool, ToolError)},
-        "docker": {t.name: t for t in docker_read.tools(Tool, ToolError)},
-    }
+def build_brokers(enabled: str = DEFAULT_BROKERS) -> dict[str, dict[str, Tool]]:
+    makers = {"signoz": signoz.tools, "docker": docker_read.tools, "proving": proving.tools}
+    names = [n.strip() for n in enabled.split(",") if n.strip()]
+    if unknown := [n for n in names if n not in makers]:
+        raise ValueError(f"BROKERS: no broker {', '.join(unknown)}")
+    return {n: {t.name: t for t in makers[n](Tool, ToolError)} for n in names}
+
+
+def _logged_args(broker: str, args: dict) -> dict:
+    """Arguments as logged: a proving stack's files by path and size only."""
+    if broker == "proving" and isinstance(args.get("files"), dict):
+        return {**args, "files": {str(k): len(str(v)) for k, v in args["files"].items()}}
+    return args
 
 
 def create_app(state: State | None = None) -> FastAPI:
@@ -181,9 +197,11 @@ def create_app(state: State | None = None) -> FastAPI:
                 cfg=config_mod.load(Path(os.environ.get("AGENTS_PATH", "/config/agents"))),
                 secret=os.environ.get("BROKER_SECRET", ""),
                 run_lookup=RunTable().lookup,
-                brokers=build_brokers(),
+                brokers=build_brokers(os.environ.get("BROKERS", DEFAULT_BROKERS)),
                 budgets=policy.Budgets(),
             )
+            if "proving" in holder["state"].brokers:
+                proving.start_reaper()
             if not holder["state"].secret:
                 log.error("BROKER_SECRET isn't set: every call will be refused")
         yield

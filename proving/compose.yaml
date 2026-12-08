@@ -1,0 +1,41 @@
+# The proving ingress: a second caddy-docker-proxy that reads only `proving`
+# labels and sits on the `proving` network, so trials never touch the main
+# Caddy (a trial that could reach it could ask it for any internal site). The
+# main Caddy forwards *.proving.acbc.house here (caddy/conf/Caddyfile).
+# See README.md.
+services:
+  proving-ingress:
+    build: ../caddy
+    container_name: proving-ingress
+    # Reads container labels via /services/docker-proxy (read-only).
+    extends:
+      file: ../docker-proxy/profiles.yaml
+      service: docker-read
+    restart: unless-stopped
+    environment:
+      CADDY_DOCKER_LABEL_PREFIX: proving
+      CADDY_INGRESS_NETWORKS: proving
+    command: ["caddy", "docker-proxy", "--caddyfile-path", "/etc/caddy/Caddyfile"]
+    volumes:
+      - ./ingress.Caddyfile:/etc/caddy/Caddyfile:ro
+      - ingress_data:/data
+      - ingress_config:/config
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges]
+    mem_limit: 256m
+    networks:
+      - proving
+      - caddy
+      - docker-proxy
+
+volumes:
+  ingress_data:
+  ingress_config:
+
+networks:
+  proving:
+    external: true
+  caddy:
+    external: true
+  docker-proxy:
+    external: true

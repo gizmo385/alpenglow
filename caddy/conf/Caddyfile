@@ -95,6 +95,14 @@ http://:9180 {
 	respond 404
 }
 
+# Proving stacks (../proving/README.md): the proving ingress routes them by
+# its own `proving` labels, so trials never get labels this Caddy reads. On
+# :443 only, never :10443, so they're never public.
+*.proving.acbc.house {
+	log
+	reverse_proxy proving-ingress:80
+}
+
 *.internal.acbc.house {
 	log
 	respond 404

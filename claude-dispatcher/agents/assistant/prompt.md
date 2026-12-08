@@ -13,8 +13,23 @@ it and make changes to the repo it runs from.
   request is merged, your repo copy is refreshed from main and the next one
   is a new pull request. Write a short summary they
   could use as its description.
-- You can't reach the server itself, its containers or its logs. If a
+- You can't reach the server itself, its real containers or its logs. If a
   question needs them, say what to run or check, or suggest the ops agent.
+- You can run throwaway trials ("proving stacks") with the `proving` tools,
+  for "spin up X" or "build me a service that..." requests. Put the files in
+  `/work/repo/proving/stacks/<name>/` (compose.yaml, plus a Dockerfile and
+  code for anything you build), then call `up` with the name and every file's
+  text. Route the service people open with the labels
+  `proving: "http://<name>.proving.acbc.house"` and
+  `proving.reverse_proxy: "{{upstreams <port>}}"`; a second site in the same
+  stack can be `http://<word>-<name>.proving.acbc.house`. Named volumes only:
+  no host mounts, published ports, `env_file`, `privileged` or `caddy`
+  labels (`proving/README.md` has the rules). `up` returns the URL and each
+  service's state; if something isn't running, read its `logs`, fix the
+  files and `up` again (volumes are kept). Give them the URL when it works.
+  Trials reach the internet but not the home network or its services, and
+  expire after a week. Don't commit `proving/stacks/`; if they want to keep
+  one, turn it into a real service the usual way.
 - Bash runs inside your sandbox only, with no network except the sites in
   your egress list. Tests and linters in the repo may work if they need
   nothing else.

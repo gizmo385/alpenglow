@@ -1,0 +1,11 @@
+# The proving ingress (compose.yaml). Sites come from proving stacks'
+# `proving` labels; the main Caddy terminates TLS and forwards
+# *.proving.acbc.house here as plain HTTP.
+{
+	auto_https off
+	admin localhost:2019
+}
+
+:80 {
+	respond "There's no proving stack at this address." 404
+}

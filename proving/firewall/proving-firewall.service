@@ -1,0 +1,15 @@
+# Installed by ../setup-network-and-firewall.sh. See proving-firewall.sh.
+[Unit]
+Description=Firewall rules for proving stacks
+After=docker.service
+Requires=docker.service
+PartOf=docker.service
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/usr/local/sbin/proving-firewall start
+ExecStop=/usr/local/sbin/proving-firewall stop
+
+[Install]
+WantedBy=multi-user.target docker.service

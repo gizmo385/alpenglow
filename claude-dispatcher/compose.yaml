@@ -92,6 +92,45 @@ services:
       - signoz-network
       - postgres
 
+  # The proving broker (app/dispatcher/brokers/proving.py): starts, checks on
+  # and takes down proving stacks for agents granted it, and reaps expired
+  # ones. It can create containers, so it's kept apart from the read-only
+  # brokers above: its own process and socket (proving.sock, next to
+  # broker.sock), and the docker-proving profile. Same uid, env file and
+  # database role as the brokers, for the run-table check.
+  proving-broker:
+    extends:
+      file: ../docker-proxy/profiles.yaml
+      service: docker-proving
+    build: ./app
+    restart: unless-stopped
+    command: ["/app/.venv/bin/uvicorn", "dispatcher.brokers.server:app", "--uds", "/run/brokers/proving.sock",
+              "--no-access-log"]
+    user: "${BROKERS_UID:?set BROKERS_UID in .env}:${BROKERS_UID:?set BROKERS_UID in .env}"
+    env_file:
+      - path: .brokers_env
+        required: true
+    environment:
+      BROKERS: proving
+      AGENTS_PATH: /config/agents
+      PGHOST: postgres.postgres
+      PGDATABASE: claude_dispatcher
+      PGUSER: claude_brokers
+      PROVING_DOMAIN: proving.acbc.house
+      # PROVING_DNS (the server's LAN IP, for Pi-hole) comes from .brokers_env.
+    volumes:
+      - ./agents:/config/agents:ro
+      - /var/lib/claude-brokers:/run/brokers
+    read_only: true
+    tmpfs: [/tmp]
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges]
+    mem_limit: 256m
+    pids_limit: 64
+    networks:
+      - docker-proxy
+      - postgres
+
 networks:
   board:
     external: true

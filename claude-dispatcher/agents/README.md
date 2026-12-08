@@ -52,7 +52,7 @@ inputs:
     ref: main                        # optional: branch, tag or commit; default branch if unset
     paths: [postgres/, vikunja/]     # optional: only these folders
 
-brokers:                             # read-only credential brokers (../README.md#brokers); omit or [] for none
+brokers:                             # credential brokers (../README.md#brokers); omit or [] for none
   signoz:
     allow: [services, logs, traces]  # which tools it may call; required
     services: [immich, "caddy*"]     # required; "*" = all but the sensitive ones
@@ -62,6 +62,10 @@ brokers:                             # read-only credential brokers (../README.m
     allow: [containers, logs]        # of containers, inspect, logs; required
     containers: ["immich*"]          # required; same "*" rule
     log_lines: 300                   # the most lines one call returns
+  # proving:                         # proving stacks; not with signoz or docker (see Brokers)
+  #   allow: [up, ps, logs, restart, down]
+  #   max_stacks: 3                  # how many it may have at once (1-10)
+  #   ttl_days: 7                    # how long a stack lives after its last up (1-30)
 
 sessions: true                       # dashboard runs can be replied to (needs triggers.manual)
 direct_apply: true                   # Commit to server on its diff (needs sessions and inputs.repo)
@@ -79,8 +83,9 @@ red in list order for three verdicts, or green, blue, amber, red for four.
 
 ## Brokers
 
-`brokers:` gives an agent read-only tools for things it can't reach itself:
-`signoz` and `docker`. Each grant says three things:
+`brokers:` gives an agent tools for things it can't reach itself: the
+read-only `signoz` and `docker`, and `proving` (below). Each read-only grant
+says three things:
 
 - **which tools** (`allow`): SigNoz has `services` (which services logged in a
   window, with counts), `logs`, `traces`, `metric_names` and `metrics` (one
@@ -111,6 +116,28 @@ only way to say anything. The dispatcher enforces this when it loads the agent:
 `tools` must be set (the default includes WebSearch) and may not include
 WebFetch, WebSearch, Bash, Write or Edit, and there can't be `egress` or a
 Vikunja trigger. `ops` is the example.
+
+### Proving
+
+`proving` lets an agent run throwaway trials of a service ("proving stacks")
+at `https://<name>.proving.acbc.house` from a compose file:
+`up` (start or replace one, from the files it passes), `ps`, `logs`,
+`restart` and `down`. It's the one broker that changes things, so it runs as
+its own service with its own socket and docker-proxy profile, and it only
+ever touches proving stacks, and for an agent only the ones that agent
+started. Every container's settings are built by the broker, not taken from
+the compose file: no host mounts, published ports, privileged mode or added
+capabilities can get through, and the proving firewall keeps stacks off the
+LAN, the Tailnet and the server itself.
+[../../proving/README.md](../../proving/README.md) has the rules and the
+host setup.
+
+The rules above are for the read-only brokers. What the proving broker
+returns is only about the agent's own trials, so a proving agent may have
+web tools, write tools and `egress` (`assistant` has all three, and its site
+approvals still work). It can't be combined with `signoz` or `docker`:
+starting a stack would be a way to send out what they read. Like any broker
+agent, it can't have a Vikunja trigger.
 
 ## Sessions
 
@@ -160,8 +187,8 @@ or `refused`); `POST /sessions/{id}/sites` with `{host, approved_by,
 continue?}` allows one, and `POST /sessions/{id}/sites/block` with `{host,
 blocked_by}` keeps one blocked.
 
-Approvals are only offered to agents with `sessions: true`, no brokers (a
-site would be a way to send out what they read) and `max_concurrent: 1`
+Approvals are only offered to agents with `sessions: true`, no read-only
+brokers (a site would be a way to send out what they read; `proving` is fine) and `max_concurrent: 1`
 (all of an agent's runs share its proxy, so with two at once one
 conversation's approvals would reach the other).
 

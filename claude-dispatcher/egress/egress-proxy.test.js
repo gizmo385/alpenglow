@@ -5,7 +5,9 @@ const path = require("node:path");
 const SOCKET = path.join(os.tmpdir(), `brokers-test-${process.pid}.sock`);
 process.env.BROKER_SOCKET = SOCKET;
 process.env.BROKER_PROXY_KEY = "proxy-key-for-test";
-process.env.BROKER_NAMES = "signoz,docker,BAD-NAME";
+process.env.BROKER_NAMES = "signoz,docker,proving,BAD-NAME";
+const PROVING_SOCKET = path.join(os.tmpdir(), `proving-test-${process.pid}.sock`);
+process.env.BROKER_SOCKETS = `proving=${PROVING_SOCKET},bad name=/x,docker=relative`;
 const MODEL_PORT = 41000 + (process.pid % 1000);
 process.env.MODEL_TOKEN = "sk-ant-oat-real";
 process.env.RUN_TOKEN_KEY = "run-key";
@@ -16,7 +18,7 @@ const assert = require("node:assert");
 const http = require("node:http");
 const crypto = require("node:crypto");
 const {
-  allowed, approved, privateAddress, otlpPath, otlpLogBody, brokerName, runToken, modelPath, server,
+  allowed, approved, privateAddress, otlpPath, otlpLogBody, brokerName, brokerSockets, runToken, modelPath, server,
 } = require("./egress-proxy.js");
 
 function mint(run, profile, expires, key = "run-key") {
@@ -156,6 +158,51 @@ test("the relay builds its own request to the brokers' socket", async () => {
   }
 });
 
+test("BROKER_SOCKETS names other sockets by broker, absolute paths only", () => {
+  assert.deepEqual(brokerSockets(`proving=/brokers/proving.sock, docker=rel, BAD=/x, =/y, signoz`), {
+    proving: "/brokers/proving.sock",
+  });
+  assert.deepEqual(brokerSockets(""), {});
+});
+
+test("the proving broker is relayed to its own socket", async () => {
+  const fs = require("node:fs");
+  for (const s of [SOCKET, PROVING_SOCKET]) try { fs.unlinkSync(s); } catch {}
+  const seen = { main: 0, proving: 0 };
+  const make = (which) => http.createServer((req, res) => {
+    req.resume();
+    req.on("end", () => {
+      seen[which] += 1;
+      res.writeHead(200, { "content-type": "application/json" });
+      res.end(`{"from":"${which}"}`);
+    });
+  });
+  const main = make("main");
+  const proving = make("proving");
+  await new Promise((r) => main.listen(SOCKET, r));
+  await new Promise((r) => proving.listen(PROVING_SOCKET, r));
+  await new Promise((r) => server.listen(0, "127.0.0.1", r));
+  const port = server.address().port;
+  const call = (p) => new Promise((resolve, reject) => {
+    const r = http.request({ host: "127.0.0.1", port, method: "POST", path: p,
+      headers: { "content-type": "application/json" } }, (res) => {
+      let data = "";
+      res.on("data", (c) => (data += c));
+      res.on("end", () => resolve(data));
+    });
+    r.on("error", reject);
+    r.end("{}");
+  });
+  try {
+    assert.equal(await call("/broker/proving/mcp"), '{"from":"proving"}');
+    assert.equal(await call("/broker/docker/mcp"), '{"from":"main"}');
+    assert.deepEqual(seen, { main: 1, proving: 1 });
+  } finally {
+    server.close();
+    main.close();
+    proving.close();
+  }
+});
 
 test("run tokens: signed, for this profile, not expired", () => {
   const t = mint("0123456789ab", "assistant", 2000);
