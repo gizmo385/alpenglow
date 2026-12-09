@@ -76,8 +76,8 @@ images:
     policy: float
     reason: Built from main with no release tags yet; pin once the repo publishes them
   ghcr.io/home-assistant/home-assistant:
-    tag: 2026.12.0
-    digest: sha256:c9919da0a62f34530d1c640e15c4ec145e86360e22c30d6c55fb59304824f6b6
+    tag: 2026.12.1
+    digest: sha256:fabc5f84d03dec802ed41cf744f6b66440d5b02a93ab5760d30e6b18d0abd630
   ghcr.io/immichframe/immichframe:
     tag: v1.0.37.0
     digest: sha256:edae2c0b9ab6e1384634582b2bab6246429e14bc209ff6ecc091fc9eedd4582c
@@ -110,7 +110,7 @@ images:
     digest: sha256:66c798d79a95c2691f280329c3611dba1746117c61c9f331907ca35a06a52778
   quay.io/keycloak/keycloak:
     tag: 26.8.2
-    digest: sha256:7e66a96e4739239070aeaf72e4c5decf0f7f682cfc725b9f7ea2b336eaba38b3
+    digest: sha256:b12c63c23040beff917078db3d32acfefae21383dc96362cd4b47dd7a9e3ec43
   quay.io/oauth2-proxy/oauth2-proxy:
     tag: v7.15.6
     digest: sha256:c3415e8660af553f5e18f5d90db050614c02493c0ac6260ac59442f6d9b12048
@@ -162,8 +162,8 @@ images:
     tag: 2.1.2-alpine
     digest: sha256:75d6662dee52c947dc9dd9c29f1d8d7ffef78ddaf38001caa09755681e8bbc98
   twentycrm/twenty:
-    tag: v2.68.1
-    digest: sha256:d8ea29a7e755b0e12d8b03307a602aab340f4f951acefde22b16f897cd5158a4
+    tag: v2.70.0
+    digest: sha256:3f86c5152487c15c03a38f39532099f28a40f87c91a284737e1c2232c79361c9
   ghcr.io/immich-app/immich-server:
     tag: v3.4.2
     digest: sha256:fc880c1bf665b4aab1e74c15e56ab871225989cd546536e6b77e771869af06bd
@@ -212,16 +212,16 @@ images:
       - signoz/signoz (versioned separately)
       - signoz/ingester/ingester.yaml
   clickhouse/clickhouse-server:
-    tag: 26.11.10
-    digest: sha256:e8ad43f2e14b281ccb1c88b8fca7ad81f95a296e272798fa9f1cc68dcfc2b004
+    tag: 26.11.13
+    digest: sha256:f7a3ed608f6bed90979c88d4abf1e9383d2a07cb2520e8cf4e8462c388333ea0
     group: clickhouse
     reason: SigNoz's telemetry store
     compatibility:
       - The ClickHouse version SigNoz supports (SigNoz release notes and issues)
       - signoz/clickhouse/config-0-0.yaml (allow_simdjson must stay 1)
   clickhouse/clickhouse-keeper:
-    tag: 26.11.10
-    digest: sha256:8417a7ee52f53fddd366bbf06dc803ce54d415f2f12ad28d7cfe49f9325ca779
+    tag: 26.11.13
+    digest: sha256:0316810326ea43cf9e0d89574cef0d1e1745bf8e4d353ffb7a142dd0b3d9834e
     group: clickhouse
     reason: Moves with clickhouse/clickhouse-server
   johly/airtrail:
