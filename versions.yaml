@@ -63,12 +63,22 @@ images:
   copyparty/ac:
     tag: 1.20.29
     digest: sha256:ffcff10d6af531bc237ab09a2df6e591fb46bfd580366e956f8c964f138d2a1c
+    policy: auto-eligible
+    auto:
+      max_bump: minor
+      soak: 12h
+      verdict: Easy
   freikin/dawarich:
     tag: 1.24.0
     digest: sha256:5634307e9c9a50abf86112dbda896ea20fc4116c51cf90e391b9c8633b563cf1
   freshrss/freshrss:
     tag: 1.31.0
     digest: sha256:31b0acfcb8e11600aa6ce697ff8d9d7ea620c85d766e5e764f487b433d20d066
+    policy: auto-eligible
+    auto:
+      max_bump: minor
+      soak: 12h
+      verdict: Easy
   ghcr.io/gizmo385/image-updates-tracker:
     policy: float
     reason: Built from main with no release tags yet; pin once the repo publishes them
@@ -84,12 +94,22 @@ images:
   ghcr.io/linkwarden/linkwarden:
     tag: v2.17.0
     digest: sha256:7c11fde57d1a0c819b6de0079966eba3a33584d718464af7dacde22bd470ae46
+    policy: auto-eligible
+    auto:
+      max_bump: minor
+      soak: 12h
+      verdict: Easy
   ghcr.io/motioneye-project/motioneye:
     tag: 0.44.0
     digest: sha256:7da31d62e6c46ee8b61280f872801e429ec6f3db81bb23aca11c83863939cade
   ghcr.io/music-assistant/server:
     tag: 2.10.15
     digest: sha256:cb79972cb4b0ee5bc34430fdfc068d0b28cf839922a5999cb8e22166c9a56cb8
+    policy: auto-eligible
+    auto:
+      max_bump: minor
+      soak: 12h
+      verdict: Easy
   jellyfin/jellyfin:
     tag: '12.4'
     digest: sha256:fea863d0cd9ec445985d9c75fc6ed64e38a1d2766cf0c250a33d553f4fc1b771
@@ -99,12 +119,22 @@ images:
   mauriceboe/trek:
     tag: 5.2.2
     digest: sha256:593377c1aa873fca6d5b513b00abde369fbcfae22ec57754bf1a287e2682d1ee
+    policy: auto-eligible
+    auto:
+      max_bump: minor
+      soak: 12h
+      verdict: Easy
   otel/ebpf-instrument:
     tag: v1.0.0
     digest: sha256:a68d70e934260f72540f157ccf4fb4adfa38f11de060d7d905696dad6a3fca02
   otel/opentelemetry-collector-contrib:
     tag: 0.166.0
     digest: sha256:3e18fe04181de50bdd72e23ad4a4d6214b54351e63d496f1c58127cc4541ad7f
+    policy: auto-eligible
+    auto:
+      max_bump: minor
+      soak: 12h
+      verdict: Easy
   pihole/pihole:
     tag: 2026.11.0
     digest: sha256:66c798d79a95c2691f280329c3611dba1746117c61c9f331907ca35a06a52778
@@ -120,21 +150,41 @@ images:
   vikunja/vikunja:
     tag: 2.8.0
     digest: sha256:35d937baf3b5d5803bed6b9e11d007448b7b536df9e4346dc35551e1072636c3
+    policy: auto-eligible
+    auto:
+      max_bump: minor
+      soak: 12h
+      verdict: Easy
   crowdsecurity/crowdsec:
     tag: v1.8.2
     digest: sha256:65b74942f7e7ed5c60fde4ac15fc4ba715904c398c8b16dd451f4907d90347d4
   ekofr/pihole-exporter:
     tag: v1.4.0
     digest: sha256:bd849cd5e0f7f89bf38943d7988c5facfd603d9813c4c089fcff8ed121f718bb
+    policy: auto-eligible
+    auto:
+      max_bump: minor
+      soak: 12h
+      verdict: Easy
   fmtr/amniotic:
     tag: v1.10.4
     digest: sha256:3f5f368d01f96886305edb39c9c35b7b64a2c9a9c502f43216f9dd9259417996
   grafana/alloy:
     tag: v1.22.0
     digest: sha256:9acc2529bc1edb7f5b2bd801dd8334ebc80c158e3a9e5526ecd7c9a273d43189
+    policy: auto-eligible
+    auto:
+      max_bump: minor
+      soak: 12h
+      verdict: Easy
   quay.io/prometheus/node-exporter:
     tag: v1.13.1
     digest: sha256:011e2d12c5bff759b90804bda642664775d7b4b127bf5148539bb82d3f590bb7
+    policy: auto-eligible
+    auto:
+      max_bump: minor
+      soak: 12h
+      verdict: Easy
   wollomatic/socket-proxy:
     tag: 1.14.0
     digest: sha256:fead157c4de4092461267092be49c993c2e6dd296a54c89ed04b8c870016b045
@@ -144,6 +194,11 @@ images:
   louislam/uptime-kuma:
     tag: 2.5.13
     digest: sha256:d4cc60d8f4f2b103425ae4206ddbb2f2cc8f01b3280c7b9f9b4f1a5dc9eb279e
+    policy: auto-eligible
+    auto:
+      max_bump: minor
+      soak: 12h
+      verdict: Easy
   nextcloud:
     tag: 35.0.3
     digest: sha256:8b59ac6b521409e84ae084429f1cc9e4b381aa39d836ac38f7a03e9fb913fd9f
@@ -227,6 +282,11 @@ images:
   johly/airtrail:
     tag: v3.14.0
     digest: sha256:69ef0a421d6a5f99c06d04ea6b66445a5d1261dd533d6efe3bd8bc3e2dfd018f
+    policy: auto-eligible
+    auto:
+      max_bump: minor
+      soak: 12h
+      verdict: Easy
   anchore/syft:
     tag: v1.57.2
     digest: sha256:e97e20b6e6d1699c60296b66ab337941724f9bd06ac279d893eda89601fc4b2a
