@@ -137,10 +137,8 @@ BROKER_INSTRUCTIONS = {
                "Trials reach the internet but not the home network, and expire on their own.",
 }
 
-# Which brokers this process serves (BROKERS, comma-separated). The read-only
-# ones run in the `brokers` service; the proving broker, which can create
-# containers, runs alone in `proving-broker` with its own socket.
-DEFAULT_BROKERS = "signoz,docker"
+# Which brokers this process serves (BROKERS, comma-separated; default all).
+DEFAULT_BROKERS = "signoz,docker,proving"
 
 
 class RunTable:

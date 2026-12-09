@@ -3,7 +3,7 @@
 #
 # docker-proxy: consumers extend one of the access profiles in profiles.yaml
 #   (docker-read, docker-read-stats, docker-read-logs, docker-read-images,
-#   docker-proving, docker-manage), which
+#   docker-broker, docker-manage), which
 #   puts them on the internal `docker-proxy` network, sets DOCKER_HOST and adds
 #   the socket-proxy.allow.* labels the proxy reads their permissions from.
 #   A container with no allow labels gets nothing. Refused requests are logged.

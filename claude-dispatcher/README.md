@@ -161,7 +161,8 @@ How a job reaches them, and what stops it doing more:
 - The brokers run on the main daemon, as their own uid, with their own
   `.brokers_env` (only `BROKER_SECRET` and a database password), the
   `docker-broker` profile from `../docker-proxy/profiles.yaml` (containers
-  list, inspect and logs only) and a database role that can read the id,
+  list, inspect and logs, plus what the proving broker needs to run proving
+  stacks; no exec) and a database role that can read the id,
   status and profile of runs and nothing else.
 - They listen on a unix socket in `/var/lib/claude-brokers`. Only the egress
   proxies of agents with brokers mount it. The proxy relays `POST
@@ -199,17 +200,15 @@ leads to check, not facts.
 
 ### The proving broker
 
-`proving-broker` in compose.yaml is a second copy of the same service that
-serves only the proving broker (`BROKERS=proving`), on its own socket
-(`proving.sock`, next to `broker.sock`) with the `docker-proving` docker-proxy
-profile. It lets agents granted it start, check on and take down proving
-stacks, throwaway trials at `https://<name>.proving.acbc.house`, and reaps
-expired ones every ten minutes. It can create containers, which the read-only
-brokers never can, so it's a separate process: a bug in the SigNoz or Docker
-broker can't reach that access. Agents only reach it through their egress
-proxy, which relays `/broker/proving/mcp` to that socket (`BROKER_SOCKETS`).
-See [../proving/README.md](../proving/README.md) for what a stack may do and
-the host setup it needs first.
+The same service also serves the proving broker
+(`app/dispatcher/brokers/proving.py`): agents granted it can start, check on
+and take down proving stacks, throwaway trials at
+`https://<name>.proving.acbc.house`, and it reaps expired ones every ten
+minutes. That's why the `docker-broker` profile can also pull, build and
+create containers (no exec): an agent without a `proving` grant never sees
+those tools, and the broker only ever touches proving stacks. See
+[../proving/README.md](../proving/README.md) for what a stack may do and the
+host setup it needs first.
 
 ### Setup
 

@@ -1,19 +1,17 @@
 """The proving broker: lets an agent start, look at and take down proving
 stacks (``dispatcher/proving``), and nothing else.
 
-Unlike the other brokers it changes things, so it runs as its own service
-(``proving-broker`` in compose.yaml) with its own socket and the
-``docker-proving`` docker-proxy profile, and the read-only brokers never
-get that access. Creating containers is root on the host whatever the proxy
-allows, so what keeps an agent to proving stacks is this code and the
-runner's: a compose file is parsed into a plan and every container's
+Unlike the other brokers it changes things. Creating containers is root on
+the host whatever the docker-proxy profile allows, so what keeps an agent to
+proving stacks is its grant (only agents with ``brokers.proving`` see these
+tools) and this code and the runner's: a compose file is parsed into a plan and every container's
 settings are built from it (spec.py, runner.py), only things labelled as
 proving stacks are ever changed, and an agent can only change the stacks it
 started. The proving firewall keeps the stacks themselves off the LAN.
 
 An agent's grant (``brokers.proving`` in agent.yaml) sets how many stacks it
 may have at once and how long they live. Expired stacks are taken down by
-the reaper, which runs inside this service.
+the reaper, which runs inside the brokers service.
 """
 
 from __future__ import annotations

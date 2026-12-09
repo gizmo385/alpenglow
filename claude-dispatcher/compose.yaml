@@ -52,15 +52,16 @@ services:
       agents-bot:
         aliases: [claude-dispatcher]
 
-  # Credential brokers (app/dispatcher/brokers/): read-only SigNoz and Docker
-  # for agents whose agent.yaml grants them. Its own uid, its own env file (only
+  # Credential brokers (app/dispatcher/brokers/): read-only SigNoz and Docker,
+  # and proving stacks, for agents whose agent.yaml grants them. Its own uid, its own env file (only
   # BROKER_SECRET and its database password) and a database role that can read
   # three columns of the run table. It serves a unix socket in
   # /var/lib/claude-brokers, which the job daemon mounts into those agents'
   # egress proxies; jobs never reach it any other way.
   brokers:
     extends:
-      # containers list, inspect and logs through docker-proxy, nothing else
+      # containers list, inspect and logs, plus what the proving broker needs
+      # to run proving stacks; no exec (../docker-proxy/profiles.yaml)
       file: ../docker-proxy/profiles.yaml
       service: docker-broker
     build: ./app
@@ -79,6 +80,9 @@ services:
       # SigNoz with its own login off: anything that reaches it is an admin, so
       # the broker's code is what keeps this read-only (brokers/signoz.py).
       SIGNOZ_URL: http://signoz-signoz-0:8080
+      # Proving stacks (brokers/proving.py). PROVING_DNS, the server's LAN IP
+      # for Pi-hole, comes from .brokers_env.
+      PROVING_DOMAIN: proving.acbc.house
     volumes:
       - ./agents:/config/agents:ro
       - /var/lib/claude-brokers:/run/brokers
@@ -90,45 +94,6 @@ services:
     networks:
       - docker-proxy
       - signoz-network
-      - postgres
-
-  # The proving broker (app/dispatcher/brokers/proving.py): starts, checks on
-  # and takes down proving stacks for agents granted it, and reaps expired
-  # ones. It can create containers, so it's kept apart from the read-only
-  # brokers above: its own process and socket (proving.sock, next to
-  # broker.sock), and the docker-proving profile. Same uid, env file and
-  # database role as the brokers, for the run-table check.
-  proving-broker:
-    extends:
-      file: ../docker-proxy/profiles.yaml
-      service: docker-proving
-    build: ./app
-    restart: unless-stopped
-    command: ["/app/.venv/bin/uvicorn", "dispatcher.brokers.server:app", "--uds", "/run/brokers/proving.sock",
-              "--no-access-log"]
-    user: "${BROKERS_UID:?set BROKERS_UID in .env}:${BROKERS_UID:?set BROKERS_UID in .env}"
-    env_file:
-      - path: .brokers_env
-        required: true
-    environment:
-      BROKERS: proving
-      AGENTS_PATH: /config/agents
-      PGHOST: postgres.postgres
-      PGDATABASE: claude_dispatcher
-      PGUSER: claude_brokers
-      PROVING_DOMAIN: proving.acbc.house
-      # PROVING_DNS (the server's LAN IP, for Pi-hole) comes from .brokers_env.
-    volumes:
-      - ./agents:/config/agents:ro
-      - /var/lib/claude-brokers:/run/brokers
-    read_only: true
-    tmpfs: [/tmp]
-    cap_drop: [ALL]
-    security_opt: [no-new-privileges]
-    mem_limit: 256m
-    pids_limit: 64
-    networks:
-      - docker-proxy
       - postgres
 
 networks:

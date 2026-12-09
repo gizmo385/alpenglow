@@ -9,7 +9,7 @@ agent can start them itself ("build me a service that tracks the weather in
 ```
 browser ──▶ main Caddy (TLS, :443 only) ──▶ proving-ingress ──▶ stack's routed service
                                              (proving labels)      └─ its own network: db, cache, ...
-assistant ──▶ egress proxy ──▶ proving broker ──▶ docker-proxy (docker-proving) ──▶ main Docker daemon
+assistant ──▶ egress proxy ──▶ proving broker ──▶ docker-proxy (docker-broker) ──▶ main Docker daemon
 ```
 
 ## What a stack can and can't do
@@ -122,8 +122,8 @@ Once, in this order:
    `*.acbc.house` DNS wildcard covers it).
 4. **Broker:** set `PROVING_DNS` in `claude-dispatcher/.brokers_env` to the
    server's LAN IP (for Pi-hole), then `sudo docker compose up -d --build` in
-   `claude-dispatcher/` and restart the dispatcher, since the assistant's
-   grant changed.
+   `claude-dispatcher/` (the brokers and dispatcher read the assistant's new
+   grant on start).
 5. Try `example/`: `cd proving/example && sudo ../proving up`, open
    `https://example.proving.acbc.house`, then `sudo ../proving down example`.
 

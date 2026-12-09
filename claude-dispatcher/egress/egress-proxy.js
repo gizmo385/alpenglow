@@ -24,8 +24,7 @@
 // scratch: a fixed path, the body read in full (capped) and sent with our own
 // Content-Length, a short list of headers, and X-Broker-Proxy set to this
 // agent's BROKER_PROXY_KEY, which the job never sees. One connection per
-// request, so nothing a job sends can be read as a second request. A broker
-// named in BROKER_SOCKETS (the proving broker) is relayed to its own socket.
+// request, so nothing a job sends can be read as a second request.
 //
 // With MODEL_TOKEN set it also relays the model API, so the Claude token never
 // enters the job. The job runs Claude Code with ANTHROPIC_BASE_URL pointing
@@ -84,22 +83,6 @@ const BROKER_NAMES = (process.env.BROKER_NAMES || "")
   .split(",")
   .map((n) => n.trim())
   .filter((n) => /^[a-z]+$/.test(n));
-// Brokers served from another socket than BROKER_SOCKET, as
-// "name=/path,name=/path": the proving broker runs as its own service.
-const BROKER_SOCKETS = brokerSockets(process.env.BROKER_SOCKETS || "");
-
-function brokerSockets(raw) {
-  const out = {};
-  for (const item of raw.split(",")) {
-    const [name, path] = item.split("=").map((p) => (p || "").trim());
-    if (/^[a-z]+$/.test(name) && path && path.startsWith("/")) out[name] = path;
-  }
-  return out;
-}
-
-function brokerSocket(name) {
-  return Object.hasOwn(BROKER_SOCKETS, name) ? BROKER_SOCKETS[name] : BROKER_SOCKET;
-}
 const MODEL_TOKEN = process.env.MODEL_TOKEN || "";
 const RUN_TOKEN_KEY = process.env.RUN_TOKEN_KEY || "";
 const MODEL_UPSTREAM = new URL(process.env.MODEL_UPSTREAM || "https://api.anthropic.com");
@@ -347,7 +330,7 @@ async function relayBroker(name, req, res) {
   await new Promise((resolve) => {
     const upstream = http.request(
       {
-        socketPath: brokerSocket(name),
+        socketPath: BROKER_SOCKET,
         path: `/broker/${name}/mcp`,
         method: "POST",
         headers: brokerHeaders(req.headers, body.length),
@@ -565,5 +548,5 @@ if (require.main === module) {
 }
 
 module.exports = {
-  allowed, approved, denied, hold, unansweredHosts, WHY, privateAddress, otlpPath, otlpLogBody, brokerName, brokerHeaders, brokerSockets, runToken, modelPath, modelHeaders, server,
+  allowed, approved, denied, hold, unansweredHosts, WHY, privateAddress, otlpPath, otlpLogBody, brokerName, brokerHeaders, runToken, modelPath, modelHeaders, server,
 };

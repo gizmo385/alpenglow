@@ -51,20 +51,6 @@ services:
     labels:
       socket-proxy.allow.get.container-logs: '(/v[0-9.]+)?/containers/[^/]+/logs'
 
-  # Only what the Claude agents' Docker broker uses: list containers, inspect
-  # one, read its logs. Not built on docker-read, so no events, info, images or
-  # networks. Inspect still includes the environment; the broker never returns
-  # it (claude-dispatcher/app/dispatcher/brokers/docker_read.py).
-  docker-broker:
-    environment:
-      DOCKER_HOST: tcp://docker-proxy:2375
-    networks:
-      - docker-proxy
-    labels:
-      socket-proxy.allow.get.list-containers: '(/v[0-9.]+)?/containers/json'
-      socket-proxy.allow.get.inspect-container: '(/v[0-9.]+)?/containers/[^/]+/json'
-      socket-proxy.allow.get.container-logs: '(/v[0-9.]+)?/containers/[^/]+/logs'
-
   # docker-read, plus exporting an image's files (`docker save`), for the
   # cve-scanner's package lists. Read-only, but it hands over everything baked
   # into an image, including any secret a build left in a layer.
@@ -73,16 +59,19 @@ services:
     labels:
       socket-proxy.allow.get.export-image: '(/v[0-9.]+)?/images/(get|.+/get)'
 
-  # Only what the proving broker uses to run proving stacks
-  # (claude-dispatcher/app/dispatcher/proving): pull and build images, create,
-  # start, restart, remove and read the logs of containers, and create and
-  # remove networks and volumes. Creating containers is still root-equivalent
-  # (no proxy can tell a privileged container from a normal one), so the
-  # broker's code is what keeps it to proving stacks. Left out, so a bug there
-  # has less room: exec, copying files in or out of containers, attaching,
+  # What the Claude agents' brokers use (claude-dispatcher/app/dispatcher/brokers):
+  # - the Docker broker: list containers, inspect one, read its logs. Inspect
+  #   includes the environment; the broker never returns it (docker_read.py).
+  # - the proving broker, which runs proving stacks (dispatcher/proving): pull
+  #   and build images, create, start, restart and remove containers, create
+  #   and remove networks and volumes.
+  # Creating containers is root-equivalent (no proxy can tell a privileged
+  # container from a normal one), so the brokers' code is what keeps it to
+  # proving stacks, and an agent only gets those tools with a proving grant.
+  # Left out: exec, copying files in or out of containers, attaching,
   # connecting containers to other networks, commit, swarm, plugins, secrets
   # and system-wide prune.
-  docker-proving:
+  docker-broker:
     environment:
       DOCKER_HOST: tcp://docker-proxy:2375
     networks:

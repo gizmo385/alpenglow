@@ -1,6 +1,6 @@
 """The ``proving`` command: the same checks and runner the agents' broker
 uses, for a person on the server. ``proving/proving`` at the top of the repo
-runs it in the proving-broker image with the current folder mounted.
+runs it in the brokers image with the current folder mounted.
 
     proving check [DIR]             what up would run, or why it can't
     proving up [DIR] [--name N] [--ttl-days 7]

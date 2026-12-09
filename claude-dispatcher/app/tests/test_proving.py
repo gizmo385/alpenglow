@@ -11,9 +11,8 @@ import pytest
 
 from dispatcher import config
 from dispatcher.brokers import proving as proving_broker
-from dispatcher.brokers import server, tokens
+from dispatcher.brokers import server
 from dispatcher.config import Brokers, Profile, ProvingGrant
-from dispatcher.jobs import Runner as JobRunner
 from dispatcher.proving import spec
 from dispatcher.proving.runner import CAPABILITIES, LABEL_STACK, ProvingError, Runner, Settings
 
@@ -451,7 +450,7 @@ def test_proving_tools_over_mcp(docker):
 
 
 def test_build_brokers_picks_what_this_process_serves():
-    assert set(server.build_brokers()) == {"signoz", "docker"}
+    assert set(server.build_brokers()) == {"signoz", "docker", "proving"}
     assert set(server.build_brokers("proving")) == {"proving"}
     with pytest.raises(ValueError, match="no broker github"):
         server.build_brokers("github")
@@ -492,14 +491,6 @@ def test_proving_grant_sits_with_web_and_write_tools(tmp_path):
 def test_proving_grant_refusals(tmp_path, text, why):
     with pytest.raises(ValueError, match=why):
         load(tmp_path, text)
-
-
-def test_proxy_relays_the_proving_broker_to_its_own_socket():
-    r = JobRunner("tok", images=None, client=object(), broker_secret="s", broker_dir="/var/lib/claude-brokers")
-    assert r._broker_proxy_env(PROVER) == {
-        "BROKER_SOCKET": "/brokers/broker.sock", "BROKER_NAMES": "proving",
-        "BROKER_PROXY_KEY": tokens.proxy_key("s", "assistant"), "BROKER_SOCKETS": "proving=/brokers/proving.sock",
-    }
 
 
 def test_the_assistant_has_the_proving_broker():

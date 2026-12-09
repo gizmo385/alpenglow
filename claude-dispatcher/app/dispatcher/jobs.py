@@ -684,16 +684,11 @@ class Runner:
         agent without them, whose proxy doesn't mount the socket at all."""
         if not profile.brokers.names or not self.broker_secret or not self.broker_dir:
             return {}
-        env = {
+        return {
             "BROKER_SOCKET": f"{BROKER_MOUNT}/broker.sock",
             "BROKER_NAMES": ",".join(profile.brokers.names),
             "BROKER_PROXY_KEY": tokens.proxy_key(self.broker_secret, profile.name),
         }
-        if profile.brokers.proving:
-            # The proving broker is its own service with its own socket
-            # (brokers/proving.py), in the same folder.
-            env["BROKER_SOCKETS"] = f"proving={BROKER_MOUNT}/proving.sock"
-        return env
 
     # ── jobs ─────────────────────────────────────────────────────────────
 
