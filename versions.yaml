@@ -114,8 +114,8 @@ images:
     tag: '12.4'
     digest: sha256:fea863d0cd9ec445985d9c75fc6ed64e38a1d2766cf0c250a33d553f4fc1b771
   lscr.io/linuxserver/ddclient:
-    tag: v4.0.0-ls239
-    digest: sha256:a26d3c973c684a00850b44b278e1dadf48539b7a6cd13831a53e183a2fb682e9
+    tag: v4.0.0-ls240
+    digest: sha256:ce866e1719c640c3ff64d6db6dadacae225a92b9ea00e4aeeaf0dea07b7efbb9
   mauriceboe/trek:
     tag: 5.2.2
     digest: sha256:593377c1aa873fca6d5b513b00abde369fbcfae22ec57754bf1a287e2682d1ee
@@ -156,8 +156,8 @@ images:
       soak: 12h
       verdict: Easy
   crowdsecurity/crowdsec:
-    tag: v1.8.2
-    digest: sha256:65b74942f7e7ed5c60fde4ac15fc4ba715904c398c8b16dd451f4907d90347d4
+    tag: v1.8.3
+    digest: sha256:37c8e8120838a18e1e27e1cd175764018143121972f3934ae801129fcc3c3c42
   ekofr/pihole-exporter:
     tag: v1.4.0
     digest: sha256:bd849cd5e0f7f89bf38943d7988c5facfd603d9813c4c089fcff8ed121f718bb
@@ -211,8 +211,8 @@ images:
       soak: 0d
       verdict: Easy
   redis:
-    tag: 8.12.1-alpine
-    digest: sha256:87c61606a75b9881ae72965b6c1e3a6d676294877cad108035812c34b06b7434
+    tag: 8.12.2-alpine
+    digest: sha256:1393c3a0ca1888254b6129002eec13320610ba7ca96932c8681d2ecf0cfd4740
   eclipse-mosquitto:
     tag: 2.1.2-alpine
     digest: sha256:75d6662dee52c947dc9dd9c29f1d8d7ffef78ddaf38001caa09755681e8bbc98
@@ -267,16 +267,16 @@ images:
       - signoz/signoz (versioned separately)
       - signoz/ingester/ingester.yaml
   clickhouse/clickhouse-server:
-    tag: 26.11.13
-    digest: sha256:f7a3ed608f6bed90979c88d4abf1e9383d2a07cb2520e8cf4e8462c388333ea0
+    tag: 26.11.14
+    digest: sha256:87d1e66deb68b6a080a8e3821dae3e536dfe2b5c84cb0b8015c8a95f65c790d8
     group: clickhouse
     reason: SigNoz's telemetry store
     compatibility:
       - The ClickHouse version SigNoz supports (SigNoz release notes and issues)
       - signoz/clickhouse/config-0-0.yaml (allow_simdjson must stay 1)
   clickhouse/clickhouse-keeper:
-    tag: 26.11.13
-    digest: sha256:0316810326ea43cf9e0d89574cef0d1e1745bf8e4d353ffb7a142dd0b3d9834e
+    tag: 26.11.14
+    digest: sha256:913b7516b657c407d0a828a93118931e2b9ec228ef7f5a14291dc3e59df8483b
     group: clickhouse
     reason: Moves with clickhouse/clickhouse-server
   johly/airtrail:
