@@ -17,8 +17,11 @@
 #   5. /var/lib/proving/ingress, where the proving ingress puts the unix
 #      socket the main Caddy forwards to.
 #
-# Needs Docker's rootless extras first:
-#   sudo apt install docker-ce-rootless-extras uidmap slirp4netns
+# The same kind of daemon the agents' jobs already run on (the claude-jobs
+# user, ../claude-dispatcher/README.md), set up the same way, for a second
+# user: a stack that got out of its container must not find the agents'
+# sandboxes and their egress proxies there. It needs the same packages:
+#   sudo apt install docker-ce-rootless-extras uidmap systemd-container
 #
 # Run from anywhere: sudo proving/setup-host.sh
 # PROVING_DNS (where stacks may send DNS, normally the server's LAN IP for
@@ -44,9 +47,9 @@ if [ "$(id -u)" -ne 0 ]; then
   exit 1
 fi
 
-for tool in dockerd-rootless-setuptool.sh newuidmap slirp4netns; do
+for tool in dockerd-rootless-setuptool.sh newuidmap machinectl; do
   if ! command -v "$tool" >/dev/null 2>&1; then
-    echo "$tool isn't installed. Run: sudo apt install docker-ce-rootless-extras uidmap slirp4netns" >&2
+    echo "$tool isn't installed. Run: sudo apt install docker-ce-rootless-extras uidmap systemd-container" >&2
     exit 1
   fi
 done
@@ -118,11 +121,7 @@ systemctl enable proving-firewall >/dev/null 2>&1
 systemctl restart proving-firewall
 echo "proving firewall: installed and running"
 
-# 4. the rootless daemon
-as_proving() {
-  runuser -u "$WHO" -- env HOME="$HOME_DIR" XDG_RUNTIME_DIR="$RUNTIME" \
-    DBUS_SESSION_BUS_ADDRESS="unix:path=$RUNTIME/bus" PATH="$PATH" "$@"
-}
+# 4. the rootless daemon, installed the way the job daemon was
 loginctl enable-linger "$WHO"
 systemctl restart "user@$ID.service"
 install -d -o "$WHO" -g "$WHO" -m 0755 "$HOME_DIR/.config" "$HOME_DIR/.config/docker"
@@ -130,8 +129,12 @@ install -d -o "$WHO" -g "$WHO" -m 0755 "$HOME_DIR/.config" "$HOME_DIR/.config/do
 # each other. Stacks' own networks are separate and unaffected.
 printf '{\n  "icc": false\n}\n' > "$HOME_DIR/.config/docker/daemon.json"
 chown "$WHO:$WHO" "$HOME_DIR/.config/docker/daemon.json"
-(cd "$HOME_DIR" && as_proving dockerd-rootless-setuptool.sh install)
-(cd "$HOME_DIR" && as_proving systemctl --user enable docker >/dev/null 2>&1 && as_proving systemctl --user restart docker)
+machinectl shell "$WHO@" /bin/bash -c \
+  'dockerd-rootless-setuptool.sh install && systemctl --user enable docker && systemctl --user restart docker'
+for _ in 1 2 3 4 5 6 7 8 9 10; do
+  [ -S "$RUNTIME/docker.sock" ] && break
+  sleep 1
+done
 
 # 5. where the ingress's socket goes
 install -d -o "$WHO" -g "$WHO" -m 0755 "$HOME_DIR/ingress"

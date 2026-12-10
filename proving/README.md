@@ -8,6 +8,10 @@ agent can start them itself ("build me a service that tracks the weather in
 
 They don't run next to the real services. Proving stacks have a Docker
 daemon of their own: a rootless one, run by an unprivileged `proving` user.
+It's the same kind of daemon the agents' jobs run on (the `claude-jobs`
+user), but a separate one: a stack runs software nobody has read, with the
+whole internet open to it, and one that got out of its container must not
+find the agents' sandboxes and their egress proxies there.
 
 ```
 browser ──▶ main Caddy (TLS, :443 only) ──unix socket──▶ proving-ingress ──▶ stack's routed service
@@ -167,7 +171,8 @@ the labels to `caddy` ones and pin its images. Its data doesn't come along.
 Once, in this order:
 
 1. **Packages and DNS setting:**
-   `sudo apt install docker-ce-rootless-extras uidmap slirp4netns`, and set
+   `sudo apt install docker-ce-rootless-extras uidmap systemd-container`
+   (already there if the agents' job daemon is set up), and set
    `PROVING_DNS` in `claude-dispatcher/.brokers_env` to the server's LAN IP
    (for Pi-hole). The broker gives it to stacks as their DNS server, and the
    firewall then allows DNS to that address only.
