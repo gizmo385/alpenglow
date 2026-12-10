@@ -3,6 +3,45 @@
 # beside the main one, whose containers have no root on the host. Safe to
 # rerun; it only does what's missing.
 #
+# Why a separate rootless daemon
+# ------------------------------
+# The main Docker daemon runs as root, and so does "root" inside its
+# containers. Anything that can talk to that daemon, or break out of one of
+# its containers, has root on the server and can reach every service's
+# containers, volumes and secrets. That's fine for the services in this repo,
+# which we chose and configured. It's the wrong place for code we didn't
+# write or can't predict: an agent's job, or an image someone asked to try.
+#
+# A rootless daemon runs entirely as an ordinary user, and gives that kind of
+# code a Docker of its own:
+#
+#   - No root on the host. Root in one of its containers is really that
+#     unprivileged user (uid 0 maps to the user, the rest to its sub-uid
+#     range), so a container escape or a careless bind mount lands in an
+#     account that owns nothing but its own home.
+#   - Nothing shared with the main daemon. It has its own containers, images,
+#     volumes and networks. Its containers can't see or join the real
+#     services' networks, and whoever holds its socket can't list, stop or
+#     exec into them.
+#   - A socket that's safe to hand out. Giving a program the main daemon's
+#     socket gives it root. Giving it this one gives it only what this user
+#     can do, which is why the dispatcher can hold the job daemon's socket.
+#   - One identity to put rules on. Everything the daemon does (containers,
+#     builds, image pulls) runs as this user, so a firewall rule or a resource
+#     limit on the user covers all of it.
+#   - Cheap to throw away. Deleting the user removes everything it ever ran.
+#
+# What it costs: containers can't bind ports below 1024, networking goes
+# through a userspace layer and is slower, and CPU, memory and pid limits only
+# work on cgroup v2 with those controllers delegated to the user. It's a
+# second daemon to keep updated (the same apt packages) and its images are
+# stored separately, so they're pulled twice.
+#
+# It's containment, not a guarantee: the containers still share the host's
+# kernel, so a kernel bug can cross it. For more, add gVisor (runsc) on top.
+#
+# Usage
+# -----
 #   sudo ./setup-rootless-docker.sh USER [--uid N] [--home DIR]
 #
 #   --uid N     uid and gid for the user if it has to be created (default: the
