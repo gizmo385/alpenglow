@@ -1,13 +1,17 @@
 # Installed by ../setup-network-and-firewall.sh. See proving-firewall.sh.
+#
+# Before Docker, and wanted by it: Docker restarts the stacks' containers as
+# it comes up, and the rules must already be there. If this unit fails Docker
+# still starts (the real services matter more), and stacks then run without
+# the firewall until it's fixed: `systemctl status proving-firewall`.
 [Unit]
 Description=Firewall rules for proving stacks
-After=docker.service
-Requires=docker.service
-PartOf=docker.service
+Before=docker.service
 
 [Service]
 Type=oneshot
 RemainAfterExit=yes
+EnvironmentFile=-/etc/default/proving-firewall
 ExecStart=/usr/local/sbin/proving-firewall start
 ExecStop=/usr/local/sbin/proving-firewall stop
 

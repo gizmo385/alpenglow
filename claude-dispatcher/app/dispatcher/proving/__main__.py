@@ -28,11 +28,7 @@ SKIP_DIRS = {".git", "node_modules", "__pycache__", ".venv"}
 
 
 def settings_from_env() -> Settings:
-    return Settings(
-        domain=os.environ.get("PROVING_DOMAIN", Settings.domain),
-        dns=tuple(d.strip() for d in os.environ.get("PROVING_DNS", "").split(",") if d.strip()),
-        subnet_prefix=os.environ.get("PROVING_SUBNET_PREFIX", Settings.subnet_prefix),
-    )
+    return Settings.from_env(os.environ)
 
 
 def read_files(folder: Path) -> dict[str, bytes]:
@@ -69,7 +65,7 @@ def main(argv: list[str] | None = None) -> int:
         if args.cmd in ("check", "up"):
             folder = Path(args.dir).resolve()
             name = args.name or folder.name
-            plan = spec.parse(name, read_files(folder), settings.domain)
+            plan = spec.parse(name, read_files(folder), settings.domain, settings.registries)
             if args.cmd == "check":
                 print(f"OK: {name} would run {', '.join(s.name for s in plan.services)}"
                       f"{' at ' + ', '.join(plan.urls) if plan.urls else ''}")

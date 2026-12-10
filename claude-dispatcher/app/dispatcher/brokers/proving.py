@@ -5,9 +5,10 @@ Unlike the other brokers it changes things. Creating containers is root on
 the host whatever the docker-proxy profile allows, so what keeps an agent to
 proving stacks is its grant (only agents with ``brokers.proving`` see these
 tools) and this code and the runner's: a compose file is parsed into a plan and every container's
-settings are built from it (spec.py, runner.py), only things labelled as
-proving stacks are ever changed, and an agent can only change the stacks it
-started. The proving firewall keeps the stacks themselves off the LAN.
+settings are built from it (spec.py, runner.py), every image is checked
+before a container is made from it, only things labelled as proving stacks
+are ever changed, and an agent can only change the stacks it started. The
+proving firewall keeps the stacks themselves off the LAN and each other.
 
 An agent's grant (``brokers.proving`` in agent.yaml) sets how many stacks it
 may have at once and how long they live. Expired stacks are taken down by
@@ -35,11 +36,7 @@ _runner_lock = threading.Lock()
 
 
 def settings_from_env() -> Settings:
-    return Settings(
-        domain=os.environ.get("PROVING_DOMAIN", Settings.domain),
-        dns=tuple(d.strip() for d in os.environ.get("PROVING_DNS", "").split(",") if d.strip()),
-        subnet_prefix=os.environ.get("PROVING_SUBNET_PREFIX", Settings.subnet_prefix),
-    )
+    return Settings.from_env(os.environ)
 
 
 def runner() -> Runner:
@@ -95,7 +92,7 @@ def tools(Tool, ToolError, get_runner=runner, up_wait: float = UP_WAIT_SECONDS) 
         files = {str(k): v.encode() for k, v in raw.items()}
         r = get_runner()
         try:
-            plan = spec.parse(name, files, r.settings.domain)
+            plan = spec.parse(name, files, r.settings.domain, r.settings.registries)
         except spec.SpecError as err:
             raise ToolError("Can't run this as a proving stack:\n" + "\n".join(f"- {p}" for p in err.problems))
         result: dict = {}
@@ -156,8 +153,9 @@ def tools(Tool, ToolError, get_runner=runner, up_wait: float = UP_WAIT_SECONDS) 
              "Pass every file it needs: compose.yaml, and for a service with `build`, its Dockerfile and code. "
              "Route a service with the labels `proving: \"http://<name>.proving.acbc.house\"` and "
              "`proving.reverse_proxy: \"{{upstreams <port>}}\"`. Named volumes only: no host mounts, published "
-             "ports, privileged mode or caddy labels. Returns the URL and each service's state, or why it can't "
-             "run.",
+             "ports, privileged mode or caddy labels. Images need a tag and a public registry (Docker Hub, "
+             "ghcr.io, quay.io, ...). In a Dockerfile use COPY, never ADD, and write FROM and COPY --from images "
+             "out in full (no $VAR). Returns the URL and each service's state, or why it can't run.",
              {"type": "object", "properties": {
                  "name": name_schema,
                  "files": {"type": "object", "additionalProperties": {"type": "string"},

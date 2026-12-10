@@ -73,23 +73,37 @@ http://:9180 {
 # caddy-docker-proxy merges these with the label-generated blocks of the same
 # address, so the list has to match the addresses used in container labels
 # (see Caddyfile.autosave in the container).
+# @from_proving: a proving stack's pages are on the same site (acbc.house) as
+# the real services, so the browser sends a real service's cookies along with
+# requests those pages make. Browsers put an Origin header on every such POST,
+# PUT, DELETE and WebSocket, and any request carrying a proving Origin is
+# refused here, before a service sees it. `error`, not `respond`: `respond`
+# is ordered after reverse_proxy above.
 *.acbc.house {
+	@from_proving header_regexp Origin ^https?://[a-z0-9-]+\.proving\.acbc\.house(:[0-9]+)?$
+	error @from_proving 403
 	log
 	respond 404	
 }
 
 *.acbc.house:10443 {
+	@from_proving header_regexp Origin ^https?://[a-z0-9-]+\.proving\.acbc\.house(:[0-9]+)?$
+	error @from_proving 403
 	log
 	crowdsec
 	respond 404
 }
 
 *.alpenglow.acbc.house {
+	@from_proving header_regexp Origin ^https?://[a-z0-9-]+\.proving\.acbc\.house(:[0-9]+)?$
+	error @from_proving 403
 	log
 	respond 404
 }
 
 *.alpenglow.acbc.house:10443 {
+	@from_proving header_regexp Origin ^https?://[a-z0-9-]+\.proving\.acbc\.house(:[0-9]+)?$
+	error @from_proving 403
 	log
 	crowdsec
 	respond 404
@@ -97,10 +111,15 @@ http://:9180 {
 
 # Proving stacks (../proving/README.md): the proving ingress routes them by
 # its own `proving` labels, so trials never get labels this Caddy reads. On
-# :443 only, never :10443, so they're never public.
+# :443 only, never :10443, so they're never public. The ingress is reached
+# over the proving-edge network, which has nothing else on it. A stack's
+# cookies lose any Domain, so they stay on its own hostname and can't be set
+# for all of acbc.house.
 *.proving.acbc.house {
 	log
-	reverse_proxy proving-ingress:80
+	reverse_proxy proving-ingress:80 {
+		header_down Set-Cookie "(?i);\s*domain=[^;]*" ""
+	}
 }
 
 *.internal.acbc.house {

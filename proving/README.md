@@ -8,7 +8,7 @@ agent can start them itself ("build me a service that tracks the weather in
 
 ```
 browser ──▶ main Caddy (TLS, :443 only) ──▶ proving-ingress ──▶ stack's routed service
-                                             (proving labels)      └─ its own network: db, cache, ...
+                            (proving-edge)   (proving labels)      └─ its own network: db, cache, ...
 assistant ──▶ egress proxy ──▶ proving broker ──▶ docker-proxy (docker-broker) ──▶ main Docker daemon
 ```
 
@@ -19,11 +19,23 @@ through Pi-hole, talk to the other services in its own stack by name, and be
 reached from the Tailnet at its hostname.
 
 It can't reach the LAN, Tailnet devices or the server itself (so no internal
-sites and no published ports like MQTT), your real services' containers, or
-the main Caddy, and it can't be reached from the internet.
+sites and no published ports like MQTT), your real services' containers, the
+main Caddy, or another stack (not directly, and not through the proving
+ingress), and it can't be reached from the internet.
 
-What it still could do: anything on the internet from your IP, and, since it
-runs on the main daemon, try to escape its container through a kernel bug.
+What it still could do:
+
+- Anything on the internet from your IP.
+- Try to escape its container through a kernel bug. It runs on the main
+  daemon, so an escape is root on the server.
+- Fill the disk. Memory, CPU, processes, logs and image size are capped, but
+  Docker can't cap what a volume or a container's own filesystem holds, and
+  stacks share the disk with the real services. A failed build can also
+  leave unnamed layers behind, which `docker image prune` clears.
+- In a browser, its pages are on the same site (`acbc.house`) as the real
+  services. Two rules in the main Caddy cover most of that (below); a real
+  service that changes something on a plain GET link is still exposed.
+
 Proving stacks are for things you'd try anyway, not for software you
 actually distrust.
 
@@ -42,15 +54,41 @@ about can get through.
     proving.reverse_proxy: "{{upstreams 8080}}"
   ```
 
-  A second site in the same stack can be `http://<word>-<name>.proving.acbc.house`.
-  `caddy` labels are refused.
+  A second site in the same stack can be `http://<word>-<name>.proving.acbc.house`,
+  unless another stack already has that address. `caddy` labels are refused.
 - **Volumes:** named volumes declared at the top level, with no settings.
   Bind mounts (`./data:/data`, `/var/run/docker.sock`), `driver_opts` and
   `external` are refused. To add a config file, bake it into an image with a
   `build`.
-- **Images:** need a tag or digest. `build:` works with a context inside the
-  stack's files (`context`, `dockerfile` and `args` only). Builds run on the
-  proving network, so the firewall covers them.
+- **Images:** need a tag or digest, and come from an allowed registry:
+  docker.io, ghcr.io, quay.io, lscr.io, gcr.io, registry.k8s.io,
+  mcr.microsoft.com, public.ecr.aws, registry.gitlab.com or codeberg.org
+  (`PROVING_REGISTRIES` in `claude-dispatcher/.brokers_env` replaces the
+  list). Docker pulls images itself, from the server's own network, so a
+  registry is never an IP address or a LAN name.
+- **Image checks:** an image is looked at before anything runs from it, and
+  the container is made from exactly the image that was looked at. One that
+  carries labels the server reads as config (`caddy`, `proving`,
+  `socket-proxy.`, `prometheus.io/`, `com.docker.compose.`) is refused,
+  because Docker copies an image's labels onto its containers and the main
+  Caddy would act on them. So is one over 4 GB.
+- **Builds:** `build:` works with a context inside the stack's files
+  (`context`, `dockerfile` and `args` only). The Dockerfile is read first
+  (`dockerfile.py`):
+  - `ADD` is refused. Docker itself fetches an `ADD <url>`, from the
+    server's network and past the firewall. Use `COPY` for files and
+    `RUN curl` for downloads.
+  - Every image named by `FROM` and `COPY --from` must come from an allowed
+    registry, written out (no `$VAR`). The runner pulls and checks each one,
+    and the build never pulls for itself, so it can't use an image that's
+    only on this server (a real service's).
+  - `ONBUILD`, `FROM --platform` and `# escape=` are refused, and so is a
+    base image with `ONBUILD` steps of its own.
+
+  A build runs on the `proving-build` network, behind the firewall, with
+  2 GB, 2 CPUs and 15 minutes (5 without printing anything). Its `RUN` steps
+  are not as locked down as a stack's containers: Docker gives them its
+  default capabilities and no process limit.
 - **Refused:** `env_file` (put variables under `environment`), `privileged`,
   `cap_add`, `devices`, `network_mode`, `security_opt`, `volumes_from`,
   `extends`, top-level `include`, `secrets` and `configs`, and any other key
@@ -59,15 +97,42 @@ about can get through.
   `deploy`, `healthcheck` and a few more. `container_name` and `hostname`
   become names the other services can reach it by.
 - **Limits:** at most 8 services; each gets 512 MB and 1 CPU unless
-  `mem_limit` and `cpus` ask for more (up to 2g and 2), 512 processes, 30 MB
-  of logs, Docker's default capabilities minus NET_RAW, MKNOD and
-  AUDIT_WRITE, and no-new-privileges.
+  `mem_limit` and `cpus` ask for more (up to 2g and 2), no swap on top,
+  512 processes, 30 MB of logs, Docker's default capabilities minus NET_RAW,
+  MKNOD and AUDIT_WRITE, and no-new-privileges.
+- **Names:** a stack's or service's name can't contain `docker-proxy` (the
+  real docker-proxy finds itself by that piece of its container's name).
+  Containers are named `proving-<stack>_<service>`.
 - `${VAR}` is never expanded: values are used as written.
 
 Each stack gets its own network (`proving-<name>`, a /24 from
 172.30.0.0/16), and only its routed services also join the shared `proving`
-network the ingress uses. Volumes survive an `up` of a new version and go
-with `down`.
+network the ingress uses. Containers on that shared network can't talk to
+each other: Docker drops traffic between them, and the firewall lets only
+the ingress (always 172.30.0.2) through to them.
+
+Volumes survive an `up` of a new version and go with `down`. So do the
+images built for the stack, and the ones pulled for it that weren't on the
+server before and that nothing else uses. Every ten minutes the broker takes
+down expired stacks and removes anything labelled for a stack that no longer
+exists (what a failed `up` left behind). Different stacks can be changed at
+the same time; one stack changes one step at a time.
+
+## In the browser
+
+A stack's pages are served from `*.proving.acbc.house`, the same site as the
+real services, so a browser would send a real service's cookies with
+requests those pages make. Two rules in `caddy/conf/Caddyfile` deal with it:
+
+- Any request to a real service with a proving address in its `Origin`
+  header gets a 403. Browsers send `Origin` on every cross-origin POST, PUT,
+  DELETE and WebSocket, so a stack's page can't submit anything to the
+  dashboard or Home Assistant.
+- `Set-Cookie` headers from a stack lose their `Domain`, so its cookies stay
+  on its own hostname.
+
+Not covered: a script in a stack's page can still set a cookie for all of
+`acbc.house`, and GET requests carry no `Origin`.
 
 ## Using it
 
@@ -98,13 +163,23 @@ the labels to `caddy` ones and pin its images. Its data doesn't come along.
 
 Once, in this order:
 
-1. **Network and firewall:** `sudo proving/setup-network-and-firewall.sh`.
-   It creates the shared `proving` network (172.30.0.0/24) and installs
+1. **DNS setting:** set `PROVING_DNS` in `claude-dispatcher/.brokers_env` to
+   the server's LAN IP (for Pi-hole). The broker gives it to stacks as their
+   DNS server, and the firewall then allows DNS to that address only.
+2. **Networks and firewall:** `sudo proving/setup-network-and-firewall.sh`.
+   It creates three networks: `proving` (172.30.0.0/24, shared with the
+   ingress), `proving-build` (172.30.255.0/24, for image builds) and
+   `proving-edge` (only the main Caddy and the ingress). It installs
    `firewall/proving-firewall.sh` as `proving-firewall.service`, which adds
-   the iptables rules after Docker starts. Rerun it after changing anything
-   in `firewall/`. To turn the firewall off:
-   `sudo systemctl disable --now proving-firewall`.
-2. **Test the firewall** from a throwaway container on the network. The
+   the iptables rules before Docker starts, so they're in place when Docker
+   brings stacks back up at boot. It refuses to set up if Docker uses its
+   nftables firewall backend, which the rules wouldn't cover. Rerun it after
+   changing anything in `firewall/` or `PROVING_DNS`. To turn the firewall
+   off: `sudo systemctl disable --now proving-firewall`.
+
+   If the unit ever fails, Docker still starts and stacks run without the
+   firewall: `systemctl status proving-firewall` should say active.
+3. **Test the firewall** from a throwaway container on the network. The
    first should print 200 and the rest should time out:
 
    ```sh
@@ -115,30 +190,52 @@ Once, in this order:
    ```
 
    `sudo journalctl -k -g proving-drop` shows what it dropped.
-3. **Ingress:** `sudo docker compose up -d --build` here, then reload the
-   main Caddy (`caddy/reload.sh`), whose Caddyfile forwards
-   `*.proving.acbc.house` to it. `dig test.proving.acbc.house` should
-   return the same address as your other services (an existing
-   `*.acbc.house` DNS wildcard covers it).
-4. **Broker:** set `PROVING_DNS` in `claude-dispatcher/.brokers_env` to the
-   server's LAN IP (for Pi-hole), then `sudo docker compose up -d --build` in
-   `claude-dispatcher/` (the brokers and dispatcher read the assistant's new
-   grant on start).
-5. Try `example/`: `cd proving/example && sudo ../proving up`, open
+4. **Main Caddy and ingress:** recreate the main Caddy so it joins
+   `proving-edge` (`sudo docker compose up -d` in `caddy/`; its Caddyfile
+   also gains the proving rules), then `sudo docker compose up -d --build`
+   here. `dig test.proving.acbc.house` should return the same address as
+   your other services (an existing `*.acbc.house` DNS wildcard covers it).
+   `sudo docker logs docker-proxy 2>&1 | grep blocked` should show nothing
+   from the ingress, which has the `docker-labels` profile: lists and
+   events, no inspect.
+5. **Broker:** `sudo docker compose up -d --build` in `claude-dispatcher/`
+   (the brokers and dispatcher read the assistant's new grant on start).
+6. Try `example/`: `cd proving/example && sudo ../proving up`, open
    `https://example.proving.acbc.house`, then `sudo ../proving down example`.
+7. **Test the browser rule:** this should print 403, and 200 (or the
+   service's usual answer) without the `Origin` header:
+
+   ```sh
+   curl -s -o /dev/null -w '%{http_code}\n' -X POST -H 'Origin: https://x.proving.acbc.house' https://<a real service>.acbc.house/
+   ```
 
 ## What's been tested
 
-Before the first deploy, this ran against Docker Engine 29.9.3 (not this
-server): `up` with a built and a pulled service, both networks on the routed
-service, the container settings above, `logs`, a second `up`, `restart` and
-`down` leaving nothing behind; the ingress (caddy-docker-proxy 2.9 with this
-`ingress.Caddyfile`) routing `demo.proving.acbc.house` and answering 404 for
-anything else; and the firewall's INPUT rules (the server blocked, DNS
-allowed, other Docker networks untouched, `start` safe to rerun, `stop`
-removing everything). Not tested: the DOCKER-USER rules against a real LAN,
-and the ingress built from `../caddy` rather than the upstream image. The
-setup steps' firewall test covers the first.
+This ran against Docker Engine 29.9.3 with its iptables backend (not this
+server), through the same runner the broker uses:
 
-The firewall assumes Docker's default iptables backend, not its newer
-nftables one.
+- `up` with a built and a pulled service, the container settings above
+  (`docker inspect`), `logs`, a second `up`, `restart`, and `down` leaving no
+  container, network, volume (named or unnamed) or built image behind.
+- The image checks: a Dockerfile with `LABEL caddy=...` builds, is refused
+  and is removed. Without the checks, Docker did copy that label onto the
+  container, did fetch an `ADD` URL from the host's own localhost, and did
+  let `COPY --from` read an image that was only local.
+- The build limits: the CPU cap applies, and a build that never ends is
+  stopped at its deadline with no container left running.
+- The networks from `setup-network-and-firewall.sh` with the firewall on:
+  the ingress (caddy-docker-proxy 2.9 with this `ingress.Caddyfile`, behind
+  wollomatic/socket-proxy with the `docker-labels` profile, nothing
+  refused) routes two stacks and answers 404 for anything else. A stack's
+  container can't reach another stack's routed service, the ingress, or
+  another stack's network, and can reach its own stack by name.
+- The firewall: `start` before Docker starts (Docker keeps the chain and
+  the rules), `start` twice, and the DNS rule limited to `PROVING_DNS`.
+- The two Caddy rules, in Caddy 2.9: a proving `Origin` gets 403, a
+  look-alike origin and no origin pass, and `Domain` is stripped from a
+  stack's cookies.
+
+Not tested: the private-range rules against a real LAN (step 3 above covers
+that), the systemd unit's ordering on a real boot, the main Caddyfile as a
+whole (the rules were tested in a small one), and the ingress built from
+`../caddy` rather than the upstream image.

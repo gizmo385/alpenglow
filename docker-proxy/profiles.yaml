@@ -39,6 +39,24 @@ services:
       socket-proxy.allow.get.list-networks: '(/v[0-9.]+)?/networks'
       socket-proxy.allow.get.inspect-network: '(/v[0-9.]+)?/networks/[^/]+'
 
+  # Only what a caddy-docker-proxy needs to turn labels into routes: list
+  # containers (labels and addresses) and networks, and watch events. No
+  # inspect, so no environment variables. For the proving ingress
+  # (../proving/compose.yaml), which is one hop from untrusted containers.
+  docker-labels:
+    environment:
+      DOCKER_HOST: tcp://docker-proxy:2375
+    networks:
+      - docker-proxy
+    labels:
+      socket-proxy.allow.head.ping: '(/v[0-9.]+)?/_ping'
+      socket-proxy.allow.get.ping: '(/v[0-9.]+)?/_ping'
+      socket-proxy.allow.get.version: '(/v[0-9.]+)?/version'
+      socket-proxy.allow.get.info: '(/v[0-9.]+)?/info'
+      socket-proxy.allow.get.events: '(/v[0-9.]+)?/events'
+      socket-proxy.allow.get.list-containers: '(/v[0-9.]+)?/containers/json'
+      socket-proxy.allow.get.list-networks: '(/v[0-9.]+)?/networks'
+
   # docker-read, plus live CPU/memory/network usage per container.
   docker-read-stats:
     extends: docker-read

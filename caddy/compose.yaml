@@ -12,6 +12,8 @@ services:
       - NET_ADMIN
     networks:
       - caddy
+      # Only the proving ingress is on this one (../proving/README.md).
+      - proving-edge
     labels:
       # Scraped by SigNoz's Alloy agent (the :9180 site in conf/Caddyfile).
       prometheus.io/scrape: "true"
@@ -45,4 +47,6 @@ networks:
   caddy:
     external: true
   docker-proxy:
+    external: true
+  proving-edge:
     external: true 

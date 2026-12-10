@@ -10,8 +10,9 @@ dropped with a note instead of refused, so a README's compose file mostly
 works as it is.
 
 Refused, with every problem listed at once: bind mounts, ``env_file``,
-``caddy`` labels, untagged images, and any key not listed below. ``${VAR}``
-is never expanded: values are taken literally.
+``caddy`` labels, untagged images, images from a registry that isn't on the
+list, a Dockerfile that breaks the build rules (dockerfile.py), and any key
+not listed below. ``${VAR}`` is never expanded: values are taken literally.
 """
 
 from __future__ import annotations
@@ -21,6 +22,8 @@ import re
 from dataclasses import dataclass, field
 
 import yaml
+
+from . import dockerfile as dockerfile_rules
 
 COMPOSE_FILES = ("compose.yaml", "compose.yml", "docker-compose.yaml", "docker-compose.yml")
 
@@ -34,7 +37,9 @@ DEFAULT_CPUS = 1.0
 MAX_CPUS = 2.0
 
 STACK_NAME = re.compile(r"[a-z](?:[a-z0-9]|-(?=[a-z0-9])){0,29}")
-_SERVICE = re.compile(r"[a-z0-9][a-z0-9_-]{0,39}")
+# Also the end of a container name and an image tag, so no doubled or trailing
+# separators.
+_SERVICE = re.compile(r"(?=.{1,40}$)[a-z0-9]+(?:[_-][a-z0-9]+)*")
 _VOLUME = re.compile(r"[a-zA-Z0-9][a-zA-Z0-9_.-]{0,62}")
 _ENV_KEY = re.compile(r"[A-Za-z_][A-Za-z0-9_.-]{0,127}")
 _IMAGE = re.compile(r"[a-z0-9][a-z0-9._/:@-]{0,254}")
@@ -42,6 +47,15 @@ _USER = re.compile(r"[A-Za-z0-9_.-]{1,64}(?::[A-Za-z0-9_.-]{1,64})?")
 _ALIAS = re.compile(r"[a-zA-Z0-9][a-zA-Z0-9_.-]{0,62}")
 _UPSTREAMS = re.compile(r"\{\{\s*upstreams\s+(?:http\s+)?(\d{1,5})\s*\}\}")
 _MEMORY = re.compile(r"(\d+(?:\.\d+)?)\s*([kmg]?)b?", re.I)
+
+# Where images may come from. The Docker daemon pulls them itself, from the
+# host's network and past the proving firewall, so a registry is never an IP
+# address, a LAN name or localhost. PROVING_REGISTRIES replaces the list.
+DEFAULT_REGISTRIES = ("docker.io", "ghcr.io", "quay.io", "lscr.io", "gcr.io", "registry.k8s.io",
+                      "mcr.microsoft.com", "public.ecr.aws", "registry.gitlab.com", "codeberg.org")
+# docker-proxy finds itself by this piece of its container's name, so no
+# other container's name may contain it (docker-proxy/compose.yaml).
+RESERVED_NAME_PART = "docker-proxy"
 
 TOP_KEYS = {"services", "volumes", "networks", "name", "version"}
 SERVICE_KEYS = {"image", "build", "command", "entrypoint", "environment", "volumes", "depends_on", "working_dir",
@@ -78,6 +92,9 @@ class Build:
     context: str  # a folder inside the stack's files ("" for the top)
     dockerfile: str  # relative to the context
     args: tuple[tuple[str, str], ...] = ()
+    # Every image its Dockerfile builds on (FROM and COPY --from), as full
+    # references; the runner pulls and checks them, and the build never pulls.
+    bases: tuple[str, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -133,6 +150,30 @@ def host_allowed(host: str, stack: str, domain: str) -> bool:
     return prefix != host and re.fullmatch(r"[a-z0-9]{1,20}", prefix) is not None
 
 
+def registry_of(ref: str) -> str:
+    """The registry an image reference names, as Docker reads it."""
+    first, slash, _ = ref.partition("/")
+    if slash and ("." in first or ":" in first or first == "localhost"):
+        return first
+    return "docker.io"
+
+
+def with_tag(ref: str) -> str:
+    """``ref`` with ``:latest`` if it has no tag or digest."""
+    return ref if ":" in ref.rsplit("/", 1)[-1] or "@" in ref else ref + ":latest"
+
+
+def image_problem(ref, registries: tuple[str, ...]) -> str | None:
+    """Why an image reference can't be used, or None."""
+    if not isinstance(ref, str) or not _IMAGE.fullmatch(ref):
+        return f"{ref!r} isn't an image reference"
+    registry = registry_of(ref)
+    if registry not in registries:
+        return (f"{ref} comes from {registry}, which isn't an allowed registry "
+                f"({', '.join(registries)})")
+    return None
+
+
 def check_files(files: dict[str, bytes]) -> list[str]:
     problems = []
     if len(files) > MAX_FILES:
@@ -159,13 +200,16 @@ def clean_path(path: str) -> str | None:
     return norm
 
 
-def parse(name: str, files: dict[str, bytes], domain: str) -> Plan:
+def parse(name: str, files: dict[str, bytes], domain: str,
+          registries: tuple[str, ...] = DEFAULT_REGISTRIES) -> Plan:
     """The plan for stack ``name`` from its files, or SpecError."""
     problems: list[str] = []
     notes: list[str] = []
     if not isinstance(name, str) or not STACK_NAME.fullmatch(name):
         raise SpecError([f"{name!r} isn't a stack name: lowercase letters, digits and single dashes, "
                          "starting with a letter, at most 30 characters"])
+    if RESERVED_NAME_PART in name:
+        raise SpecError([f"a stack's name can't contain {RESERVED_NAME_PART}"])
     problems += check_files(files)
     paths = {clean_path(p): p for p in files if clean_path(p)}
     compose_path = next((paths[c] for c in COMPOSE_FILES if c in paths), None)
@@ -206,7 +250,7 @@ def parse(name: str, files: dict[str, bytes], domain: str) -> Plan:
 
     services: dict[str, Service] = {}
     for sname, sraw in services_raw.items():
-        svc = _service(name, sname, sraw, paths, set(volumes), domain, problems, notes)
+        svc = _service(name, sname, sraw, paths, files, set(volumes), domain, registries, problems, notes)
         if svc:
             services[svc.name] = svc
 
@@ -229,10 +273,14 @@ def parse(name: str, files: dict[str, bytes], domain: str) -> Plan:
                 notes=tuple(dict.fromkeys(notes)))
 
 
-def _service(stack: str, sname, sraw, paths: dict[str, str], volumes: set[str], domain: str,
-             problems: list[str], notes: list[str]) -> Service | None:
+def _service(stack: str, sname, sraw, paths: dict[str, str], files: dict[str, bytes], volumes: set[str],
+             domain: str, registries: tuple[str, ...], problems: list[str], notes: list[str]) -> Service | None:
     if not isinstance(sname, str) or not _SERVICE.fullmatch(sname):
-        problems.append(f"service name {sname!r} isn't allowed: lowercase letters, digits, - and _")
+        problems.append(f"service name {sname!r} isn't allowed: lowercase letters and digits, with single - or _ "
+                        "between them, at most 40 characters")
+        return None
+    if RESERVED_NAME_PART in sname:
+        problems.append(f"service name {sname} can't contain {RESERVED_NAME_PART}")
         return None
     where = f"service {sname}"
     if not isinstance(sraw, dict):
@@ -248,12 +296,14 @@ def _service(stack: str, sname, sraw, paths: dict[str, str], volumes: set[str], 
             problems.append(f"{where}: {key!r} isn't allowed in a proving stack")
 
     image = sraw.get("image")
-    build = _build(where, sraw.get("build"), paths, problems) if "build" in sraw else None
+    build = _build(where, sraw.get("build"), paths, files, registries, problems) if "build" in sraw else None
     if build is None and "build" not in sraw:
         if not isinstance(image, str) or not _IMAGE.fullmatch(image):
             problems.append(f"{where}: needs an image (or a build)")
-        elif ":" not in image.rsplit("/", 1)[-1] and "@" not in image:
+        elif with_tag(image) != image:
             problems.append(f"{where}: image {image} needs a tag or digest (for example :latest)")
+        elif why := image_problem(image, registries):
+            problems.append(f"{where}: image {why}")
     elif image is not None:
         notes.append(f"{where}: image is ignored because it has a build")
         image = None
@@ -288,7 +338,8 @@ def _service(stack: str, sname, sraw, paths: dict[str, str], volumes: set[str], 
     return svc if len(problems) == start else None
 
 
-def _build(where: str, raw, paths: dict[str, str], problems: list[str]) -> Build | None:
+def _build(where: str, raw, paths: dict[str, str], files: dict[str, bytes], registries: tuple[str, ...],
+           problems: list[str]) -> Build | None:
     if isinstance(raw, str):
         raw = {"context": raw}
     if not isinstance(raw, dict):
@@ -314,8 +365,19 @@ def _build(where: str, raw, paths: dict[str, str], problems: list[str]) -> Build
     if not isinstance(args, dict):
         problems.append(f"{where}: build args must be a mapping")
         return None
+    try:
+        text = files[paths[full]].decode()
+    except UnicodeDecodeError:
+        problems.append(f"{where}: {full} isn't text")
+        return None
+    bases, bad = dockerfile_rules.check(text, f"{where}: {full}")
+    bases = [with_tag(b) for b in bases]
+    bad += [f"{where}: {full}: {why}" for b in bases if (why := image_problem(b, registries))]
+    if bad:
+        problems.extend(bad)
+        return None
     return Build(context=context, dockerfile=dockerfile,
-                 args=tuple((str(k), "" if v is None else str(v)) for k, v in args.items()))
+                 args=tuple((str(k), "" if v is None else str(v)) for k, v in args.items()), bases=tuple(bases))
 
 
 def _route(stack: str, where: str, raw, domain: str, problems: list[str], notes: list[str]) -> Route | None:

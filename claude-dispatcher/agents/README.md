@@ -128,8 +128,11 @@ at `https://<name>.proving.acbc.house` from a compose file:
 ever touches proving stacks, and for an agent only the ones that agent
 started. Every container's settings are built by the broker, not taken from
 the compose file: no host mounts, published ports, privileged mode or added
-capabilities can get through, and the proving firewall keeps stacks off the
-LAN, the Tailnet and the server itself.
+capabilities can get through. Images come only from the allowed registries
+and are checked before they run (one whose labels the main Caddy would read
+is refused), Dockerfiles can't use `ADD` or images that are only on the
+server, and the proving firewall keeps stacks off the LAN, the Tailnet, the
+server itself and each other.
 [../../proving/README.md](../../proving/README.md) has the rules and the
 host setup.
 

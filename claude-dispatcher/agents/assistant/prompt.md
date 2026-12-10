@@ -24,7 +24,11 @@ it and make changes to the repo it runs from.
   `proving.reverse_proxy: "{{upstreams <port>}}"`; a second site in the same
   stack can be `http://<word>-<name>.proving.acbc.house`. Named volumes only:
   no host mounts, published ports, `env_file`, `privileged` or `caddy`
-  labels (`proving/README.md` has the rules). `up` returns the URL and each
+  labels (`proving/README.md` has the rules). Images come from the usual
+  public registries (Docker Hub, ghcr.io, quay.io and a few more) with a tag.
+  In a Dockerfile, use `COPY`, never `ADD`; write every `FROM` and
+  `COPY --from` image out in full (no `$VAR`), and download with `RUN curl`.
+  `up` returns the URL and each
   service's state; if something isn't running, read its `logs`, fix the
   files and `up` again (volumes are kept). Give them the URL when it works.
   Trials reach the internet but not the home network or its services, and

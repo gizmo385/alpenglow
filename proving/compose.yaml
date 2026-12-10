@@ -1,16 +1,19 @@
 # The proving ingress: a second caddy-docker-proxy that reads only `proving`
 # labels and sits on the `proving` network, so trials never touch the main
 # Caddy (a trial that could reach it could ask it for any internal site). The
-# main Caddy forwards *.proving.acbc.house here (caddy/conf/Caddyfile).
-# See README.md.
+# main Caddy forwards *.proving.acbc.house here (caddy/conf/Caddyfile) over
+# `proving-edge`, a network with only the two of them on it: the ingress is
+# one hop from untrusted containers, so it isn't on the `caddy` network with
+# the real services. See README.md.
 services:
   proving-ingress:
     build: ../caddy
     container_name: proving-ingress
-    # Reads container labels via /services/docker-proxy (read-only).
+    # Reads container labels via /services/docker-proxy: lists and events
+    # only, no inspect, so it never sees a container's environment.
     extends:
       file: ../docker-proxy/profiles.yaml
-      service: docker-read
+      service: docker-labels
     restart: unless-stopped
     environment:
       CADDY_DOCKER_LABEL_PREFIX: proving
@@ -24,9 +27,13 @@ services:
     security_opt: [no-new-privileges]
     mem_limit: 256m
     networks:
-      - proving
-      - caddy
-      - docker-proxy
+      # A fixed address: the proving firewall lets exactly this one reach the
+      # routed services (firewall/proving-firewall.sh), and Docker never gives
+      # it to a stack (setup-network-and-firewall.sh).
+      proving:
+        ipv4_address: 172.30.0.2
+      proving-edge:
+      docker-proxy:
 
 volumes:
   ingress_data:
@@ -35,7 +42,7 @@ volumes:
 networks:
   proving:
     external: true
-  caddy:
+  proving-edge:
     external: true
   docker-proxy:
     external: true
