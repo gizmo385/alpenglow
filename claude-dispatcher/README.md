@@ -50,7 +50,9 @@ It's safe to rerun, and does only what's missing: installs `uidmap`,
 `docker-ce-rootless-extras` and `systemd-container`, creates the
 `claude-jobs` user, turns on linger so the daemon starts at boot, installs a
 rootless Docker for that user, and checks the daemon answers. It ends by
-printing the `JOBS_UID` and `JOBS_GID` lines for `.env` (step 2).
+printing the `JOBS_UID` and `JOBS_GID` lines for `.env` (step 2). The steps
+themselves are in [`setup-rootless-docker.sh`](../setup-rootless-docker.sh),
+which sets up a rootless daemon for any user it's given.
 
 <details><summary>The same steps by hand</summary>
 
