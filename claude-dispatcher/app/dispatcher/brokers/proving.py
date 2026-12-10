@@ -1,14 +1,15 @@
 """The proving broker: lets an agent start, look at and take down proving
 stacks (``dispatcher/proving``), and nothing else.
 
-Unlike the other brokers it changes things. Creating containers is root on
-the host whatever the docker-proxy profile allows, so what keeps an agent to
-proving stacks is its grant (only agents with ``brokers.proving`` see these
-tools) and this code and the runner's: a compose file is parsed into a plan and every container's
-settings are built from it (spec.py, runner.py), every image is checked
-before a container is made from it, only things labelled as proving stacks
-are ever changed, and an agent can only change the stacks it started. The
-proving firewall keeps the stacks themselves off the LAN and each other.
+Unlike the other brokers it changes things, but never on the main Docker
+daemon: proving stacks run on a rootless daemon of their own, reached
+through ``proving-api`` (PROVING_DOCKER_HOST), and the runner refuses any
+daemon that isn't rootless. On top of that, a compose file is parsed into a
+plan and every container's settings are built from it (spec.py, runner.py),
+every image is checked before a container is made from it, only things
+labelled as proving stacks are ever changed, and an agent can only change
+the stacks it started. Only agents with ``brokers.proving`` see these tools.
+The host's firewall keeps everything the proving daemon does off the LAN.
 
 An agent's grant (``brokers.proving`` in agent.yaml) sets how many stacks it
 may have at once and how long they live. Expired stacks are taken down by
@@ -23,7 +24,7 @@ import threading
 
 from ..config import Profile, ProvingGrant
 from ..proving import spec
-from ..proving.runner import ProvingError, Runner, Settings
+from ..proving.runner import ProvingError, Runner, Settings, connect
 
 log = logging.getLogger("brokers.proving")
 
@@ -43,10 +44,7 @@ def runner() -> Runner:
     global _runner
     with _runner_lock:
         if _runner is None:
-            import docker
-
-            _runner = Runner(docker.DockerClient(base_url=os.environ.get("DOCKER_HOST", "tcp://docker-proxy:2375"),
-                                                 version="auto", timeout=900), settings_from_env())
+            _runner = Runner(connect(os.environ), settings_from_env())
         return _runner
 
 
@@ -92,7 +90,7 @@ def tools(Tool, ToolError, get_runner=runner, up_wait: float = UP_WAIT_SECONDS) 
         files = {str(k): v.encode() for k, v in raw.items()}
         r = get_runner()
         try:
-            plan = spec.parse(name, files, r.settings.domain, r.settings.registries)
+            plan = spec.parse(name, files, r.settings.domain)
         except spec.SpecError as err:
             raise ToolError("Can't run this as a proving stack:\n" + "\n".join(f"- {p}" for p in err.problems))
         result: dict = {}
@@ -153,9 +151,8 @@ def tools(Tool, ToolError, get_runner=runner, up_wait: float = UP_WAIT_SECONDS) 
              "Pass every file it needs: compose.yaml, and for a service with `build`, its Dockerfile and code. "
              "Route a service with the labels `proving: \"http://<name>.proving.acbc.house\"` and "
              "`proving.reverse_proxy: \"{{upstreams <port>}}\"`. Named volumes only: no host mounts, published "
-             "ports, privileged mode or caddy labels. Images need a tag and a public registry (Docker Hub, "
-             "ghcr.io, quay.io, ...). In a Dockerfile use COPY, never ADD, and write FROM and COPY --from images "
-             "out in full (no $VAR). Returns the URL and each service's state, or why it can't run.",
+             "ports, privileged mode or caddy labels. Returns the URL and each service's state, or why it can't "
+             "run.",
              {"type": "object", "properties": {
                  "name": name_schema,
                  "files": {"type": "object", "additionalProperties": {"type": "string"},

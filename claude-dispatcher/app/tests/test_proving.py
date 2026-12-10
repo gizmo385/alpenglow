@@ -13,7 +13,7 @@ from dispatcher import config
 from dispatcher.brokers import proving as proving_broker
 from dispatcher.brokers import server
 from dispatcher.config import Brokers, Profile, ProvingGrant
-from dispatcher.proving import dockerfile, spec
+from dispatcher.proving import spec
 from dispatcher.proving.runner import CAPABILITIES, LABEL_STACK, ProvingError, Runner, Settings
 
 DOMAIN = "proving.acbc.house"
@@ -55,8 +55,7 @@ def test_a_readme_style_compose_file_becomes_a_plan():
     plan = spec.parse("weather", files(), DOMAIN)
     assert [s.name for s in plan.services] == ["db", "app"]  # db first: app depends on it
     db, app = plan.services
-    assert app.build == spec.Build(context="", dockerfile="Dockerfile", bases=("python:3.13-slim",))
-    assert app.image is None
+    assert app.build == spec.Build(context="", dockerfile="Dockerfile") and app.image is None
     assert app.route == spec.Route("weather.proving.acbc.house", 8080)
     assert dict(app.environment)["PRICE"] == "${NOT_EXPANDED}"  # never interpolated
     assert app.memory == 1024 ** 3 and app.cpus == 1.0
@@ -108,12 +107,10 @@ def test_a_readme_style_compose_file_becomes_a_plan():
     ("configs:\n  c: {file: /etc/passwd}\nservices:\n  a:\n    image: nginx:1\n", "top-level 'configs'"),
     ("services:\n  a:\n    extends: {file: ../x.yaml, service: y}\n    image: nginx:1\n", "'extends' isn't allowed"),
     ("services: {}\n", "no services"),
-    # images only from the allowed registries: the daemon pulls from the host's network
-    ("services:\n  a:\n    image: 192.168.1.5:8123/a:b\n", "isn't an allowed registry"),
-    ("services:\n  a:\n    image: localhost/a:b\n", "isn't an allowed registry"),
-    ("services:\n  a:\n    image: registry.lan/a:b\n", "isn't an allowed registry"),
-    # names that would end up inside docker-proxy's own, or make a bad container name
-    ("services:\n  docker-proxy:\n    image: nginx:1\n", "can't contain docker-proxy"),
+    # no name another stack's ingress route could be mistaken for
+    ("services:\n  proving-other_web:\n    image: nginx:1\n", "can't start with proving-"),
+    ("services:\n  a:\n    image: nginx:1\n    container_name: proving-other_web\n", "can't start with proving-"),
+    ("services:\n  a:\n    image: nginx:1\n    hostname: proving-ingress\n", "can't start with proving-"),
     ("services:\n  a_-b:\n    image: nginx:1\n", "service name"),
     ("services:\n  a-:\n    image: nginx:1\n", "service name"),
     ("- not a mapping\n", "isn't a compose file"),
@@ -122,60 +119,6 @@ def test_refusals(compose, why):
     with pytest.raises(spec.SpecError) as err:
         spec.parse("weather", files(compose), DOMAIN)
     assert why in str(err.value), str(err.value)
-
-
-@pytest.mark.parametrize("text, why", [
-    ("FROM python:3.13\nADD https://example.com/x /x\n", "ADD isn't allowed"),
-    ("FROM python:3.13\nADD app.tar /app\n", "ADD isn't allowed"),
-    ("FROM python:3.13\nadd\thttp://192.168.1.1/ /x\n", "ADD isn't allowed"),
-    ("FROM python:3.13\nAD\\\nD http://192.168.1.1/ /x\n", "ADD isn't allowed"),  # Docker joins AD\ and D
-    ("FROM python:3.13\nRUN true \\\n# a comment\nADD http://192.168.1.1/ /x\n", "continued line with ADD"),
-    ("\ufeffFROM python:3.13\nONBUILD RUN true\n", "ONBUILD isn't allowed"),
-    ("# escape=`\nFROM python:3.13\n", "escape"),
-    ("ARG BASE=alpenglow-dashboard\nFROM $BASE\n", "a variable isn't allowed"),
-    ("FROM python:3.13\nCOPY --from=${SRC} /a /b\n", "a variable isn't allowed"),
-    ("FROM --platform=linux/arm64 python:3.13\n", "FROM --platform isn't allowed"),
-    ("FROM 127.0.0.1:5000/x:1\n", "isn't an allowed registry"),
-    ("FROM python:3.13\nCOPY --from=registry.lan/secrets:1 / /x\n", "isn't an allowed registry"),
-    ("RUN echo hi\n", "no FROM"),
-])
-def test_dockerfile_refusals(text, why):
-    compose = "services:\n  a:\n    build: .\n"
-    with pytest.raises(spec.SpecError) as err:
-        spec.parse("weather", {**files(compose), "Dockerfile": text.encode()}, DOMAIN)
-    assert why in str(err.value), str(err.value)
-
-
-def test_dockerfile_bases_are_every_image_it_names():
-    bases, problems = dockerfile.check(textwrap.dedent("""
-        # syntax=docker/dockerfile:1
-        FROM python:3.13-slim AS Build
-        RUN pip install \\
-              --no-cache-dir flask
-        FROM build AS test
-        FROM scratch
-        COPY --from=build /app /app
-        COPY --from=0 /a /b
-        COPY --chown=1:1 --from=ghcr.io/astral-sh/uv:0.5 /uv /bin/uv
-        COPY --from=later /x /y
-        FROM alpine AS later
-    """))
-    # `later` isn't a stage yet where it's used, so Docker reads it as an image: so do we
-    assert problems == [] and bases == ["python:3.13-slim", "ghcr.io/astral-sh/uv:0.5", "later", "alpine"]
-    compose = "services:\n  a:\n    build: .\n"
-    plan = spec.parse("w", {**files(compose), "Dockerfile": b"FROM alpine\nCOPY --from=busybox /bin/sh /sh\n"}, DOMAIN)
-    assert plan.services[0].build.bases == ("alpine:latest", "busybox:latest")  # a full reference, so one tag is pulled
-
-
-def test_registries_can_be_replaced():
-    compose = "services:\n  a:\n    image: registry.example.org/a:1\n"
-    with pytest.raises(spec.SpecError, match="isn't an allowed registry"):
-        spec.parse("w", files(compose), DOMAIN)
-    assert spec.parse("w", files(compose), DOMAIN, ("registry.example.org",))
-    assert Settings.from_env({"PROVING_REGISTRIES": "a.io, b.io", "PROVING_DNS": "192.168.1.2"}) == \
-        Settings(dns=("192.168.1.2",), registries=("a.io", "b.io"))
-    assert spec.registry_of("nginx:1") == spec.registry_of("library/nginx:1") == "docker.io"
-    assert spec.registry_of("ghcr.io/a/b:1") == "ghcr.io" and spec.registry_of("localhost/a:1") == "localhost"
 
 
 def test_every_problem_is_listed_at_once():
@@ -189,8 +132,6 @@ def test_names_paths_and_hosts():
     for bad in ["Weather", "1abc", "a--b", "a-", "-a", "a" * 31, "a_b", ""]:
         with pytest.raises(spec.SpecError, match="isn't a stack name"):
             spec.parse(bad, files(), DOMAIN)
-    with pytest.raises(spec.SpecError, match="can't contain docker-proxy"):
-        spec.parse("my-docker-proxy", files(), DOMAIN)
     with pytest.raises(spec.SpecError, match="isn't a relative path"):
         spec.parse("weather", {**files(), "../escape": b"x"}, DOMAIN)
     with pytest.raises(spec.SpecError, match="no compose file"):
@@ -207,7 +148,7 @@ def test_names_paths_and_hosts():
 def test_build_context_in_a_subfolder():
     compose = "services:\n  web:\n    build: {context: web, dockerfile: Containerfile, args: {V: 1}}\n"
     plan = spec.parse("weather", files(compose, web__Containerfile="FROM x"), DOMAIN)
-    assert plan.services[0].build == spec.Build("web", "Containerfile", (("V", "1"),), ("x:latest",))
+    assert plan.services[0].build == spec.Build("web", "Containerfile", (("V", "1"),))
 
 
 # ── runner, against a fake Docker ───────────────────────────────────────────
@@ -257,13 +198,28 @@ class FakeContainers:
     def list(self, all=False, filters=None):
         return [c for c in self.items if _match(c.labels, filters)]
 
+    def get(self, name):
+        if name == "proving-ingress" and self.docker.ingress:
+            return SimpleNamespace(name=name)
+        raise RuntimeError("no such container")
+
 
 class FakeNetwork:
     def __init__(self, docker, name, labels, subnet):
         self.docker, self.name = docker, name
         self.attrs = {"Labels": labels, "IPAM": {"Config": [{"Subnet": subnet}] if subnet else []}}
+        self.connected = []
+
+    def connect(self, container):
+        if container in self.connected:
+            raise RuntimeError(f"endpoint with name {container} already exists in network {self.name}")
+        self.connected.append(container)
+
+    def disconnect(self, container, force=False):
+        self.connected.remove(container)
 
     def remove(self):
+        assert not self.connected, "Docker won't remove a network something is still attached to"
         self.docker.events.append(("remove network", self.name))
         self.docker.networks.items.remove(self)
 
@@ -271,9 +227,10 @@ class FakeNetwork:
 class FakeNetworks:
     def __init__(self, docker):
         self.docker = docker
-        self.items = [FakeNetwork(docker, "proving", {}, "172.30.0.0/24"),
-                      FakeNetwork(docker, "proving-build", {}, "172.30.255.0/24"),
-                      FakeNetwork(docker, "postgres", {}, "172.18.0.0/16")]
+        self.items = [FakeNetwork(docker, "bridge", {}, "172.17.0.0/16")]
+
+    def get(self, name):
+        return next(n for n in self.items if n.name == name)
 
     def list(self, names=None, filters=None):
         return [n for n in self.items if (not names or n.name in names) and _match(n.attrs["Labels"], filters)]
@@ -297,9 +254,9 @@ class FakeVolumes:
         self.items.append(vol)
 
 
-def fake_image(ref, labels=None, digests=("x@sha256:1",), size=1000, onbuild=None):
+def fake_image(ref, labels=None, digests=("x@sha256:1",), size=1000):
     return SimpleNamespace(id=f"sha256:{ref}", labels=labels or {}, attrs={
-        "RepoDigests": list(digests), "Size": size, "Config": {"Labels": labels or {}, "OnBuild": onbuild}})
+        "RepoDigests": list(digests), "Size": size, "Config": {"Labels": labels or {}}})
 
 
 class FakeImages:
@@ -375,11 +332,18 @@ class FakeDocker:
     def __init__(self):
         self.events = []
         self.unpullable = set()
+        self.ingress = True  # the proving ingress is running
+        # what `docker info` says of the proving daemon
+        self.daemon = {"SecurityOptions": ["name=seccomp,profile=builtin", "name=rootless", "name=cgroupns"],
+                       "MemoryLimit": True, "CpuCfsQuota": True, "PidsLimit": True}
         self.containers = FakeContainers(self)
         self.networks = FakeNetworks(self)
         self.volumes = FakeVolumes(self)
         self.images = FakeImages(self)
         self.api = FakeApi(self)
+
+    def info(self):
+        return self.daemon
 
 
 @pytest.fixture
@@ -399,15 +363,15 @@ def test_up_builds_every_container_itself(docker):
     assert net.attrs["IPAM"]["Config"][0]["Subnet"] == "172.30.1.0/24"
     assert net.attrs["Labels"] == {LABEL_STACK: "weather", "house.acbc.proving.owner": "agent:assistant",
                                    "house.acbc.proving.expires": str(1_000_000 + 86400),
-                                   "house.acbc.proving.images": "postgres:17,python:3.13-slim"}
+                                   "house.acbc.proving.images": "postgres:17"}
+    assert net.connected == ["proving-ingress"]  # the stack has a routed service
     assert [v.name for v in docker.volumes.items] == ["proving-weather_pgdata"]
     build = docker.images.built[0]
-    assert build["networkmode"] == "proving-build" and build["t"] == "proving-weather_app:latest"
-    assert build["pull"] == "0" and build["cpuquota"] == 200_000 and build["memory"] == build["memswap"]
+    assert "networkmode" not in build and build["t"] == "proving-weather_app:latest"  # the default bridge
+    assert build["cpuquota"] == 200_000 and build["memory"] == build["memswap"]
     assert build["names"] == ["Dockerfile", "app.py", "compose.yaml"]
     assert docker.api.responses[0].closed
-    # the build's base is pulled first, by the runner
-    assert [e for e in docker.events if e[0] == "pull"] == [("pull", "postgres:17"), ("pull", "python:3.13-slim")]
+    assert ("pull", "postgres:17") in docker.events
     db, app = docker.containers.items
     for c in (db, app):
         k = c.kwargs
@@ -420,9 +384,9 @@ def test_up_builds_every_container_itself(docker):
     assert app.kwargs["image"] == "sha256:proving-weather_app:latest" and db.kwargs["image"] == "sha256:postgres:17"
     assert (app.name, db.name) == ("proving-weather_app", "proving-weather_db")
     assert app.kwargs["mem_limit"] == 1024 ** 3
-    assert set(app.kwargs["networking_config"]) == {"proving-weather", "proving"}  # routed: joins the ingress
+    assert set(app.kwargs["networking_config"]) == {"proving-weather"}  # the ingress comes to it
     assert app.labels["proving"] == "http://weather.proving.acbc.house"
-    assert app.labels["proving.reverse_proxy"] == "{{upstreams 8080}}"
+    assert app.labels["proving.reverse_proxy"] == "proving-weather_app:8080"  # by its container's name
     # The ingress reads every proving.* label as Caddy config: only the route may be one.
     assert {k for k in app.labels if k.startswith("proving")} == {"proving", "proving.reverse_proxy"}
     assert not any(k.startswith("proving") for k in db.labels)
@@ -478,7 +442,7 @@ def test_down_and_reap_only_touch_proving_things(docker):
     r.now = lambda: 1_000_000.0 + 61
     assert r.reap() == ["weather"]
     assert docker.containers.items == [real]
-    assert [n.name for n in docker.networks.items] == ["proving", "proving-build", "postgres"]
+    assert [n.name for n in docker.networks.items] == ["bridge"]
     assert docker.volumes.items == []
     assert ("remove image", "sha256:proving-weather_app:latest") in docker.events
     assert ("remove image", "postgres:17") in docker.events and docker.images.local == {}
@@ -506,12 +470,11 @@ def up(r, name, compose=ONE, owner="cli", **kw):
     return r.up(spec.parse(name, files(compose), DOMAIN), files(compose), owner, 60, **kw)
 
 
-@pytest.mark.parametrize("label", ["caddy", "caddy.reverse_proxy", "caddy_1", "proving", "proving.respond",
-                                   "socket-proxy.allow.post.x", "prometheus.io/scrape",
-                                   "com.docker.compose.project", "house.acbc.proving.stack"])
-def test_an_image_with_labels_the_server_reads_is_refused(docker, label):
-    """Docker copies an image's labels onto its containers, where Caddy, the
-    proving ingress and docker-proxy would read them as config."""
+@pytest.mark.parametrize("label", ["caddy", "caddy.reverse_proxy", "proving", "proving.respond", "proving_1",
+                                   "house.acbc.proving.stack"])
+def test_an_image_with_labels_the_ingress_reads_is_refused(docker, label):
+    """Docker copies an image's labels onto its containers, where the proving
+    ingress would read `proving` ones as Caddy config."""
     docker.images.registry["nginx:1"] = fake_image("nginx:1", {label: "x", "maintainer": "me"})
     with pytest.raises(ProvingError, match="carries labels"):
         up(make_runner(docker), "one")
@@ -521,7 +484,7 @@ def test_an_image_with_labels_the_server_reads_is_refused(docker, label):
 
 def test_other_labels_are_fine(docker):
     docker.images.registry["nginx:1"] = fake_image("nginx:1", {"org.opencontainers.image.title": "nginx",
-                                                               "maintainer": "x"})
+                                                               "com.docker.compose.project": "x"})
     assert "one is up" in up(make_runner(docker), "one")
 
 
@@ -537,18 +500,47 @@ def test_a_built_image_is_checked_too(docker):
     assert docker.containers.items == [] and docker.images.local == {}
 
 
-def test_a_base_image_with_onbuild_steps_or_too_big_is_refused(docker):
-    docker.images.registry["python:3.13-slim"] = fake_image("python:3.13-slim", onbuild=["ADD http://192.168.1.1/ /x"])
-    with pytest.raises(ProvingError, match="ONBUILD"):
-        up(make_runner(docker), "one", BUILT)
-    assert docker.images.built == []  # never reached the build
+def test_an_image_thats_too_big_is_refused(docker):
     docker.images.registry["nginx:1"] = fake_image("nginx:1", size=5 * 1024 ** 3)
     with pytest.raises(ProvingError, match="over the 4 GB"):
         up(make_runner(docker), "two")
 
 
+def test_only_a_rootless_daemon_with_working_limits_will_do(docker):
+    """The main daemon, reached by mistake, must never get a stack."""
+    r = make_runner(docker)
+    docker.daemon["SecurityOptions"] = ["name=seccomp,profile=builtin", "name=cgroupns"]
+    with pytest.raises(ProvingError, match="isn't rootless"):
+        up(r, "one")
+    docker.daemon["SecurityOptions"].append("name=rootless")
+    docker.daemon.update(MemoryLimit=False, PidsLimit=False)
+    with pytest.raises(ProvingError, match="can't enforce memory, process limits"):
+        up(r, "one")
+    assert docker.events == [] and docker.containers.items == []
+
+
+def test_the_ingress_is_attached_to_routed_stacks_only(docker):
+    r = make_runner(docker)
+    up(r, "plain")
+    assert next(n for n in docker.networks.items if n.name == "proving-plain").connected == []
+    docker.ingress = False
+    assert "plain is up" in up(r, "plain")  # nothing routed: no ingress needed
+    with pytest.raises(ProvingError, match="proving ingress .* isn't running"):
+        r.up(spec.parse("weather", files(), DOMAIN), files(), "cli", 60)
+    docker.ingress = True
+    r.up(spec.parse("weather", files(), DOMAIN), files(), "cli", 60)
+    net = next(n for n in docker.networks.items if n.name == "proving-weather")
+    assert net.connected == ["proving-ingress"]
+    net.connected.clear()  # the ingress was recreated and lost its networks
+    r.reap()
+    assert net.connected == ["proving-ingress"]
+    r.reap()  # already attached: fine
+    r.down("weather", "cli")  # detached first, or Docker wouldn't remove the network
+    assert "proving-weather" not in [n.name for n in docker.networks.items]
+
+
 def test_a_failed_pull_never_falls_back_to_an_image_built_here(docker):
-    """A real service's own image has no registry digest: it can't stand in."""
+    """An image built on the daemon (another stack's) has no registry digest: it can't stand in."""
     docker.unpullable.add("nginx:1")
     docker.images.local["nginx:1"] = fake_image("nginx:1", digests=())
     with pytest.raises(ProvingError, match="couldn't pull nginx:1"):
@@ -581,7 +573,7 @@ def test_a_build_that_fails_or_runs_too_long_is_stopped_and_cleaned_up(docker):
     docker.api.chunks = [{"stream": "Step 2/2 : RUN false\n"}, {"error": "returned a non-zero code: 1"}]
     with pytest.raises(ProvingError, match="building a failed:\nStep 2/2 : RUN false\nreturned a non-zero code: 1"):
         up(r, "one", BUILT)
-    assert docker.api.responses[-1].closed and docker.images.local == {}  # the base it pulled is gone too
+    assert docker.api.responses[-1].closed and docker.images.local == {}
     assert r.busy == {} and "failed: building a failed" in r.status_of("one", "cli")
 
     clock = {"t": 1_000_000.0}
@@ -653,21 +645,8 @@ def test_reap_sweeps_what_a_failed_up_left_behind(docker):
     docker.images.local["proving-busy_a:latest"] = fake_image("proving-busy_a:latest", {LABEL_STACK: "busy"}, ())
     r.busy["busy"] = "cli"  # mid-up: its image has no network yet, and must stay
     assert r.reap() == []
-    assert set(docker.images.local) == {"python:3.13-slim", "proving-live_a:latest", "proving-busy_a:latest"}
+    assert set(docker.images.local) == {"proving-live_a:latest", "proving-busy_a:latest"}
     assert docker.volumes.items == [] and [c.name for c in docker.containers.items] == ["proving-live_a"]
-
-
-def test_up_needs_the_shared_network(docker):
-    docker.networks.items = [n for n in docker.networks.items if n.name != "proving"]
-    with pytest.raises(ProvingError, match="setup-network-and-firewall"):
-        make_runner(docker).up(spec.parse("weather", files(), DOMAIN), files(), "cli", 60)
-
-
-def test_a_build_needs_the_build_network(docker):
-    docker.networks.items = [n for n in docker.networks.items if n.name != "proving-build"]
-    assert "one is up" in up(make_runner(docker), "one")  # nothing to build: fine
-    with pytest.raises(ProvingError, match="proving-build network doesn't exist"):
-        up(make_runner(docker), "two", BUILT)
 
 
 def test_subnets_are_allocated_around_used_ones(docker):

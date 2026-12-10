@@ -1,31 +1,32 @@
-"""Runs proving stacks on the main Docker daemon.
+"""Runs proving stacks on the proving daemon: a rootless Docker daemon of
+its own, run by the ``proving`` user (proving/README.md). Nothing here ever
+talks to the main daemon, and ``up`` refuses a daemon that isn't rootless,
+so a stack can't land next to the real services by mistake. An escape from
+a stack's container is that unprivileged user, the daemon's disk is its
+own, and the host's firewall rule for that user covers everything the
+daemon does: containers, builds, ``ADD <url>`` and image pulls alike.
 
 Every container's settings are built here from a ``spec.Plan``, never taken
 from the compose file, so each one gets the same limits: Docker's default
 capabilities minus NET_RAW, MKNOD and AUDIT_WRITE, no-new-privileges, a
 memory (with no extra swap), CPU and process cap, capped logs, named volumes
-only, and no published ports.
+only, and no published ports. ``up`` also refuses a daemon that can't
+enforce those caps (a rootless daemon needs cgroup delegation for them).
 
 An image brings settings of its own, so every image is looked at before a
 container is made from it (``_vet``), and the container is made from the
 image that was looked at, by id. Docker copies an image's labels onto its
-containers, where the main Caddy (``caddy``), the proving ingress
-(``proving``) and docker-proxy (``socket-proxy.``) would read them as
-config, so an image carrying any of those is refused. So is one over the
-size limit, and a base image with ``ONBUILD`` steps. Images come only from
-the allowed registries (spec.py), and a build never pulls for itself: the
-runner pulls each base first (dockerfile.py).
+containers, where the proving ingress would read ``proving`` ones as Caddy
+config, so an image carrying any is refused. So is one over the size limit.
 
 What belongs to a stack is found by its labels, and only things carrying
-``house.acbc.proving.stack`` are ever stopped, removed or restarted, so nothing here can
-touch a real service. Each stack has its own network (``proving-<name>``,
-a /24 from the proving range), so its services find each other by name
-without seeing other stacks. A service with a route also joins the shared
-``proving`` network, where only the proving ingress can reach it (the
-network has no container-to-container traffic, and the firewall lets the
-ingress through). Image builds run on ``proving-build``, which is the same
-but with no ingress, so the proving firewall covers them and they reach
-nothing but the internet. A build has a time limit and a memory and CPU cap.
+``house.acbc.proving.stack`` are ever stopped, removed or restarted. Each
+stack has its own network (``proving-<name>``), so its services find each
+other by name without seeing other stacks. The proving ingress is attached
+to the network of every stack with a routed service and reaches that
+service by its container name; it listens on a unix socket only, so a stack
+has nothing of it to connect to. Image builds run on the daemon's default
+bridge, which no stack is on, with a time limit and a memory and CPU cap.
 
 A stack's network is its record: it carries the owner, the expiry and the
 images pulled for it, and is recreated on every ``up``. One stack changes at
@@ -42,7 +43,7 @@ import time
 from dataclasses import dataclass
 from datetime import UTC, datetime
 
-from .spec import DEFAULT_REGISTRIES, Plan, clean_path
+from .spec import Plan, clean_path
 
 # Not under "proving.": the proving ingress reads every label with that
 # prefix as Caddy config.
@@ -54,12 +55,11 @@ LABEL_SERVICE = "house.acbc.proving.service"
 # comma-separated, so down can take them away again.
 LABEL_IMAGES = "house.acbc.proving.images"
 
-# Labels something on the server reads as config or as its own record: the
-# main Caddy, the proving ingress, docker-proxy, SigNoz's Alloy agent, the
-# dashboard (compose project names) and this module. A container gets its
-# image's labels, so an image with any of these isn't run.
-RESERVED_LABELS = ("caddy", "proving", "socket-proxy.", "prometheus.io/", "com.docker.compose.",
-                   "house.acbc.proving.")
+# Labels the proving ingress reads as Caddy config (`proving`), or that are
+# this module's own record. A container gets its image's labels, so an image
+# with any of these isn't run. `caddy` too: the proving daemon has no main
+# Caddy, but an image that carries Caddy config has no business in a trial.
+RESERVED_LABELS = ("caddy", "proving", "house.acbc.proving.")
 
 # Docker's defaults, minus raw sockets, device nodes and the audit log.
 CAPABILITIES = ("CHOWN", "DAC_OVERRIDE", "FOWNER", "FSETID", "KILL", "SETGID", "SETUID", "SETPCAP",
@@ -87,14 +87,10 @@ class Settings:
     # DNS servers for trials, e.g. the server's LAN IP for Pi-hole. Empty
     # leaves Docker's default.
     dns: tuple[str, ...] = ()
-    # Stack networks are <prefix>.<1-254>.0/24; the shared network, made by
-    # setup-network-and-firewall.sh, is <prefix>.0.0/24.
+    # Stack networks are <prefix>.<1-254>.0/24, inside the proving daemon.
     subnet_prefix: str = "172.30"
-    shared_network: str = "proving"
-    # Where image builds run: <prefix>.255.0/24, also made by the setup script.
-    build_network: str = "proving-build"
-    # The registries images may come from (spec.DEFAULT_REGISTRIES).
-    registries: tuple[str, ...] = DEFAULT_REGISTRIES
+    # The proving ingress's container (proving/compose.yaml).
+    ingress: str = "proving-ingress"
 
     @classmethod
     def from_env(cls, env) -> Settings:
@@ -102,8 +98,21 @@ class Settings:
             return tuple(v.strip() for v in env.get(key, "").split(",") if v.strip())
 
         return cls(domain=env.get("PROVING_DOMAIN", cls.domain), dns=listed("PROVING_DNS"),
-                   subnet_prefix=env.get("PROVING_SUBNET_PREFIX", cls.subnet_prefix),
-                   registries=listed("PROVING_REGISTRIES") or cls.registries)
+                   subnet_prefix=env.get("PROVING_SUBNET_PREFIX", cls.subnet_prefix))
+
+
+# Where the proving daemon's API is: proving-api, a filtered proxy in front
+# of the rootless daemon's socket (claude-dispatcher/compose.yaml).
+DEFAULT_DOCKER_HOST = "tcp://proving-api:2375"
+
+
+def connect(env):
+    """A client for the proving daemon (never the main one: DOCKER_HOST is
+    not read)."""
+    import docker
+
+    return docker.DockerClient(base_url=env.get("PROVING_DOCKER_HOST", DEFAULT_DOCKER_HOST), version="auto",
+                               timeout=900)
 
 
 def may_manage(owner: str, stack_owner: str) -> bool:
@@ -235,11 +244,12 @@ class Runner:
 
     def _up(self, plan: Plan, files: dict[str, bytes], owner: str, ttl_seconds: int, existing: dict | None,
             pulled: list[str]) -> str:
-        name, s = plan.name, self.settings
-        needed = [s.shared_network] + ([s.build_network] if any(svc.build for svc in plan.services) else [])
-        for net_name in needed:
-            if not [n for n in self.client.networks.list(names=[net_name]) if n.name == net_name]:
-                raise ProvingError(f"the {net_name} network doesn't exist; run proving/setup-network-and-firewall.sh")
+        name = plan.name
+        self._check_daemon()
+        routed = any(svc.route for svc in plan.services)
+        if routed and self._ingress() is None:
+            raise ProvingError(f"the proving ingress ({self.settings.ingress}) isn't running on the proving daemon; "
+                               "start it (proving/README.md, Setup)")
         hosts = {svc.route.host for svc in plan.services if svc.route}
         for c in self.client.containers.list(all=True, filters={"label": LABEL_STACK}):
             theirs = c.labels.get("proving", "").removeprefix("http://")
@@ -265,12 +275,14 @@ class Runner:
         for c in self.containers(name):
             c.remove(force=True, v=True)
         if existing:
-            existing["network"].remove()
+            self._remove_network(existing["network"])
         expires = int(self.now() + ttl_seconds)
         labels = {LABEL_STACK: name, LABEL_OWNER: owner, LABEL_EXPIRES: str(expires)}
         net_name = f"proving-{name}"
         kept = sorted({*(existing["images"] if existing else ()), *pulled})
         self._create_network(net_name, {**labels, LABEL_IMAGES: ",".join(kept)})
+        if routed:
+            self._attach_ingress(net_name)
 
         for vol in plan.volumes:
             vname = f"proving-{name}_{vol}"
@@ -338,6 +350,10 @@ class Runner:
                 gone.append(name)
             finally:
                 self._end(name)
+        # A recreated ingress has lost its place on the stacks' networks.
+        for name in self.stacks():
+            if name not in self.busy and any(c.labels.get("proving") for c in self.containers(name)):
+                _quietly(lambda name=name: self._attach_ingress(f"proving-{name}"))
         # With the guard held, so no up can start between looking and removing.
         with self.guard:
             live = set(self.stacks()) | set(self.busy)
@@ -358,10 +374,41 @@ class Runner:
         for c in self.containers(name):
             # v: with the unnamed volumes an image's VOLUME lines made.
             c.remove(force=True, v=True)
-        stack["network"].remove()
+        self._remove_network(stack["network"])
         for vol in self.client.volumes.list(filters={"label": f"{LABEL_STACK}={name}"}):
             vol.remove(force=True)
         self._drop_images(name, stack["images"])
+
+    def _check_daemon(self) -> None:
+        """Refuse any daemon but a rootless one that enforces the caps."""
+        info = self.client.info()
+        if "name=rootless" not in (info.get("SecurityOptions") or []):
+            raise ProvingError("this Docker daemon isn't rootless, and proving stacks only run on the proving "
+                               "daemon; check PROVING_DOCKER_HOST (proving/README.md)")
+        missing = [what for key, what in (("MemoryLimit", "memory"), ("CpuCfsQuota", "CPU"), ("PidsLimit", "process"))
+                   if not info.get(key)]
+        if missing:
+            raise ProvingError(f"the proving daemon can't enforce {', '.join(missing)} limits (cgroup delegation "
+                               "is missing); rerun proving/setup-host.sh")
+
+    def _ingress(self):
+        try:
+            return self.client.containers.get(self.settings.ingress)
+        except Exception:
+            return None
+
+    def _attach_ingress(self, net_name: str) -> None:
+        """Put the ingress on a stack's network, so it can reach the routed
+        service by name. Fine if it's there already."""
+        try:
+            self.client.networks.get(net_name).connect(self.settings.ingress)
+        except Exception as err:
+            if "already exists" not in str(err):
+                raise ProvingError(f"couldn't attach the proving ingress to {net_name}: {_short(err)}") from err
+
+    def _remove_network(self, network) -> None:
+        _quietly(lambda: network.disconnect(self.settings.ingress, force=True))
+        network.remove()
 
     def _drop_images(self, name: str, pulled: list[str]) -> None:
         """Remove the images built for a stack, and the ones pulled for it
@@ -389,8 +436,8 @@ class Runner:
         except Exception as err:
             # A registry hiccup (Docker Hub's rate limit) needn't stop a
             # stack whose image is already here. Only for an image that came
-            # from a registry: one built on this server (a real service's)
-            # has no digest and is never a stand-in.
+            # from a registry: one built here (another stack's) has no
+            # digest and is never a stand-in.
             if had is None or not (had.attrs or {}).get("RepoDigests"):
                 raise ProvingError(f"couldn't pull {ref}: {_short(err)}") from err
             notes.append(f"couldn't pull {ref} ({_short(err)[:120]}); used the copy already here")
@@ -401,7 +448,7 @@ class Runner:
             pulled.append(ref)
         return image
 
-    def _vet(self, image, what: str, base: bool = False, built_for: str | None = None) -> None:
+    def _vet(self, image, what: str, built_for: str | None = None) -> None:
         """Refuse an image that would bring something past the rules.
         ``built_for`` is the stack an image was just built for: it carries
         that stack's label, put there by the build."""
@@ -411,10 +458,8 @@ class Runner:
         bad = sorted(k for k in labels if k.startswith(RESERVED_LABELS)
                      and not (built_for and k == LABEL_STACK and labels[k] == built_for))
         if bad:
-            raise ProvingError(f"{what} carries labels the server reads as its own ({', '.join(bad[:5])}), "
-                               "so it can't run as a proving stack")
-        if base and config.get("OnBuild"):
-            raise ProvingError(f"{what} has ONBUILD steps, which would run unread in the build; use another base")
+            raise ProvingError(f"{what} carries labels the proving ingress reads as its own "
+                               f"({', '.join(bad[:5])}), so it can't run as a proving stack")
         if int(attrs.get("Size") or 0) > MAX_IMAGE_BYTES:
             raise ProvingError(f"{what} is over the {MAX_IMAGE_BYTES // 1024 ** 3} GB a proving image may be")
 
@@ -439,8 +484,6 @@ class Runner:
         """Build a service's image and return its id."""
         import json
 
-        for base in svc.build.bases:
-            self._vet(self._pull(base, notes, pulled), base, base=True)
         tag = f"proving-{name}_{svc.name}:latest"
         context = svc.build.context
         buf = io.BytesIO()
@@ -459,10 +502,13 @@ class Runner:
         buf.seek(0)
         params = {
             "t": tag, "dockerfile": svc.build.dockerfile, "rm": "1", "forcerm": "1",
-            # Never pulls: every base was pulled and checked above, so FROM
-            # and COPY --from use exactly those.
+            # A base image that's already here is used as it is, so a
+            # registry's rate limit doesn't fail the build; one that isn't
+            # is pulled.
             "pull": "0",
-            "networkmode": self.settings.build_network,
+            # No networkmode: the daemon's default bridge, which no stack's
+            # container is on and where containers can't reach each other
+            # (`icc: false` in the proving daemon's config).
             "labels": json.dumps({LABEL_STACK: name}),
             "memory": BUILD_MEMORY, "memswap": BUILD_MEMORY,
             "cpuperiod": 100_000, "cpuquota": BUILD_CPUS * 100_000,
@@ -512,8 +558,10 @@ class Runner:
         endpoints = {net_name: self.client.api.create_endpoint_config(aliases=[svc.name, *svc.aliases])}
         if svc.route:
             labels["proving"] = f"http://{svc.route.host}"
-            labels["proving.reverse_proxy"] = f"{{{{upstreams {svc.route.port}}}}}"
-            endpoints[s.shared_network] = self.client.api.create_endpoint_config()
+            # By name, not `{{upstreams}}`: the ingress resolves it on the
+            # stack's own network, which it's attached to. No other stack
+            # can answer to this name (spec.py keeps `proving-` names out).
+            labels["proving.reverse_proxy"] = f"proving-{name}_{svc.name}:{svc.route.port}"
         return self.client.containers.create(
             image=image,  # an id: the image that was checked, whatever its tag points at now
             # `_` can't be in a stack's name, so no two stacks share a name.

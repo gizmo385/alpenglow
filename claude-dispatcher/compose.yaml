@@ -53,15 +53,15 @@ services:
         aliases: [claude-dispatcher]
 
   # Credential brokers (app/dispatcher/brokers/): read-only SigNoz and Docker,
-  # and proving stacks, for agents whose agent.yaml grants them. Its own uid, its own env file (only
+  # and proving stacks (on their own daemon, through proving-api below), for
+  # agents whose agent.yaml grants them. Its own uid, its own env file (only
   # BROKER_SECRET and its database password) and a database role that can read
   # three columns of the run table. It serves a unix socket in
   # /var/lib/claude-brokers, which the job daemon mounts into those agents'
   # egress proxies; jobs never reach it any other way.
   brokers:
     extends:
-      # containers list, inspect and logs, plus what the proving broker needs
-      # to run proving stacks; no exec (../docker-proxy/profiles.yaml)
+      # containers list, inspect and logs through docker-proxy, nothing else
       file: ../docker-proxy/profiles.yaml
       service: docker-broker
     build: ./app
@@ -80,9 +80,11 @@ services:
       # SigNoz with its own login off: anything that reaches it is an admin, so
       # the broker's code is what keeps this read-only (brokers/signoz.py).
       SIGNOZ_URL: http://signoz-signoz-0:8080
-      # Proving stacks (brokers/proving.py). PROVING_DNS, the server's LAN IP
-      # for Pi-hole, comes from .brokers_env.
+      # Proving stacks (brokers/proving.py) run on the proving daemon, never
+      # the main one. PROVING_DNS, the server's LAN IP for Pi-hole, comes
+      # from .brokers_env.
       PROVING_DOMAIN: proving.acbc.house
+      PROVING_DOCKER_HOST: tcp://proving-api:2375
     volumes:
       - ./agents:/config/agents:ro
       - /var/lib/claude-brokers:/run/brokers
@@ -95,6 +97,49 @@ services:
       - docker-proxy
       - signoz-network
       - postgres
+      - proving-api
+
+  # The brokers' way to the proving daemon: the rootless Docker the proving
+  # user runs (../proving/README.md), where proving stacks live. It runs as
+  # that user, who owns the daemon's socket, and forwards only what the
+  # proving runner uses (app/dispatcher/proving/runner.py): pull and build
+  # images, create, start, restart and remove containers, create and remove
+  # networks and volumes, attach the ingress to a network. No exec, no
+  # copying files in or out of containers, no attach, no commit, no prune.
+  # Whatever gets through is still only the proving daemon: an unprivileged
+  # user, behind its own firewall rule, with nothing of the real services.
+  proving-api:
+    image: wollomatic/socket-proxy:1.14.0@sha256:fead157c4de4092461267092be49c993c2e6dd296a54c89ed04b8c870016b045
+    container_name: proving-api
+    restart: unless-stopped
+    # The proving user (proving/setup-host.sh).
+    user: "7300:7300"
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges]
+    mem_limit: 64M
+    command:
+      - -loglevel=info
+      - -listenip=0.0.0.0
+      # Only the brokers service is on this network.
+      - -allowfrom=0.0.0.0/0
+      - -socketpath=/run/user/7300/docker.sock
+      - -allowHEAD=(/v[0-9.]+)?/_ping
+      - -allowGET=(/v[0-9.]+)?/(_ping|version|info|containers/json|containers/[^/]+/(json|logs)|images/json|images/.+/json|networks|networks/[^/]+|volumes)
+      - -allowPOST=(/v[0-9.]+)?/(containers/create|containers/[^/]+/(start|restart|stop)|images/create|build|networks/create|networks/[^/]+/(connect|disconnect)|volumes/create)
+      - -allowDELETE=(/v[0-9.]+)?/(containers/[^/]+|images/.+|networks/[^/]+|volumes/[^/]+)
+    volumes:
+      # The folder, not the socket: the socket is a new file each time the
+      # daemon restarts. Never created if it's missing (Docker would make it
+      # root's, and the proving user's session couldn't start).
+      - type: bind
+        source: /run/user/7300
+        target: /run/user/7300
+        read_only: true
+        bind:
+          create_host_path: false
+    networks:
+      - proving-api
 
 networks:
   board:
@@ -107,3 +152,7 @@ networks:
     external: true
   signoz-network:
     external: true
+  # Only brokers and proving-api.
+  proving-api:
+    name: proving-api
+    internal: true

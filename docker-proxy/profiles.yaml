@@ -39,24 +39,6 @@ services:
       socket-proxy.allow.get.list-networks: '(/v[0-9.]+)?/networks'
       socket-proxy.allow.get.inspect-network: '(/v[0-9.]+)?/networks/[^/]+'
 
-  # Only what a caddy-docker-proxy needs to turn labels into routes: list
-  # containers (labels and addresses) and networks, and watch events. No
-  # inspect, so no environment variables. For the proving ingress
-  # (../proving/compose.yaml), which is one hop from untrusted containers.
-  docker-labels:
-    environment:
-      DOCKER_HOST: tcp://docker-proxy:2375
-    networks:
-      - docker-proxy
-    labels:
-      socket-proxy.allow.head.ping: '(/v[0-9.]+)?/_ping'
-      socket-proxy.allow.get.ping: '(/v[0-9.]+)?/_ping'
-      socket-proxy.allow.get.version: '(/v[0-9.]+)?/version'
-      socket-proxy.allow.get.info: '(/v[0-9.]+)?/info'
-      socket-proxy.allow.get.events: '(/v[0-9.]+)?/events'
-      socket-proxy.allow.get.list-containers: '(/v[0-9.]+)?/containers/json'
-      socket-proxy.allow.get.list-networks: '(/v[0-9.]+)?/networks'
-
   # docker-read, plus live CPU/memory/network usage per container.
   docker-read-stats:
     extends: docker-read
@@ -69,6 +51,20 @@ services:
     labels:
       socket-proxy.allow.get.container-logs: '(/v[0-9.]+)?/containers/[^/]+/logs'
 
+  # Only what the Claude agents' Docker broker uses: list containers, inspect
+  # one, read its logs. Not built on docker-read, so no events, info, images or
+  # networks. Inspect still includes the environment; the broker never returns
+  # it (claude-dispatcher/app/dispatcher/brokers/docker_read.py).
+  docker-broker:
+    environment:
+      DOCKER_HOST: tcp://docker-proxy:2375
+    networks:
+      - docker-proxy
+    labels:
+      socket-proxy.allow.get.list-containers: '(/v[0-9.]+)?/containers/json'
+      socket-proxy.allow.get.inspect-container: '(/v[0-9.]+)?/containers/[^/]+/json'
+      socket-proxy.allow.get.container-logs: '(/v[0-9.]+)?/containers/[^/]+/logs'
+
   # docker-read, plus exporting an image's files (`docker save`), for the
   # cve-scanner's package lists. Read-only, but it hands over everything baked
   # into an image, including any secret a build left in a layer.
@@ -76,46 +72,6 @@ services:
     extends: docker-read
     labels:
       socket-proxy.allow.get.export-image: '(/v[0-9.]+)?/images/(get|.+/get)'
-
-  # What the Claude agents' brokers use (claude-dispatcher/app/dispatcher/brokers):
-  # - the Docker broker: list containers, inspect one, read its logs. Inspect
-  #   includes the environment; the broker never returns it (docker_read.py).
-  # - the proving broker, which runs proving stacks (dispatcher/proving): pull
-  #   and build images, create, start, restart and remove containers, create
-  #   and remove networks and volumes.
-  # Creating containers is root-equivalent (no proxy can tell a privileged
-  # container from a normal one), so the brokers' code is what keeps it to
-  # proving stacks, and an agent only gets those tools with a proving grant.
-  # Left out: exec, copying files in or out of containers, attaching,
-  # connecting containers to other networks, commit, swarm, plugins, secrets
-  # and system-wide prune.
-  docker-broker:
-    environment:
-      DOCKER_HOST: tcp://docker-proxy:2375
-    networks:
-      - docker-proxy
-    labels:
-      socket-proxy.allow.head.ping: '(/v[0-9.]+)?/_ping'
-      socket-proxy.allow.get.ping: '(/v[0-9.]+)?/_ping'
-      socket-proxy.allow.get.version: '(/v[0-9.]+)?/version'
-      socket-proxy.allow.get.list-containers: '(/v[0-9.]+)?/containers/json'
-      socket-proxy.allow.get.inspect-container: '(/v[0-9.]+)?/containers/[^/]+/json'
-      socket-proxy.allow.get.container-logs: '(/v[0-9.]+)?/containers/[^/]+/logs'
-      socket-proxy.allow.post.create-container: '(/v[0-9.]+)?/containers/create'
-      socket-proxy.allow.post.start-container: '(/v[0-9.]+)?/containers/[^/]+/(start|restart|stop)'
-      socket-proxy.allow.delete.remove-container: '(/v[0-9.]+)?/containers/[^/]+'
-      socket-proxy.allow.get.list-images: '(/v[0-9.]+)?/images/json'
-      socket-proxy.allow.get.inspect-image: '(/v[0-9.]+)?/images/.+/json'
-      socket-proxy.allow.post.pull-image: '(/v[0-9.]+)?/images/create'
-      socket-proxy.allow.post.build-image: '(/v[0-9.]+)?/build'
-      socket-proxy.allow.delete.remove-image: '(/v[0-9.]+)?/images/.+'
-      socket-proxy.allow.get.list-networks: '(/v[0-9.]+)?/networks'
-      socket-proxy.allow.get.inspect-network: '(/v[0-9.]+)?/networks/[^/]+'
-      socket-proxy.allow.post.create-network: '(/v[0-9.]+)?/networks/create'
-      socket-proxy.allow.delete.remove-network: '(/v[0-9.]+)?/networks/[^/]+'
-      socket-proxy.allow.get.list-volumes: '(/v[0-9.]+)?/volumes'
-      socket-proxy.allow.post.create-volume: '(/v[0-9.]+)?/volumes/create'
-      socket-proxy.allow.delete.remove-volume: '(/v[0-9.]+)?/volumes/[^/]+'
 
   # Everything, including creating containers: root-equivalent on the host.
   # Only for the dashboard (docker compose up/pull/restart), which sits behind

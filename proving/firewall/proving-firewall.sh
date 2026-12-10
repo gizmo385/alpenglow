@@ -1,89 +1,69 @@
 #!/bin/sh
-# Keeps proving stacks off the home network: they reach the internet, Pi-hole
-# for DNS and the other services of their own stack, but not the LAN, the
-# Tailnet, the server itself (so no internal sites through Caddy and no
-# published ports) or another stack. Also no outgoing mail.
+# Keeps the proving daemon off the home network. Proving stacks run on a
+# rootless Docker daemon owned by the `proving` user, and everything that
+# daemon sends (its containers' traffic, image builds, `ADD <url>`, image
+# pulls) leaves the server from a process of that user. So one rule on that
+# user covers all of it: the internet is fine; the LAN, the Tailnet, the
+# server's own addresses and localhost are not, and neither is outgoing mail.
 #
 #   proving-firewall start   add the rules (safe to run again)
 #   proving-firewall stop    take them out
 #
-# Installed to /usr/local/sbin by setup-network-and-firewall.sh and run by
-# proving-firewall.service BEFORE Docker starts, so the rules are there when
-# Docker brings the stacks' containers back up at boot. Edit the copy in the
-# repo and rerun the setup script; the installed copy is root's.
-#
-# Traffic from a container to another host goes through Docker's DOCKER-USER
-# chain; traffic to the server's own addresses goes through INPUT instead, so
-# both are covered. DOCKER-USER is made here if Docker hasn't made it yet:
-# Docker keeps a chain of that name and what's in it. Docker networks are
-# IPv4 unless IPv6 is turned on for them, and the proving runner turns it
-# off, so there's no IPv6 to filter.
+# Installed to /usr/local/sbin by setup-host.sh and run by
+# proving-firewall.service before the proving user's services start; they
+# don't start without it (the drop-in setup-host.sh installs). Edit the copy
+# in the repo and rerun the setup script; the installed copy is root's.
 #
 # PROVING_DNS (from /etc/default/proving-firewall, which the setup script
 # writes) is where stacks may send DNS: comma-separated addresses, normally
-# the server's LAN IP for Pi-hole. Empty allows DNS to anywhere.
+# the server's LAN IP for Pi-hole. The server's own resolver on localhost is
+# always allowed (the daemon looks up registries through it). Empty allows
+# DNS to anywhere.
 set -eu
 
-# Every proving network: the shared one, each stack's and the build one.
-NET=172.30.0.0/16
-# The shared network, where the proving ingress (always $INGRESS, see
-# ../compose.yaml) reaches routed services. Docker drops traffic between
-# containers on it (the network is made with enable_icc=false), so stacks
-# can't reach each other there; the ingress is the one exception.
-SHARED_BRIDGE=br-proving
-INGRESS=172.30.0.2
-PRIVATE=10.0.0.0/8,172.16.0.0/12,192.168.0.0/16,100.64.0.0/10,169.254.0.0/16
+WHO=proving
+PRIVATE=127.0.0.0/8,10.0.0.0/8,172.16.0.0/12,192.168.0.0/16,100.64.0.0/10,169.254.0.0/16
 DNS=$(echo "${PROVING_DNS:-}" | tr ',' ' ')
 
+have6() { command -v ip6tables >/dev/null 2>&1 && ip6tables -L OUTPUT -n >/dev/null 2>&1; }
+
 stop() {
-  while iptables -D DOCKER-USER -s "$NET" -j PROVING 2>/dev/null; do :; done
-  while iptables -D INPUT -s "$NET" -j PROVING-INPUT 2>/dev/null; do :; done
-  for chain in PROVING PROVING-INPUT; do
-    iptables -F "$chain" 2>/dev/null || true
-    iptables -X "$chain" 2>/dev/null || true
+  uid=$(id -u "$WHO" 2>/dev/null) || uid=
+  for ipt in iptables ip6tables; do
+    [ "$ipt" = iptables ] || have6 || continue
+    if [ -n "$uid" ]; then
+      while "$ipt" -D OUTPUT -m owner --uid-owner "$uid" -j PROVING-OUT 2>/dev/null; do :; done
+    fi
+    "$ipt" -F PROVING-OUT 2>/dev/null || true
+    "$ipt" -X PROVING-OUT 2>/dev/null || true
   done
-  # What the first version of this script put straight into INPUT.
-  while iptables -D INPUT -s "$NET" -m conntrack --ctstate NEW -j DROP 2>/dev/null; do :; done
-  while iptables -D INPUT -s "$NET" -p udp --dport 53 -j ACCEPT 2>/dev/null; do :; done
-  while iptables -D INPUT -s "$NET" -p tcp --dport 53 -j ACCEPT 2>/dev/null; do :; done
 }
 
 start() {
-  iptables -N DOCKER-USER 2>/dev/null || true
+  uid=$(id -u "$WHO") || { echo "proving-firewall: no $WHO user; run proving/setup-host.sh" >&2; exit 1; }
   stop
-  iptables -N PROVING
-  iptables -A PROVING -m conntrack --ctstate ESTABLISHED,RELATED -j RETURN
-  # The ingress to a routed service, and nothing else on the shared network.
-  iptables -A PROVING -i "$SHARED_BRIDGE" -o "$SHARED_BRIDGE" -s "$INGRESS" -j ACCEPT
-  # Inside the proving range Docker's own rules decide: a stack's network
-  # talks to itself, and to no other network.
-  iptables -A PROVING -d "$NET" -j RETURN
+  iptables -N PROVING-OUT
+  iptables -A PROVING-OUT -d 127.0.0.0/8 -p udp --dport 53 -j RETURN
+  iptables -A PROVING-OUT -d 127.0.0.0/8 -p tcp --dport 53 -j RETURN
   if [ -n "$DNS" ]; then
     for ip in $DNS; do
-      iptables -A PROVING -d "$ip" -p udp --dport 53 -j RETURN
-      iptables -A PROVING -d "$ip" -p tcp --dport 53 -j RETURN
+      iptables -A PROVING-OUT -d "$ip" -p udp --dport 53 -j RETURN
+      iptables -A PROVING-OUT -d "$ip" -p tcp --dport 53 -j RETURN
     done
   else
-    iptables -A PROVING -p udp --dport 53 -j RETURN
-    iptables -A PROVING -p tcp --dport 53 -j RETURN
+    iptables -A PROVING-OUT -p udp --dport 53 -j RETURN
+    iptables -A PROVING-OUT -p tcp --dport 53 -j RETURN
   fi
-  iptables -A PROVING -p tcp -m multiport --dports 25,465,587 -j DROP
-  iptables -A PROVING -d "$PRIVATE" -m limit --limit 10/min -j LOG --log-prefix "proving-drop "
-  iptables -A PROVING -d "$PRIVATE" -j DROP
-  iptables -I DOCKER-USER -s "$NET" -j PROVING
-  # INPUT: DNS to the server is fine, any other new connection to it isn't.
-  iptables -N PROVING-INPUT
-  if [ -n "$DNS" ]; then
-    for ip in $DNS; do
-      iptables -A PROVING-INPUT -d "$ip" -p udp --dport 53 -j ACCEPT
-      iptables -A PROVING-INPUT -d "$ip" -p tcp --dport 53 -j ACCEPT
-    done
-  else
-    iptables -A PROVING-INPUT -p udp --dport 53 -j ACCEPT
-    iptables -A PROVING-INPUT -p tcp --dport 53 -j ACCEPT
+  iptables -A PROVING-OUT -p tcp -m multiport --dports 25,465,587 -j REJECT
+  iptables -A PROVING-OUT -d "$PRIVATE" -m limit --limit 10/min -j LOG --log-prefix "proving-drop "
+  iptables -A PROVING-OUT -d "$PRIVATE" -j REJECT
+  iptables -I OUTPUT -m owner --uid-owner "$uid" -j PROVING-OUT
+  # No IPv6 at all: the daemon's network has none, and this keeps it so.
+  if have6; then
+    ip6tables -N PROVING-OUT
+    ip6tables -A PROVING-OUT -j REJECT
+    ip6tables -I OUTPUT -m owner --uid-owner "$uid" -j PROVING-OUT
   fi
-  iptables -A PROVING-INPUT -m conntrack --ctstate NEW -j DROP
-  iptables -I INPUT -s "$NET" -j PROVING-INPUT
 }
 
 case "${1:-start}" in

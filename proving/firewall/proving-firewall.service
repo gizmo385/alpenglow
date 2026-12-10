@@ -1,12 +1,12 @@
-# Installed by ../setup-network-and-firewall.sh. See proving-firewall.sh.
+# Installed by ../setup-host.sh. See proving-firewall.sh.
 #
-# Before Docker, and wanted by it: Docker restarts the stacks' containers as
-# it comes up, and the rules must already be there. If this unit fails Docker
-# still starts (the real services matter more), and stacks then run without
-# the firewall until it's fixed: `systemctl status proving-firewall`.
+# The proving user's services (its rootless Docker daemon) are ordered after
+# this unit and require it, through a drop-in the setup script installs for
+# user@<uid>.service: if the rules can't be added, the proving daemon doesn't
+# start, and nothing else on the server is affected.
 [Unit]
-Description=Firewall rules for proving stacks
-Before=docker.service
+Description=Firewall rules for the proving daemon
+After=network-pre.target
 
 [Service]
 Type=oneshot
@@ -16,4 +16,4 @@ ExecStart=/usr/local/sbin/proving-firewall start
 ExecStop=/usr/local/sbin/proving-firewall stop
 
 [Install]
-WantedBy=multi-user.target docker.service
+WantedBy=multi-user.target

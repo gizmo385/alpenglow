@@ -1,9 +1,8 @@
 """The Docker broker: look at the main daemon's containers, never change them.
 
 It reaches Docker through docker-proxy with the ``docker-broker`` profile
-(``../docker-proxy/profiles.yaml``), which also lets the proving broker run
-proving stacks; this broker only ever lists, inspects and reads logs. On top
-of that, it only shows containers whose names the
+(``../docker-proxy/profiles.yaml``): containers list, inspect and logs, and
+nothing else. On top of that, it only shows containers whose names the
 agent's ``brokers.docker.containers`` grant covers (policy.py keeps the
 sensitive ones out of ``"*"``), never returns environment variables (compose
 files put secrets there), and caps what logs return.

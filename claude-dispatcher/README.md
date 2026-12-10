@@ -161,8 +161,7 @@ How a job reaches them, and what stops it doing more:
 - The brokers run on the main daemon, as their own uid, with their own
   `.brokers_env` (only `BROKER_SECRET` and a database password), the
   `docker-broker` profile from `../docker-proxy/profiles.yaml` (containers
-  list, inspect and logs, plus what the proving broker needs to run proving
-  stacks; no exec) and a database role that can read the id,
+  list, inspect and logs only) and a database role that can read the id,
   status and profile of runs and nothing else.
 - They listen on a unix socket in `/var/lib/claude-brokers`. Only the egress
   proxies of agents with brokers mount it. The proxy relays `POST
@@ -204,11 +203,12 @@ The same service also serves the proving broker
 (`app/dispatcher/brokers/proving.py`): agents granted it can start, check on
 and take down proving stacks, throwaway trials at
 `https://<name>.proving.acbc.house`, and it reaps expired ones every ten
-minutes. That's why the `docker-broker` profile can also pull, build and
-create containers (no exec): an agent without a `proving` grant never sees
-those tools, and the broker only ever touches proving stacks. See
-[../proving/README.md](../proving/README.md) for what a stack may do and the
-host setup it needs first.
+minutes. Proving stacks don't run on the main daemon. They run on a rootless
+Docker daemon of their own, which the brokers reach through the `proving-api`
+service in `compose.yaml`, a filtered proxy in front of that daemon's socket.
+The brokers' access to the main daemon stays as it was: list, inspect and
+logs. See [../proving/README.md](../proving/README.md) for what a stack may
+do and the host setup it needs first.
 
 ### Setup
 

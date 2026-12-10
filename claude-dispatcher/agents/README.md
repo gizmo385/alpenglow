@@ -102,10 +102,7 @@ says three things:
   `log_lines` caps how many lines one Docker call returns.
 
 None of the tools can change anything: there's no exec, restart, create or
-write in either broker. (The brokers' docker-proxy profile also lets the
-proving broker create containers, but only an agent with a `proving` grant
-gets those tools, and the Docker broker's code only lists, inspects and
-reads logs.) `"*"` covers
+write in either broker. `"*"` covers
 everything except the sensitive services and containers in
 `app/dispatcher/brokers/policy.py` (Claude Code sessions, the dispatcher,
 Keycloak, the oauth2-proxies, sudo, sshd, Postgres, docker-proxy and so on),
@@ -128,11 +125,9 @@ at `https://<name>.proving.acbc.house` from a compose file:
 ever touches proving stacks, and for an agent only the ones that agent
 started. Every container's settings are built by the broker, not taken from
 the compose file: no host mounts, published ports, privileged mode or added
-capabilities can get through. Images come only from the allowed registries
-and are checked before they run (one whose labels the main Caddy would read
-is refused), Dockerfiles can't use `ADD` or images that are only on the
-server, and the proving firewall keeps stacks off the LAN, the Tailnet, the
-server itself and each other.
+capabilities can get through. Stacks run on a rootless Docker daemon of
+their own, never the main one, and the proving firewall keeps everything
+that daemon does off the LAN, the Tailnet and the server itself.
 [../../proving/README.md](../../proving/README.md) has the rules and the
 host setup.
 

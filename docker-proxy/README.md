@@ -20,7 +20,6 @@ to make.
    | Profile | Allows | Used by |
    |---|---|---|
    | `docker-read` | List and inspect containers, images and networks; events; version/info | caddy, cup, updates-tracker |
-   | `docker-labels` | List containers and networks; events; version/info. No inspect, so no environment variables | proving-ingress |
    | `docker-read-stats` | `docker-read` + live container stats | glances |
    | `docker-read-logs` | `docker-read` + container logs | signoz-alloy |
    | `docker-manage` | Everything, including creating containers (**root-equivalent**) | alpenglow_dashboard |

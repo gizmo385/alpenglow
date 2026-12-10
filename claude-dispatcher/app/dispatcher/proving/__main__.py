@@ -21,7 +21,7 @@ import sys
 from pathlib import Path
 
 from . import spec
-from .runner import ProvingError, Runner, Settings
+from .runner import ProvingError, Runner, Settings, connect
 
 OWNER = "cli"
 SKIP_DIRS = {".git", "node_modules", "__pycache__", ".venv"}
@@ -65,7 +65,7 @@ def main(argv: list[str] | None = None) -> int:
         if args.cmd in ("check", "up"):
             folder = Path(args.dir).resolve()
             name = args.name or folder.name
-            plan = spec.parse(name, read_files(folder), settings.domain, settings.registries)
+            plan = spec.parse(name, read_files(folder), settings.domain)
             if args.cmd == "check":
                 print(f"OK: {name} would run {', '.join(s.name for s in plan.services)}"
                       f"{' at ' + ', '.join(plan.urls) if plan.urls else ''}")
@@ -75,9 +75,7 @@ def main(argv: list[str] | None = None) -> int:
             if not 1 <= args.ttl_days <= 30:
                 print("--ttl-days must be from 1 to 30", file=sys.stderr)
                 return 2
-        import docker
-
-        runner = Runner(docker.from_env(timeout=900), settings)
+        runner = Runner(connect(os.environ), settings)
         if args.cmd == "up":
             print(runner.up(plan, read_files(folder), OWNER, args.ttl_days * 86400))
         elif args.cmd == "ls":
