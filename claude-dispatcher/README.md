@@ -43,6 +43,18 @@ once per server; step 3 is once per Vikunja project.
 ### 1. A rootless Docker daemon for jobs
 
 ```sh
+sudo ./setup-job-daemon.sh
+```
+
+It's safe to rerun, and does only what's missing: installs `uidmap`,
+`docker-ce-rootless-extras` and `systemd-container`, creates the
+`claude-jobs` user, turns on linger so the daemon starts at boot, installs a
+rootless Docker for that user, and checks the daemon answers. It ends by
+printing the `JOBS_UID` and `JOBS_GID` lines for `.env` (step 2).
+
+<details><summary>The same steps by hand</summary>
+
+```sh
 sudo apt-get install -y uidmap docker-ce-rootless-extras systemd-container
 sudo useradd --create-home --shell /usr/sbin/nologin claude-jobs
 grep claude-jobs /etc/subuid /etc/subgid   # useradd assigns one range each; don't add another
@@ -50,6 +62,8 @@ sudo loginctl enable-linger claude-jobs
 sudo machinectl shell claude-jobs@ /bin/bash -c 'dockerd-rootless-setuptool.sh install && systemctl --user enable --now docker'
 ls -l /run/user/$(id -u claude-jobs)/docker.sock   # should exist
 ```
+
+</details>
 
 Optional gVisor: install `runsc` and register it with the rootless daemon,
 then set `runtime: runsc` in `agents/defaults.yaml`.
@@ -63,7 +77,7 @@ sudo docker compose up -d --build
 ```
 
 `.env` needs:
-- `JOBS_UID` / `JOBS_GID` from `id claude-jobs`.
+- `JOBS_UID` / `JOBS_GID`, as `setup-job-daemon.sh` printed them (or from `id claude-jobs`).
 - `CLAUDE_CODE_OAUTH_TOKEN` from `claude setup-token`, run anywhere you're
   signed in to Claude.
 - `PGPASSWORD`: the password `create_service_db.sh` printed.
