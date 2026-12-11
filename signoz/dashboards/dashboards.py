@@ -1164,6 +1164,15 @@ CROWDSEC_POURED = "cs_bucket_poured_total"
 # ones that got a 2xx. CrowdSec counts them as events poured into each scenario.
 SENSITIVE_REQUESTED = "name = 'crowdsecurity/http-sensitive-files'"
 SENSITIVE_SERVED = "name = 'acbc/http-sensitive-files-served'"
+# Bans in force, read from the LAPI database at each scrape. origin is
+# 'crowdsec' for our own detections, 'cscli' for manual ones and 'CAPI' for
+# the community blocklist. Caddy's bouncer enforces all of them on :10443.
+CROWDSEC_DECISIONS = "cs_active_decisions"
+LOCAL_BANS = "origin IN ('crowdsec', 'cscli')"
+COMMUNITY_BANS = "origin = 'CAPI'"
+# One alert per detection, labelled with the scenario (reason); each one
+# creates a ban.
+CROWDSEC_ALERTS = "cs_alerts"
 # Keycloak's jboss-logging event listener logs failed events at WARN, with the
 # IP, client and error: type="LOGIN_ERROR", type="CODE_TO_TOKEN_ERROR", ...
 KEYCLOAK = "service.name = 'keycloak'"
@@ -1174,7 +1183,7 @@ KC_HTTP = "http_server_requests_seconds.count"
 security = Dashboard(
     name="Security",
     description=(
-        "CrowdSec detections (banned on the public :10443 sites), sensitive-file requests, "
+        "CrowdSec detections and bans (enforced on the public :10443 sites), sensitive-file requests, "
         "Keycloak logins, and sudo, SSH and firewall activity from the host journal. "
         "Alerts on the same data are in alerts.py."
     ),
@@ -1208,6 +1217,29 @@ security = Dashboard(
                       "from outside the LAN and tailnet, including single probes too small to become a "
                       "detection. Scanners who send enough of them show up in Recent CrowdSec detections."
                   )),
+        ],
+        [
+            Panel("Bans in force", "number", [Query("A", "metrics", gauge_now(CROWDSEC_DECISIONS), [LOCAL_BANS])],
+                  width=4, height=3, empty_ok=True,
+                  description="IPs banned right now by our own detections (and any manual bans)."),
+            Panel("Community blocklist bans", "number",
+                  [Query("A", "metrics", gauge_now(CROWDSEC_DECISIONS), [COMMUNITY_BANS])],
+                  width=4, height=3, empty_ok=True,
+                  description="IPs on the CrowdSec community blocklist, also blocked on the public sites."),
+            Panel("Alerts raised", "number", [Query("A", "metrics", counter_total(CROWDSEC_ALERTS))],
+                  width=4, height=3, empty_ok=True,
+                  description="Detections in the selected range. Each one bans the IP."),
+        ],
+        [
+            Panel("Bans in force by scenario", "timeseries",
+                  [Query("A", "metrics", metric(CROWDSEC_DECISIONS, "avg", "sum"), [LOCAL_BANS], by=["reason"],
+                         legend="{{reason}}")],
+                  width=6, empty_ok=True,
+                  description="Our own bans only; the community blocklist is in the number above."),
+            Panel("Alerts / hour by scenario", "bar",
+                  [Query("A", "metrics", counter_total(CROWDSEC_ALERTS), by=["reason"], legend="{{reason}}",
+                         step=3600)],
+                  width=6, empty_ok=True, description="New detections, each of which bans the IP."),
         ],
         [
             Panel("Keycloak error events", "list",
