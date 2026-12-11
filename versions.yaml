@@ -170,8 +170,8 @@ images:
     tag: v1.10.4
     digest: sha256:3f5f368d01f96886305edb39c9c35b7b64a2c9a9c502f43216f9dd9259417996
   grafana/alloy:
-    tag: v1.22.0
-    digest: sha256:9acc2529bc1edb7f5b2bd801dd8334ebc80c158e3a9e5526ecd7c9a273d43189
+    tag: v1.22.1
+    digest: sha256:74a1164f67d9ca7aa08e2d83cbe757bfcc1347376f89b90ac41ab1b668881ee9
     policy: auto-eligible
     auto:
       max_bump: minor
@@ -255,8 +255,8 @@ images:
     tag: v2.1.20
     digest: sha256:9d4e4c1408f71f669ffdc34836d801442dddd7c176838c6d129938d2c1bd95b1
   signoz/signoz:
-    tag: v0.153.0
-    digest: sha256:61dd615805faeb916f71179d8f0d673b92abe1d2b721e2af565a2d69d203015e
+    tag: v0.154.0
+    digest: sha256:333974a33999298691a598aec35721a8a231a62030dc97f9cbb5424626c2d6c8
     compatibility:
       - signoz/signoz-otel-collector (versioned separately; check the release notes for the collector version SigNoz expects)
       - signoz/ingester/ingester.yaml and signoz/clickhouse/ (config is hand-maintained since leaving Foundry)
@@ -267,16 +267,16 @@ images:
       - signoz/signoz (versioned separately)
       - signoz/ingester/ingester.yaml
   clickhouse/clickhouse-server:
-    tag: 26.11.14
-    digest: sha256:87d1e66deb68b6a080a8e3821dae3e536dfe2b5c84cb0b8015c8a95f65c790d8
+    tag: 26.11.16
+    digest: sha256:c022323edbf6b5ca624226ba3f8b0aa7065ad8ce7ff907f9c66e61c0e7982e5d
     group: clickhouse
     reason: SigNoz's telemetry store
     compatibility:
       - The ClickHouse version SigNoz supports (SigNoz release notes and issues)
       - signoz/clickhouse/config-0-0.yaml (allow_simdjson must stay 1)
   clickhouse/clickhouse-keeper:
-    tag: 26.11.14
-    digest: sha256:913b7516b657c407d0a828a93118931e2b9ec228ef7f5a14291dc3e59df8483b
+    tag: 26.11.16
+    digest: sha256:e1b04e532038dd174d9da23fd44170ae675488c82962bb7f4398395eeea8afeb
     group: clickhouse
     reason: Moves with clickhouse/clickhouse-server
   johly/airtrail:
