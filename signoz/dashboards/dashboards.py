@@ -1170,8 +1170,10 @@ SENSITIVE_SERVED = "name = 'acbc/http-sensitive-files-served'"
 CROWDSEC_DECISIONS = "cs_active_decisions"
 LOCAL_BANS = "origin IN ('crowdsec', 'cscli')"
 COMMUNITY_BANS = "origin = 'CAPI'"
-# One alert per detection, labelled with the scenario (reason); each one
-# creates a ban.
+# Despite the name this is a gauge, not a counter: the number of alerts
+# stored in the LAPI database per scenario (reason), recounted at each scrape.
+# It drops when CrowdSec flushes old alerts, so increase() on it is meaningless.
+# New detections per hour come from CrowdSec's logs instead (CROWDSEC_DETECTION).
 CROWDSEC_ALERTS = "cs_alerts"
 # Keycloak's jboss-logging event listener logs failed events at WARN, with the
 # IP, client and error: type="LOGIN_ERROR", type="CODE_TO_TOKEN_ERROR", ...
@@ -1226,9 +1228,12 @@ security = Dashboard(
                   [Query("A", "metrics", gauge_now(CROWDSEC_DECISIONS), [COMMUNITY_BANS])],
                   width=4, height=3, empty_ok=True,
                   description="IPs on the CrowdSec community blocklist, also blocked on the public sites."),
-            Panel("Alerts raised", "number", [Query("A", "metrics", counter_total(CROWDSEC_ALERTS))],
+            Panel("Alerts on record", "number", [Query("A", "metrics", gauge_now(CROWDSEC_ALERTS))],
                   width=4, height=3, empty_ok=True,
-                  description="Detections in the selected range. Each one bans the IP."),
+                  description=(
+                      "Alerts CrowdSec has stored (each one banned its IP for a few hours). "
+                      "It deletes old ones, so this isn't a running total."
+                  )),
         ],
         [
             Panel("Bans in force by scenario", "timeseries",
@@ -1236,10 +1241,13 @@ security = Dashboard(
                          legend="{{reason}}")],
                   width=6, empty_ok=True,
                   description="Our own bans only; the community blocklist is in the number above."),
-            Panel("Alerts / hour by scenario", "bar",
-                  [Query("A", "metrics", counter_total(CROWDSEC_ALERTS), by=["reason"], legend="{{reason}}",
-                         step=3600)],
-                  width=6, empty_ok=True, description="New detections, each of which bans the IP."),
+            Panel("Detections / hour", "bar",
+                  [Query("A", "logs", DISTINCT_EVENTS, CROWDSEC_DETECTION, legend="detections", step=3600)],
+                  width=6, empty_ok=True,
+                  description=(
+                      "New CrowdSec alerts, each of which bans the IP. Recent CrowdSec detections "
+                      "names the scenario."
+                  )),
         ],
         [
             Panel("Keycloak error events", "list",
