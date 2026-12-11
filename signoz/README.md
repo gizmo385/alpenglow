@@ -179,10 +179,7 @@ throwaway container on `signoz-network`, straight at SigNoz (stdlib only, no
 key needed):
 
 ```sh
-alias signoz-script='sudo docker run --rm --network signoz-network \
-  -e SIGNOZ_URL=http://signoz-signoz-0:8080 \
-  -v /services/signoz/dashboards:/dashboards:ro -w /dashboards \
-  python:3.13-alpine python'
+alias signoz-script='sudo docker run --rm --network signoz-network -e SIGNOZ_URL=http://signoz-signoz-0:8080 -v /services/signoz/dashboards:/dashboards:ro -w /dashboards python:3.13-alpine python'
 
 signoz-script dashboards.py            # check + publish
 signoz-script dashboards.py --check    # check only
