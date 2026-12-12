@@ -782,8 +782,11 @@ def github_app() -> GitHubApp | None:
 
 # The dashboard's Proving page, passed through to the brokers, who hold the
 # proving daemon and the stacks' history (brokers/server.py, /proving).
-PROVING_PATH = re.compile(r"(stacks/[a-z][a-z0-9-]{0,29}(/(logs|files|restart|down|extend|run-again))?)?")
-PROVING_POSTS = ("restart", "down", "extend", "run-again")
+PROVING_PATH = re.compile(r"(stacks/[a-z][a-z0-9-]{0,29}(/(logs|files|restart|down|extend|run-again))?"
+                          r"|links/\d{1,12}/answer)?")
+PROVING_POSTS = ("restart", "down", "extend", "run-again", "answer")
+LINK_KIND = "link"
+LINK_CONTINUE_REPLY = "{subject} is allowed now: connect to {address}. Carry on from where you stopped."
 
 
 def create_app(
@@ -831,6 +834,7 @@ def create_app(
                 ),
                 github=github_app(),
             )
+            know_links(state["dispatcher"])
             state["secret"] = os.environ["WEBHOOK_SECRET"]
             state["runs_token"] = os.environ.get("RUNS_API_TOKEN") or None
             state["discord_token"] = os.environ.get("DISCORD_API_TOKEN") or None
@@ -968,7 +972,9 @@ def create_app(
             "sites": d.store.session_sites(session_id),
             "blocked_sites": d.store.session_blocked_sites(session_id),
             # The same answers for every kind, in one shape (permissions.py).
-            "permissions": d.permissions.answered(session_id),
+            "permissions": await d.permissions.answered(session_id),
+            # Links its runs asked for, waiting ones included (proving/links.py).
+            "links": await run_links([r.id for r in runs]) if profile and profile.brokers.proving else [],
             "approvals": bool(profile and profile.approvals),
             # Whether the Open pull request button can work for it.
             "pull_requests": bool(d.github and profile and profile.repo),
@@ -1110,7 +1116,93 @@ def create_app(
         run = d.store.get(run_id)
         if run is None:
             raise HTTPException(status_code=404)
-        return run.to_json()
+        profile = d.cfg.profiles.get(run.profile)
+        # Links it asked for (proving/links.py), for agents that can ask.
+        links = await run_links([run.id]) if profile and profile.brokers.proving else []
+        return {**run.to_json(), "links": links}
+
+    # ── the brokers ─────────────────────────────────────────────────────
+
+    async def brokers(method: str, path: str, **kwargs) -> httpx.Response:
+        """Ask the brokers something over their socket, with the dispatcher's key."""
+        transport = state["brokers_transport"]
+        if transport is None:
+            sock = os.environ.get("BROKERS_SOCKET", "")
+            if not sock or not os.path.exists(sock):
+                raise HTTPException(status_code=503, detail="the brokers' socket isn't mounted (BROKERS_SOCKET)")
+            transport = state["brokers_transport"] = httpx.AsyncHTTPTransport(uds=sock)
+        secret = state["broker_secret"] or os.environ.get("BROKER_SECRET", "")
+        if not secret:
+            raise HTTPException(status_code=503, detail="BROKER_SECRET isn't set")
+        try:
+            async with httpx.AsyncClient(transport=transport, base_url="http://brokers", timeout=30) as client:
+                return await client.request(method, path, headers={
+                    "x-dispatcher-key": broker_tokens.dispatcher_key(secret), "content-type": "application/json"},
+                    **kwargs)
+        except httpx.HTTPError as err:
+            raise HTTPException(status_code=502, detail=f"the brokers didn't answer: {type(err).__name__}") from None
+
+    async def run_links(run_ids: list[str]) -> list[dict]:
+        """The links some runs asked for, as permission requests. Empty if
+        the brokers can't be asked: a page still loads without them."""
+        if not run_ids:
+            return []
+        try:
+            resp = await brokers("GET", "/proving/links", params={"runs": ",".join(run_ids[-50:])})
+            if resp.status_code != 200:
+                raise HTTPException(status_code=resp.status_code)
+            return list(resp.json().get("links") or [])
+        except (HTTPException, ValueError) as err:
+            log.warning("couldn't read links for runs: %s", getattr(err, "detail", err))
+            return []
+
+    async def answer_link(session_id: str, subject: str, allow: bool, by: str | None) -> tuple[int, str]:
+        """A person's answer to a link one of this conversation's runs asked
+        for. The brokers apply it; only links this conversation asked for
+        can be answered from it."""
+        d: Dispatcher = state["dispatcher"]
+        if d.store.get_session(session_id) is None:
+            return 404, "no such session"
+        links = await run_links([r.id for r in d.store.session_runs(session_id)])
+        found = next((ln for ln in links if ln.get("subject") == subject), None)
+        if found is None:
+            return 404, "this conversation didn't ask for that link"
+        resp = await brokers("POST", f"/proving/links/{int(found['id'])}/answer",
+                             json={"answer": "allow" if allow else "block", "by": by})
+        try:
+            detail = str(resp.json().get("detail") or "")
+        except ValueError:
+            detail = ""
+        return (200, detail) if resp.status_code == 200 else (resp.status_code, detail or "the brokers refused")
+
+    async def answered_links(session_id: str) -> list[dict]:
+        d: Dispatcher = state["dispatcher"]
+        sess = d.store.get_session(session_id)
+        profile = d.cfg.profiles.get(sess.profile) if sess else None
+        if not (profile and profile.brokers.proving):
+            return []
+        links = await run_links([r.id for r in d.store.session_runs(session_id)])
+        return [{k: ln.get(k) for k in ("kind", "subject", "state", "since", "until", "by")}
+                for ln in links if ln.get("state") in ("allowed", "blocked")]
+
+    def link_reply(subject: str) -> str:
+        from .proving.links import parse_subject
+
+        try:
+            address = parse_subject(subject).address
+        except ValueError:
+            address = "the container's name"
+        return LINK_CONTINUE_REPLY.format(subject=subject, address=address)
+
+    def know_links(d: Dispatcher) -> None:
+        """Teach a dispatcher the ``link`` kind of permission, once."""
+        perms = getattr(d, "permissions", None)
+        if perms is not None and perms.get(LINK_KIND) is None:
+            d.permissions.register(Kind(name=LINK_KIND, normalize=lambda subject: " ".join(subject.split()),
+                                        answer=answer_link, answered=answered_links, continue_reply=link_reply))
+
+    if state["dispatcher"] is not None:
+        know_links(state["dispatcher"])
 
     # ── proving stacks ──────────────────────────────────────────────────
     # Relayed to the brokers' socket (BROKERS_SOCKET) with the dispatcher's
@@ -1123,24 +1215,9 @@ def create_app(
         check_runs_auth(request)
         if not PROVING_PATH.fullmatch(path) or (request.method == "POST") != path.endswith(PROVING_POSTS):
             raise HTTPException(status_code=404)
-        transport = state["brokers_transport"]
-        if transport is None:
-            sock = os.environ.get("BROKERS_SOCKET", "")
-            if not sock or not os.path.exists(sock):
-                raise HTTPException(status_code=503, detail="the brokers' socket isn't mounted (BROKERS_SOCKET)")
-            transport = state["brokers_transport"] = httpx.AsyncHTTPTransport(uds=sock)
-        secret = state["broker_secret"] or os.environ.get("BROKER_SECRET", "")
-        if not secret:
-            raise HTTPException(status_code=503, detail="BROKER_SECRET isn't set")
         body = await request.body() if request.method == "POST" else None
-        try:
-            async with httpx.AsyncClient(transport=transport, base_url="http://brokers", timeout=30) as client:
-                up = await client.request(
-                    request.method, "/proving" + (f"/{path}" if path else ""), params=request.query_params,
-                    content=body, headers={"x-dispatcher-key": broker_tokens.dispatcher_key(secret),
-                                           "content-type": "application/json"})
-        except httpx.HTTPError as err:
-            raise HTTPException(status_code=502, detail=f"the brokers didn't answer: {type(err).__name__}") from None
+        up = await brokers(request.method, "/proving" + (f"/{path}" if path else ""), params=request.query_params,
+                           content=body)
         return Response(content=up.content, status_code=up.status_code,
                         media_type=up.headers.get("content-type", "application/json"))
 

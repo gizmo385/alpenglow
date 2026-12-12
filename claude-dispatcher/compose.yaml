@@ -90,6 +90,9 @@ services:
       # from .brokers_env.
       PROVING_DOMAIN: proving.acbc.house
       PROVING_DOCKER_HOST: tcp://proving-api:2375
+      # The link relay's list (proving-links below), which only the brokers
+      # write: the links a person allowed.
+      PROVING_LINKS_FILE: /run/brokers/proving-links/links.json
     volumes:
       - ./agents:/config/agents:ro
       - /var/lib/claude-brokers:/run/brokers
@@ -146,7 +149,49 @@ services:
     networks:
       - proving-api
 
+  # The link relay (app/dispatcher/proving/relay.py): the main daemon's end
+  # of every link from a proving stack to a real service
+  # (../proving/README.md, Links). For each link in its list it listens on a
+  # unix socket in /var/lib/proving-links/<stack>/ and passes connections to
+  # the link's target on the caddy network. Nothing here listens on the
+  # network. The list is the brokers' (read-only here), and only says what a
+  # person allowed. Its own uid, in the proving user's group so that user's
+  # forwarders can open the sockets (proving/setup-host.sh makes the folder).
+  proving-links:
+    build: ./app
+    restart: unless-stopped
+    command: ["/app/.venv/bin/python", "-m", "dispatcher.proving.relay"]
+    user: "7301:7300"
+    environment:
+      PROVING_LINKS_FILE: /conf/links.json
+      PROVING_LINKS_SOCKETS: /sock
+    volumes:
+      # Never created if missing: Docker would make them root's.
+      # proving/setup-host.sh makes both, so run it before the first
+      # `up` with this service (../proving/README.md, Setup).
+      - type: bind
+        source: /var/lib/claude-brokers/proving-links
+        target: /conf
+        read_only: true
+        bind:
+          create_host_path: false
+      - type: bind
+        source: /var/lib/proving-links
+        target: /sock
+        bind:
+          create_host_path: false
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges]
+    mem_limit: 128m
+    pids_limit: 64
+    networks:
+      # Where the real services are. It reaches only what its list names.
+      - caddy
+
 networks:
+  caddy:
+    external: true
   board:
     external: true
   agents-bot:

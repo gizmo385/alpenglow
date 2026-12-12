@@ -1953,7 +1953,6 @@ def test_permissions_answer_any_kind_the_same_way(tmp_path):
     r.result = JobResult("I need pypi.org.", False, 1, 0.01, session_id="c1", state=b"WS", blocked={"pypi.org": 1})
     run, _, _ = d.accept_manual("test", "Install it", "chris")
     asyncio.run(d.handle_manual(run, "Install it"))
-    assert d.permissions.names() == ["site"]
 
     with TestClient(create_app(d, SECRET, runs_token="t0k")) as client:
         auth = {"Authorization": "Bearer t0k"}
@@ -1982,7 +1981,7 @@ def test_permissions_answer_any_kind_the_same_way(tmp_path):
         # What it refuses: no token, an unknown kind or answer, a bad subject, a bad body.
         assert client.post(url, json={"kind": "site", "subject": "a.b", "answer": "allow"}).status_code == 401
         unknown = post(kind="door", subject="x", answer="allow")
-        assert unknown.status_code == 422 and "known: site" in unknown.json()["detail"]
+        assert unknown.status_code == 422 and "known: link, site" in unknown.json()["detail"]
         assert post(kind="site", subject="a.b", answer="maybe").status_code == 422
         assert post(kind="site", subject="-x-", answer="allow").status_code == 422
         assert post(kind="site", subject="a.b").status_code == 422
@@ -2002,7 +2001,7 @@ def test_a_permission_kind_is_registered_once_and_states_are_checked():
         perms.register(kind)
     assert asyncio.run(perms.answer("s", "door", " front ", "allow", None)) == (200, "front allowed", kind, "front")
     assert asyncio.run(perms.answer("s", "door", "front", "open", None))[0] == 422
-    assert perms.answered("s") == [{"kind": "door", "subject": "front", "state": "allowed", "since": None,
+    assert asyncio.run(perms.answered("s")) == [{"kind": "door", "subject": "front", "state": "allowed", "since": None,
                                     "until": None, "by": None}]
     with pytest.raises(ValueError):
         request("door", "front", "ajar")

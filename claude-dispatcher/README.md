@@ -233,7 +233,17 @@ proxies never send (they relay `/broker/<name>/mcp` only). For that the
 dispatcher mounts `/var/lib/claude-brokers` read-only. The brokers keep each
 up's files, each stack's history and moved expiries in three tables the
 dispatcher creates and grants the `claude_brokers` role on every start
-(`proving_snapshots`, `proving_events`, `proving_expiry`).
+(`proving_snapshots`, `proving_events`, `proving_expiry`,
+`proving_links`).
+
+A stack reaches a real service only through a link a person allowed
+([../proving/README.md](../proving/README.md), Links). The agent's `link`
+tool files a request in `proving_links`; the answer comes from the dashboard
+or Discord through the dispatcher (`POST /sessions/{id}/permissions` with
+kind `link`, or `POST /proving/links/{id}/answer`), and the brokers then
+write the list the `proving-links` service reads
+(`/var/lib/claude-brokers/proving-links/links.json`). That service is the
+only new thing on the `caddy` network, and it listens on unix sockets only.
 
 ### Setup
 

@@ -27,6 +27,7 @@ import time
 from ..config import Profile, ProvingGrant
 from ..proving import spec
 from ..proving.runner import ProvingError, Runner, Settings, connect
+from .proving_links import Links
 from .proving_log import ProvingLog, decode_files
 
 log = logging.getLogger("brokers.proving")
@@ -68,28 +69,56 @@ def proving_log() -> ProvingLog:
         return _log
 
 
+_links: Links | None = None
+
+
+def proving_links() -> Links:
+    """Links from stacks to real services (proving_links.py)."""
+    global _links
+    with _runner_lock:
+        if _links is None:
+            _links = Links(runner, proving_log)
+        return _links
+
+
+def _links_for(get_runner, get_log):
+    """The shared Links for the real runner and log; one of its own for
+    anything else (tests)."""
+    if get_runner is runner and get_log is proving_log:
+        return proving_links
+    own = Links(get_runner, get_log)
+    return lambda: own
+
+
 def owner(profile: Profile) -> str:
     return f"agent:{profile.name}"
 
 
-def reap_once(r: Runner, plog: ProvingLog) -> list[str]:
+def reap_once(r: Runner, plog: ProvingLog, links: Links | None = None) -> list[str]:
     """Take down expired stacks (minding expiries someone moved), record
-    them, and prune old files."""
+    them, prune old files, and close the links of stacks that are gone."""
     global reaped_at
     gone = r.reap(plog.expiry())
     for name in gone:
         plog.gone(name, "reaper", "expired", "Expired, so the reaper took it down.")
     plog.prune(set(r.stacks()))
+    if links is not None:
+        links.sync_quietly()
     reaped_at = time.time()
     return gone
 
 
-def start_reaper(get_runner=runner, every: float = REAP_EVERY_SECONDS, get_log=proving_log) -> threading.Thread:
+def start_reaper(get_runner=runner, every: float = REAP_EVERY_SECONDS, get_log=proving_log,
+                 get_links=None) -> threading.Thread:
+    get_links = get_links or _links_for(get_runner, get_log)
+
     def loop():
         stop = threading.Event()
+        # The relay's list, right from the start: a restart may have missed a change.
+        get_links().sync_quietly()
         while not stop.wait(every):
             try:
-                if gone := reap_once(get_runner(), get_log()):
+                if gone := reap_once(get_runner(), get_log(), get_links()):
                     log.info("reaped expired proving stacks: %s", ", ".join(gone))
             except Exception:
                 log.exception("reaping proving stacks failed")
@@ -99,7 +128,10 @@ def start_reaper(get_runner=runner, every: float = REAP_EVERY_SECONDS, get_log=p
     return t
 
 
-def tools(Tool, ToolError, get_runner=runner, up_wait: float = UP_WAIT_SECONDS, get_log=proving_log) -> list:
+def tools(Tool, ToolError, get_runner=runner, up_wait: float = UP_WAIT_SECONDS, get_log=proving_log,
+          get_links=None) -> list:
+    get_links = get_links or _links_for(get_runner, get_log)
+
     def grant(profile: Profile) -> ProvingGrant:
         g = profile.brokers.proving
         if g is None:
@@ -130,7 +162,8 @@ def tools(Tool, ToolError, get_runner=runner, up_wait: float = UP_WAIT_SECONDS, 
 
         def work():
             try:
-                result["text"] = r.up(plan, files, owner(profile), g.ttl_days * 86400, g.max_stacks)
+                result["text"] = r.up(plan, files, owner(profile), g.ttl_days * 86400, g.max_stacks,
+                                      links=get_links().allowed(name))
                 get_log().up(name, owner(profile), owner(profile), run_id, files, result["text"])
             except ProvingError as err:
                 result["error"] = str(err)
@@ -150,7 +183,45 @@ def tools(Tool, ToolError, get_runner=runner, up_wait: float = UP_WAIT_SECONDS, 
 
     def ps(profile: Profile, args: dict) -> str:
         grant(profile)
-        return get_runner().ps(owner(profile))
+        r = get_runner()
+        text = r.ps(owner(profile))
+        try:
+            mine = {n for n, s in r.stacks().items() if s["owner"] == owner(profile)}
+            pending = [ln for ln in get_links().of() if ln["detail"]["stack"] in mine and ln["state"] != "allowed"]
+        except Exception:
+            log.exception("couldn't read link requests for ps")
+            pending = []
+        for ln in pending:
+            d = ln["detail"]
+            said = "waiting for a person to allow it" if ln["state"] == "waiting" else "a person kept it blocked"
+            text += f"\n{d['stack']}: link to {d['target']}:{d['port']} {said}"
+        return text
+
+    def link(profile: Profile, args: dict) -> str:
+        grant(profile)
+        name = name_arg(args)
+        target, port = args.get("container"), args.get("port")
+        reason = args.get("reason")
+        if not isinstance(target, str) or not isinstance(port, int) or isinstance(port, bool):
+            raise ToolError("container: the real service's container name; port: the port it listens on")
+        if not isinstance(reason, str) or not reason.strip():
+            raise ToolError("reason: one sentence on what the stack needs it for (a person reads it)")
+        try:
+            asked = get_links().request(name, target, port, owner(profile), CURRENT_RUN.get(), reason.strip())
+        except ProvingError as err:
+            raise ToolError(str(err)) from err
+        except Exception as err:
+            log.exception("asking for a link failed")
+            raise ToolError(f"couldn't ask for the link: {type(err).__name__}") from err
+        d = asked["detail"]
+        if asked["state"] == "allowed":
+            return f"{name} is already allowed to reach {d['target']}:{d['port']}: connect to {d['address']}."
+        if asked["state"] == "blocked":
+            return (f"A person kept {d['target']}:{d['port']} blocked for {name}. Don't ask again; tell them what "
+                    "you can't do without it.")
+        return (f"Asked. A person has to allow it (they see it on this run's page, in Discord and on the stack's "
+                f"page); you can't. Once they do, {name} reaches it at {d['address']}, with no restart. ps shows "
+                "whether it's connected. Say that you're waiting on them.")
 
     def logs(profile: Profile, args: dict) -> str:
         grant(profile)
@@ -183,6 +254,7 @@ def tools(Tool, ToolError, get_runner=runner, up_wait: float = UP_WAIT_SECONDS, 
         except ProvingError as err:
             raise ToolError(str(err)) from err
         get_log().gone(name, owner(profile), "down", text)
+        get_links().sync_quietly()
         return text
 
     name_schema = {"type": "string", "description": "The stack's name; its site is https://<name>.proving.acbc.house."}
@@ -211,6 +283,18 @@ def tools(Tool, ToolError, get_runner=runner, up_wait: float = UP_WAIT_SECONDS, 
         Tool("down", "Take a stack down: its containers, network, volumes and built images.",
              {"type": "object", "properties": {"name": name_schema}, "required": ["name"],
               "additionalProperties": False}, down),
+        Tool("link", "Ask a person to let one of your stacks reach one port of a real service on the server, to "
+             "try an integration. Stacks can't reach the home network otherwise. This only asks: a person allows "
+             "it or keeps it blocked, and you can't. The stack then connects to the address this returns (the "
+             "container's name), straight to that port, not through its public URL. Ask for the one port you "
+             "need, and only when the trial can't be judged without it.",
+             {"type": "object", "properties": {
+                 "name": name_schema,
+                 "container": {"type": "string", "description": "The real service's container name, as the docker "
+                               "tools list it."},
+                 "port": {"type": "integer", "minimum": 1, "maximum": 65535},
+                 "reason": {"type": "string", "description": "One sentence a person reads before deciding."},
+             }, "required": ["name", "container", "port", "reason"], "additionalProperties": False}, link),
     ]
 
 
@@ -225,8 +309,9 @@ MAX_DAYS_AHEAD = 30
 
 
 class Admin:
-    def __init__(self, cfg, get_runner=runner, get_log=proving_log, now=time.time):
+    def __init__(self, cfg, get_runner=runner, get_log=proving_log, now=time.time, get_links=None):
         self.cfg, self.get_runner, self.get_log, self.now = cfg, get_runner, get_log, now
+        self.get_links = get_links or _links_for(get_runner, get_log)
         # Run again in progress: name -> error text once it fails.
         self.starting: dict[str, str | None] = {}
 
@@ -242,7 +327,14 @@ class Admin:
         except Exception:
             log.exception("couldn't read proving stacks' history")
             past = []
+        try:
+            asked = self.get_links().of(state="waiting")
+        except Exception:
+            log.exception("couldn't read link requests")
+            asked = []
         return {"daemon": r.daemon(), "reaped_at": reaped_at, "stacks": stacks, "past": past,
+                # Links waiting for a person, on any stack.
+                "link_requests": asked,
                 "limits": {p.name: p.brokers.proving.max_stacks for p in self.cfg.profiles.values()
                            if p.brokers.proving is not None}}
 
@@ -253,7 +345,16 @@ class Admin:
         if found is None and not ups:
             raise ProvingError(f"there's no proving stack called {name}")
         return {"stack": found, "ups": ups, "events": plog.events(name),
-                "failed": self.starting.get(name)}
+                "failed": self.starting.get(name),
+                # Asked for, allowed or kept blocked (proving_links.py).
+                "links": self.get_links().of(name) if found is not None else []}
+
+    def run_links(self, run_ids: list[str]) -> list[dict]:
+        """The links some runs asked for, for their page and the Discord bot."""
+        return self.get_links().of(run_ids=run_ids)
+
+    def answer_link(self, link_id: int, allow: bool, who: str) -> str:
+        return self.get_links().answer(link_id, allow, who)
 
     def logs(self, name: str, service: str, lines: int) -> str:
         return self.get_runner().logs(name, service, lines, "dashboard")
@@ -272,6 +373,7 @@ class Admin:
     def down(self, name: str, who: str) -> str:
         text = self.get_runner().down(name, "dashboard")
         self.get_log().gone(name, who, "down", text)
+        self.get_links().sync_quietly()
         return text
 
     def extend(self, name: str, who: str, days: int = EXTEND_DAYS) -> int:
@@ -316,7 +418,8 @@ class Admin:
 
         def work():
             try:
-                text = r.up(plan, files, stack_owner, ttl_days * 86400, max_stacks)
+                text = r.up(plan, files, stack_owner, ttl_days * 86400, max_stacks,
+                            links=self.get_links().allowed(name))
                 plog.up(name, stack_owner, who, snap.get("run_id"), files, "Run again from kept files.\n" + text)
                 self.starting.pop(name, None)
             except Exception as err:

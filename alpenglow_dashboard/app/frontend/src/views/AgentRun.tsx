@@ -26,6 +26,7 @@ import {
   GlobeIcon,
   KanbanIcon,
   PlayIcon,
+  PlugsConnectedIcon,
   ProhibitIcon,
   GitBranchIcon,
   GitPullRequestIcon,
@@ -46,6 +47,7 @@ import type {
   ApplyPreview,
   ApplyResult,
   PermissionRequest,
+  ProvingLink,
   SiteHold,
 } from "../api/types";
 import { Card } from "../components";
@@ -375,19 +377,55 @@ interface PermissionKind {
   /** What the agent did, after "Waiting for you: the agent". */
   asked: string;
   icon: ReactNode;
-  subject: (subject: string) => ReactNode;
+  subject: (request: PermissionRequest) => ReactNode;
+  /** The Allow button. */
+  allow: string;
   /** What allowing does and what no answer means, under the list. */
   note: string;
+}
+
+/** A link: which stack, which real service and port, and the asker's reason
+ *  in their own words. */
+function LinkSubject({ request }: { request: PermissionRequest }) {
+  const d = (request as Partial<ProvingLink>).detail;
+  if (!d) return <code className={styles.siteHost}>{request.subject}</code>;
+  return (
+    <span className={styles.linkAsk}>
+      <span>
+        <Link to={`/proving/${d.stack}?tab=controls`}>{d.stack}</Link> wants to reach{" "}
+        <code className={styles.siteHost}>
+          <strong>{d.target}</strong>:{d.port}
+        </code>
+      </span>
+      {d.reason && <span className={styles.stepNote}>It says: “{d.reason}”</span>}
+      {d.guarded && (
+        <span className={styles.linkWarn}>
+          <WarningIcon size={12} /> Caddy puts a login in front of this service. A link goes around it.
+        </span>
+      )}
+    </span>
+  );
 }
 
 const PERMISSION_KINDS: Record<string, PermissionKind> = {
   site: {
     asked: "asked for a site outside its allowlist",
     icon: <GlobeIcon size={13} />,
-    subject: (host) => <HostName host={host} />,
+    subject: (r) => <HostName host={r.subject} />,
+    allow: "Allow for this conversation",
     note:
       "Its request is on hold until you answer. Allowing lets this exact host through for the rest of this " +
       "conversation; with no answer it's refused.",
+  },
+  link: {
+    asked: "asked to connect a proving stack to a real service",
+    icon: <PlugsConnectedIcon size={13} />,
+    subject: (r) => <LinkSubject request={r} />,
+    allow: "Allow for this stack",
+    note:
+      "It waits until you answer. Allowing lets that stack, and whatever runs under its name, open connections " +
+      "straight to that one port (not through Caddy) until the stack is taken down or you revoke it on its " +
+      "Controls tab. Nothing else on the home network opens up.",
   },
 };
 
@@ -397,7 +435,8 @@ function unknownKind(kind: string): PermissionKind {
   return {
     asked: `asked for permission (${kind})`,
     icon: <ProhibitIcon size={13} />,
-    subject: (subject) => <code className={styles.siteHost}>{subject}</code>,
+    subject: (r) => <code className={styles.siteHost}>{r.subject}</code>,
+    allow: "Allow for this conversation",
     note: "Allowing applies for the rest of this conversation.",
   };
 }
@@ -424,13 +463,18 @@ function HeldRequests({
   const [now, setNow] = useState(Date.now());
   const [busyKey, setBusyKey] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const waiting = run.status === "running" ? asRequests(run.holds).filter((h) => h.state === "waiting") : [];
+  // A held site is refused when its run ends, and only some agents can have one
+  // allowed. A link waits for as long as its stack lives, whichever run asked.
+  const sites =
+    run.status === "running" && session.approvals ? asRequests(run.holds).filter((h) => h.state === "waiting") : [];
+  const links: PermissionRequest[] = (session.links ?? []).filter((l) => l.state === "waiting");
+  const waiting = [...sites, ...links];
   useEffect(() => {
     if (!waiting.length) return;
     const timer = setInterval(() => setNow(Date.now()), 1000);
     return () => clearInterval(timer);
   }, [waiting.length]);
-  if (!waiting.length || !session.approvals) return null;
+  if (!waiting.length) return null;
   // What it was doing when it asked: its latest tool call.
   const lastTool = steps ? [...steps].reverse().find((s) => s.kind === "tool") : undefined;
   const keyOf = (r: PermissionRequest) => `${r.kind}\n${r.subject}`;
@@ -463,7 +507,7 @@ function HeldRequests({
                   const left = secondsLeft(r.until, now);
                   return (
                     <li key={r.subject} className={styles.site}>
-                      {look.subject(r.subject)}
+                      {look.subject(r)}
                       <span className={styles.stepNote}>
                         {left == null ? "" : left > 0 ? `${left}s left` : "giving up…"}
                       </span>
@@ -480,7 +524,7 @@ function HeldRequests({
                           disabled={busyKey !== null}
                           onClick={() => void answer(r, true)}
                         >
-                          <CheckIcon size={13} /> {busyKey === keyOf(r) ? "Allowing…" : "Allow for this conversation"}
+                          <CheckIcon size={13} /> {busyKey === keyOf(r) ? "Allowing…" : look.allow}
                         </button>
                       </span>
                     </li>
@@ -491,7 +535,7 @@ function HeldRequests({
           </Fragment>
         );
       })}
-      {lastTool && (
+      {lastTool && sites.length > 0 && (
         <p className={styles.sideNote}>
           While running {lastTool.tool ?? "a tool"}: <code>{lastTool.text}</code>
         </p>

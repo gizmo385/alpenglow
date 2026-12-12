@@ -68,3 +68,32 @@ def test_without_a_token(client, monkeypatch):
     monkeypatch.setenv("MOCK_DATA", "0")
     monkeypatch.delenv("CLAUDE_DISPATCHER_TOKEN", raising=False)
     assert client.get("/api/proving").json() == {"enabled": False}
+
+
+def test_answering_a_link_passes_through_with_who_answered(client, live):
+    import json
+
+    h = csrf(client)
+    r = client.post("/api/proving/links/7/answer", json={"answer": "allow"}, headers=h)
+    assert r.status_code == 200
+    assert live[-1].url.path == "/proving/links/7/answer"
+    assert json.loads(live[-1].content) == {"by": "dev@localhost", "answer": "allow"}
+    # Only allow or block, only with the CSRF token, and only a link's number.
+    assert client.post("/api/proving/links/7/answer", json={"answer": "maybe"}, headers=h).status_code == 422
+    assert client.post("/api/proving/links/7/answer", json={"answer": "allow"}).status_code in (401, 403)
+    assert client.post("/api/proving/links/0/answer", json={"answer": "allow"}, headers=h).status_code == 404
+    assert client.post("/api/proving/links/x/answer", json={"answer": "allow"}, headers=h).status_code == 422
+    assert len([q for q in live if q.url.path.startswith("/proving/links")]) == 1
+
+
+def test_mock_mode_shows_and_answers_links(client):
+    waiting = client.get("/api/proving").json()["linkRequests"]
+    assert waiting and all(ln["state"] == "waiting" and ln["kind"] == "link" for ln in waiting)
+    ln = waiting[0]
+    stack = ln["detail"]["stack"]
+    assert ln["id"] in [x["id"] for x in client.get(f"/api/proving/stacks/{stack}").json()["links"]]
+    assert client.post(f"/api/proving/links/{ln['id']}/answer", json={"answer": "block"},
+                       headers=csrf(client)).status_code == 200
+    after = {x["id"]: x for x in client.get(f"/api/proving/stacks/{stack}").json()["links"]}
+    assert after[ln["id"]]["state"] == "blocked"
+    assert ln["id"] not in [x["id"] for x in client.get("/api/proving").json()["linkRequests"]]

@@ -28,7 +28,9 @@ reached from the Tailnet at its hostname.
 
 It can't reach the LAN, Tailnet devices or the server itself (so no internal
 sites and no published ports like MQTT), your real services' containers, the
-main Caddy, or another stack, and it can't be reached from the internet.
+main Caddy, or another stack, and it can't be reached from the internet. The
+one exception is a link you allowed: one port of one real service, for one
+stack ([Links](#links-to-a-real-service)).
 
 Why the separate daemon matters:
 
@@ -185,10 +187,75 @@ as a service, never offers to restart or update it, and a plain
 `docker compose up` in this folder can't start it on the main daemon. Manage
 it with `sudo proving/docker compose -f proving/ingress.compose.yaml ...`.
 
-For something that needs your real services (joining `postgres`, mounting a
-folder), use plain `docker compose` the way you would for any new service.
+To let a trial talk to one of your real services, allow a link (below). For
+something that needs more than that (joining `postgres`, mounting a folder),
+use plain `docker compose` the way you would for any new service.
 If you keep a trial, make it a real service with `create_service.sh`: change
 the labels to `caddy` ones and pin its images. Its data doesn't come along.
+
+## Links to a real service
+
+A link lets one stack connect to one port of one real service, for testing an
+integration: a trial Audiobookshelf against the real `youtube-rss`, say. It
+works like approving a site for an agent. The agent can only ask; a person
+answers.
+
+**Asking and answering.** The assistant calls the `link` tool with the stack,
+the container's name, the port and a reason. Nothing is connected yet. The
+request shows up with **Allow** and **Keep blocked** on the run's page, in
+Discord, and on the stack's Controls tab on the Proving page, which also
+lists the links it has, each with **Revoke**. Allowed, the stack reaches the
+service at `http://<container name>:<port>` (a name with an underscore also
+answers with a hyphen), usually without a restart. From the server:
+
+```sh
+sudo ~/alpenglow/proving/proving links [NAME]
+sudo ~/alpenglow/proving/proving link NAME CONTAINER:PORT     # allow it outright
+sudo ~/alpenglow/proving/proving unlink NAME CONTAINER:PORT
+```
+
+**What can be linked.** A running container on the `caddy` network, by its
+container name, at most three links per stack. Never the plumbing: anything
+in the `caddy`, `keycloak`, `alpenglow_dashboard`, `crowdsec`, `kopia`,
+`pihole`, `signoz`, `docker-proxy`, `postgres`, `redis` or
+`claude-dispatcher` projects (`NEVER` in
+`claude-dispatcher/app/dispatcher/proving/links.py`). A link belongs to its
+stack: it's made again on each `up`, and it's gone, with its request, when
+the stack is taken down or expires. Blocking a request keeps it from being
+asked again for that stack; you can still allow it later.
+
+**What a link gives away.** The trial talks to the service's own port, behind
+Caddy, so Caddy's login (`forward_auth`) isn't in the way. The card says so
+for a service that relies on it. The service sees the connection coming from
+the relay's address on the `caddy` network, not from a trial. A link is plain
+TCP to that one port, so whatever the service lets an unauthenticated
+client on its own network do, the trial can do. Nothing else changes: the
+stack still can't reach the LAN, the server, other containers or other
+ports.
+
+**How it works.** The two daemons share no network, and still don't. The
+path is three hops:
+
+1. In the stack, a small forwarder container (`alpine/socat`, named
+   `proving-<stack>__link_<container>_<port>`) answers to the target's name
+   and passes each connection to a unix socket.
+2. The socket is in `/var/lib/proving-links/<stack>/`, mounted read-only into
+   that stack's forwarders and nothing else. The stack's own services never
+   see it, and another stack's forwarders get a different folder.
+3. The `proving-links` service in `claude-dispatcher/compose.yaml` (the
+   relay) made that socket. It runs on the main daemon as its own user (7301),
+   on the `caddy` network only, and passes the connection to the target. It
+   makes a socket for exactly the links in a list only the brokers write,
+   and the brokers only list what a person allowed.
+
+The firewall is untouched: no address or port is opened between the
+daemons, and a trial that got out of its container as the `proving` user
+could open the sockets of links already allowed and nothing more (the
+folder is the relay's, so it can't make or replace one). Each link passes at
+most 32 connections at once. The forwarder's image is pinned in
+`ingress.compose.yaml` (`proving-link-image`, a container that exits at
+once) so `pin` keeps it current and it's pulled with the ingress, not on a
+request.
 
 ## Setup
 
@@ -231,7 +298,10 @@ Once, in this order:
    start unless the firewall rules went in. It ends by checking the daemon
    is rootless and enforces limits. If the rootless installer stops with an
    AppArmor or `newuidmap` instruction, follow it and rerun. Rerun the script
-   after changing anything in `firewall/` or `PROVING_DNS`.
+   after changing anything in `firewall/` or `PROVING_DNS`. It also makes
+   `/var/lib/proving-links` (the link relay's sockets) and, when the
+   `claude-brokers` user exists, the folder for the relay's list, so do the
+   brokers' one-time setup (`../claude-dispatcher/README.md`) first.
 4. **Test the firewall** from a throwaway container on the proving daemon.
    The first should print 200 and the rest should fail:
 
@@ -245,7 +315,9 @@ Once, in this order:
    `sudo journalctl -k -g proving-drop` shows what it refused.
 5. **Ingress:** `sudo proving/docker compose -f proving/ingress.compose.yaml up -d --build`
    (on the proving daemon; it builds the same Caddy image as `caddy/`).
-   `/var/lib/proving/ingress/http.sock` should appear.
+   `/var/lib/proving/ingress/http.sock` should appear. It also pulls the
+   image links use (`proving-link-image` runs once and exits; that's
+   expected).
 6. **Main Caddy:** `sudo docker compose up -d` in `caddy/`, which mounts that
    folder and loads the proving rules. `dig test.proving.acbc.house` should
    return the same address as your other services (an existing
@@ -254,7 +326,8 @@ Once, in this order:
    this address.
 7. **Broker:** `sudo docker compose up -d --build` in `claude-dispatcher/`.
    It starts `proving-api`, the brokers' filtered way to the proving daemon,
-   and the brokers and dispatcher read the assistant's new grant.
+   and `proving-links`, the link relay, and the brokers and dispatcher read
+   the assistant's new grant.
 8. Try `example/`: `cd proving/example && sudo ../proving up`, open
    `https://example.proving.acbc.house`, then `sudo ../proving down example`.
 9. **Test the browser rule:** this should print 403, and the service's usual
@@ -265,6 +338,13 @@ Once, in this order:
    ```
 
 To turn it all off, see the top of `setup-host.sh`.
+
+**Adding links to a setup from before they existed:** rerun step 3 (it only
+adds the two folders), then step 5 and step 7, then rebuild the dashboard and
+the Discord bot. To check: `sudo proving/proving link example whoami:80`
+with any container on the `caddy` network in place of `whoami`, then
+`sudo proving/docker run --rm --network proving-example curlimages/curl:8.11.1 -sS -m 5 http://whoami:80`
+should answer, and stop answering after `unlink`.
 
 ## What's been tested
 
@@ -293,6 +373,16 @@ refused):
 - The two Caddy rules, in Caddy 2.9: a proving `Origin` gets 403, a
   look-alike origin and no origin pass, and `Domain` is stripped from a
   stack's cookies.
+
+- Links, with the real runner, relay and Postgres: the refusals (an unknown
+  container, one off the `caddy` network, an unknown stack), a trial
+  reaching the target by name through the forwarder and the relay, a second
+  stack unable to resolve or reach it, the stack's own services unable to
+  see the sockets, the link surviving another `up`, `unlink` cutting it off,
+  and `down` clearing the rows and the list.
+
+Not tested for links: the `proving-links` service as compose builds and runs
+it, and the real Discord buttons (the bot's handlers are unit-tested).
 
 Not tested, because it needs systemd and a real server: `setup-host.sh`
 itself (the user, linger, the drop-ins, the rootless installer), the memory,

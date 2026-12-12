@@ -198,6 +198,12 @@ export const api = {
       snapshot != null ? { snapshot } : {},
     ),
 
+  /** Allow a link from a stack to a real service, or keep it blocked (which also takes an allowed one away). */
+  provingLinkAnswer: (id: number, allow: boolean) =>
+    mutate<{ ok: boolean; detail?: string }>(`/api/proving/links/${id}/answer`, "POST", {
+      answer: allow ? "allow" : "block",
+    }),
+
   /** SSE log stream; caller owns the EventSource lifecycle. */
   logStream: (id: string) => new EventSource(`/api/services/${id}/logs`),
 };

@@ -186,8 +186,12 @@ each `{kind, subject, host, state, since, until, by}`, state `waiting`,
 approved_by, continue?}` allows one, and `POST /sessions/{id}/sites/block`
 with `{host, blocked_by}` keeps one blocked.
 
-A site is one *kind* of permission request, and the only one so far
-(`dispatcher/permissions.py`). Every kind shares the request shape above
+A site is one *kind* of permission request (`dispatcher/permissions.py`).
+The other is `link`: a proving stack asking to reach one port of a real
+service ([../../proving/README.md](../../proving/README.md), Links), with
+`subject` `"<stack> -> <container>:<port>"`. Link requests don't time out,
+live with the brokers and end with their stack; a run that asked for any has
+them as `links` on `GET /runs/{id}` and `GET /sessions/{id}`. Every kind shares the request shape above
 (`kind` is `site` and `subject` the host; `host` repeats it for older
 readers), one way to answer, `POST /sessions/{id}/permissions` with `{kind,
 subject, answer: "allow" | "block", by?, continue?}`, and one list of a

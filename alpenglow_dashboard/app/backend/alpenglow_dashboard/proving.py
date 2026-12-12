@@ -18,6 +18,10 @@ and answers in camelCase:
   up (or of one up), by path.
 - ``POST /api/proving/stacks/{name}/restart|extend|down|run-again`` (admins,
   like every mutating route): the signed-in user is sent as who did it.
+- ``POST /api/proving/links/{id}/answer`` (admins): allow a link from a stack
+  to a real service's port, or keep it blocked (which also takes an allowed
+  one away), ``{"answer": "allow" | "block"}``. A stack's links come with the
+  stack; the ones waiting for an answer also come with the overview.
 
 Without a token the routes answer ``{"enabled": false}``. Mock mode serves
 fixtures.
@@ -31,6 +35,8 @@ import re
 
 import httpx
 from fastapi import APIRouter, HTTPException, Request
+from typing import Literal
+
 from pydantic import BaseModel
 
 from . import mock
@@ -145,6 +151,27 @@ async def act(name: str, action: str, request: Request, body: Action | None = No
     return camel(await _call("POST", f"/stacks/{name}/{action}", body=payload))
 
 
+class LinkAnswer(BaseModel):
+    answer: Literal["allow", "block"]
+
+
+@router.post("/links/{link_id}/answer")
+async def answer_link(link_id: int, body: LinkAnswer, request: Request) -> dict:
+    """Allow a link or keep it blocked. Only a signed-in admin gets here;
+    agents can ask for a link but have no way to this route."""
+    if not 0 < link_id < 10**12:
+        raise HTTPException(status_code=404, detail="No such link.")
+    if mock.mock_enabled():
+        for found in MOCK_LINKS.values():
+            for ln in found:
+                if ln["id"] == link_id:
+                    ln["state"], ln["by"] = ("allowed" if body.answer == "allow" else "blocked"), "chris@acbc.house"
+        return {"ok": True, "detail": f"{body.answer} (mock)"}
+    if not dispatcher_token():
+        raise HTTPException(status_code=409, detail="Not connected to the claude-dispatcher.")
+    return await _call("POST", f"/links/{link_id}/answer", body={**_who(request), "answer": body.answer})
+
+
 # ── mock mode ────────────────────────────────────────────────────────────────
 
 
@@ -187,6 +214,31 @@ def _mock_stacks() -> list[dict]:
     ]
 
 
+def _link(link_id, stack, target, port, state, reason="", by=None, guarded=False, run_id=None) -> dict:
+    plain = re.sub(r"[^a-z0-9-]+", "-", target.lower()).strip("-")
+    return {"id": link_id, "kind": "link", "subject": f"{stack} -> {target}:{port}", "state": state,
+            "since": _at(minutes=-12), "until": None, "by": by,
+            "detail": {"stack": stack, "target": target, "port": port, "address": f"{plain}:{port}", "reason": reason,
+                       "requested_by": "agent:assistant" if run_id else "cli", "run_id": run_id,
+                       "answered_at": _at(minutes=-3) if by else None, "image": "", "project": target.split("-")[0],
+                       "guarded": guarded}}
+
+
+# Links asked for or answered, by stack. Answers in mock mode land here.
+MOCK_LINKS: dict[str, list[dict]] = {
+    "audiobookshelf": [
+        _link(7, "audiobookshelf", "youtube_rss_manager-youtube_rss_manager-1", 8000, "allowed",
+              by="dev@localhost (dashboard)"),
+    ],
+    "weather-tracker": [
+        _link(9, "weather-tracker", "homeassistant", 8123, "waiting", run_id="beef412abcde",
+              reason="To read the outdoor temperature sensor and compare it with the forecast."),
+        _link(10, "weather-tracker", "glances", 61208, "waiting", run_id="beef412abcde", guarded=True,
+              reason="To show the server's load next to the weather."),
+    ],
+}
+
+
 def _ups(name: str) -> list[dict]:
     runs = {"paperless-trial": "c0ffee421abc", "weather-tracker": "beef412abcde"}
     owner = "cli" if name in ("audiobookshelf", "n8n-flows", "example") else "agent:assistant"
@@ -208,6 +260,7 @@ def mock_overview() -> dict:
              "gone_at": _at(days=-4), "how": "down", "who": "dev@localhost (dashboard)", "kept_until": _at(days=26)},
         ],
         "limits": {"assistant": 3},
+        "link_requests": [ln for found in MOCK_LINKS.values() for ln in found if ln["state"] == "waiting"],
     }
 
 
@@ -229,7 +282,8 @@ def mock_stack(name: str) -> dict | None:
             {"at": _at(minutes=-51), "who": "agent:assistant", "action": "up", "run_id": "c0ffee421abc",
              "detail": "paperless-trial is up: https://paperless-trial.proving.acbc.house"},
         ]
-    return {"stack": found, "ups": _ups(name), "events": events, "failed": None}
+    return {"stack": found, "ups": _ups(name), "events": events, "failed": None,
+            "links": MOCK_LINKS.get(name, []) if found else []}
 
 
 MOCK_LOGS = {
