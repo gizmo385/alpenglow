@@ -14,6 +14,11 @@ import {
   ArrowSquareOutIcon,
   CheckIcon,
   ClockIcon,
+  DownloadSimpleIcon,
+  FileCodeIcon,
+  GitPullRequestIcon,
+  PlayIcon,
+  FolderIcon,
   FlaskIcon,
   GlobeIcon,
   HourglassIcon,
@@ -128,8 +133,8 @@ const STACKS: Stack[] = [
 ];
 
 const GONE = [
-  { name: "example", how: "expired, taken down by the reaper", when: "2 days ago" },
-  { name: "n8n", how: "taken down by the assistant, run #399", when: "4 days ago" },
+  { name: "example", how: "expired, taken down by the reaper", when: "2 days ago", kept: "Jan 9", files: 3 },
+  { name: "n8n-flows", how: "taken down by you", when: "4 days ago", kept: "Jan 7", files: 9 },
 ];
 
 function Owner({ s }: { s: Stack }) {
@@ -278,8 +283,12 @@ export function Proving() {
         {GONE.map((g) => (
           <div key={g.name} className={css.goneRow}>
             <span className={css.svcName}>{g.name}</span>
-            <span className={css.dim}>{g.how}</span>
-            <span className={css.dim}>{g.when}</span>
+            <span className={css.dim}>{g.how}, {g.when} · {g.files} files kept until {g.kept}</span>
+            <span className={css.goneBtns}>
+              <Button variant="ghost" className={css.actBtn}><FileCodeIcon size={13} /> Files</Button>
+              <Button variant="ghost" className={css.actBtn}><DownloadSimpleIcon size={13} /> Zip</Button>
+              <Button variant="ghost" className={css.actBtn}><PlayIcon size={13} /> Run again</Button>
+            </span>
           </div>
         ))}
       </section>
@@ -289,7 +298,7 @@ export function Proving() {
 
 /* ── one stack ── */
 
-const TABS = ["services", "controls", "logs", "activity"] as const;
+const TABS = ["services", "files", "controls", "logs", "activity"] as const;
 
 type Control = {
   name: string;
@@ -332,6 +341,48 @@ function controlsOf(s: Stack): Control[] {
     { name: "Expiry", state: s.expiresAt, tone: "fixed", detail: "Taken down with its volumes and images after this.", enforced: "Reaper, every 10 min", set: "7 days at up", action: "+7 days" },
   ];
 }
+
+const FILES = [
+  { path: "compose.yaml", size: "1.4 KB" },
+  { path: "Dockerfile", size: "0.6 KB" },
+  { path: "README.md", size: "1.1 KB" },
+  { path: "config/paperless.conf", size: "2.3 KB" },
+  { path: "scripts/seed-receipts.py", size: "4.9 KB" },
+  { path: "scripts/receipts/sample-01.txt", size: "3.9 KB" },
+];
+
+const COMPOSE = `services:
+  webserver:
+    build: .
+    depends_on: [db, broker]
+    environment:
+      PAPERLESS_REDIS: redis://broker:6379
+      PAPERLESS_DBHOST: db
+      PAPERLESS_DBPASS: paperless
+      PAPERLESS_OCR_LANGUAGE: eng
+    volumes:
+      - data:/usr/src/paperless/data
+      - media:/usr/src/paperless/media
+    labels:
+      proving: "http://paperless-trial.proving.acbc.house"
+      proving.reverse_proxy: "{{upstreams 8000}}"
+
+  db:
+    image: postgres:17.6
+    environment:
+      POSTGRES_DB: paperless
+      POSTGRES_USER: paperless
+      POSTGRES_PASSWORD: paperles
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+
+  broker:
+    image: redis:8.12.2
+
+volumes:
+  data:
+  media:
+  pgdata:`;
 
 const TONE: Record<Control["tone"], string> = { ok: css.tOk, open: css.tOpen, ask: css.tAsk, fixed: css.tFixed };
 
@@ -422,6 +473,37 @@ export function ProvingStack() {
         </>
       )}
 
+
+      {tab === "files" && (
+        <div className={css.filesWrap}>
+          <Card className={css.tableCard}>
+            <div className={css.filesHead}>
+              <FolderIcon size={14} /> <b>6 files</b>
+              <span className={css.dim}>from the up at 05:31 by the assistant (run #421) · 14.2 KB</span>
+              <span className={css.filesBtns}>
+                <Button variant="ghost" className={css.actBtn}><DownloadSimpleIcon size={13} /> Download zip</Button>
+                <Button variant="secondary" className={css.actBtn}><GitPullRequestIcon size={13} /> Make it a real service</Button>
+              </span>
+            </div>
+            <div className={css.filesBody}>
+              <ul className={css.tree}>
+                {FILES.map((f) => (
+                  <li key={f.path} className={f.path === "compose.yaml" ? css.treeOn : undefined}>
+                    <span className={css.mono}>{f.path}</span>
+                    <span className={css.dim}>{f.size}</span>
+                  </li>
+                ))}
+              </ul>
+              <pre className={css.code}>{COMPOSE}</pre>
+            </div>
+          </Card>
+          <p className={css.dim}>
+            Saved by the broker on every up, so this is exactly what's running. Earlier ups: 05:12, 04:58 (compare).
+            Kept for 30 days after the stack is taken down.
+          </p>
+        </div>
+      )}
+
       {tab === "controls" && (
         <>
           {s.asks.map((a) => <LinkAskCard key={a.target} s={s} a={a} />)}
@@ -497,7 +579,7 @@ FATAL:  password authentication failed for user "paperless"
             <div className={css.dialogHead}>
               <div>
                 <div className={css.dialogTitle}>Take down {s.name}?</div>
-                <div className={css.dim}>The assistant started it in run {s.run}. It can't be brought back with its data.</div>
+                <div className={css.dim}>The assistant started it in run {s.run}.</div>
               </div>
               <Button variant="icon" onClick={() => setConfirm(false)} aria-label="Close"><XIcon size={16} /></Button>
             </div>
@@ -509,6 +591,14 @@ FATAL:  password authentication failed for user "paperless"
                 <li>2 images pulled only for it <span className={css.dim}>(1.4 GB)</span></li>
                 <li>Its network, its address and its link to <code>ollama:11434</code></li>
               </ul>
+              <div className={css.keeps}>
+                <FileCodeIcon size={15} />
+                <div>
+                  <b>The code is kept until Jan 11.</b> All 6 files from the last up stay on the Files tab under
+                  Recently taken down, where you can download them, run the stack again (with empty volumes) or turn it
+                  into a real service.
+                </div>
+              </div>
             </div>
             <div className={css.dialogFoot}>
               <span className={css.dim} style={{ marginRight: "auto" }}>The assistant is told on its next turn.</span>
