@@ -24,9 +24,11 @@ downloads fail with `ENOENT`.
 ### Keycloak
 
 Create a confidential client `audiobookshelf` (standard flow) with the valid
-redirect URIs `https://podcasts.acbc.house/auth/openid/callback` and
+redirect URIs `https://podcasts.acbc.house/auth/openid/callback`,
+`https://podcasts.acbc.house/audiobookshelf/auth/openid/callback` and
 `https://podcasts.acbc.house/auth/openid/mobile-redirect` (the mobile app
-needs the second). Then in Audiobookshelf, Settings → Authentication → OpenID
+needs the last). The server runs under its default `/audiobookshelf` base
+path but also answers on bare paths, so the callback can arrive either way. Then in Audiobookshelf, Settings → Authentication → OpenID
 Connect: Issuer URL `https://sso.acbc.house/realms/<realm>`, press
 Auto-populate, enter the client id and secret, and tick "Auto Register" if new
 Keycloak users should get an account. The secret lives in Audiobookshelf's
