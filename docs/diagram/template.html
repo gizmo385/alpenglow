@@ -79,11 +79,13 @@ svg.dim .el.on { opacity: 1; }
     } else {
       const node = svg.querySelector(`[data-svc="${CSS.escape(sel.value)}"][data-label]`);
       const deps = (node?.dataset.deps || '').split(' ').filter(Boolean);
-      match = e => e.dataset.svc ? e.dataset.svc === sel.value
+      const peers = (node?.dataset.peers || '').split(' ').filter(Boolean);
+      const peerLabels = peers.map(p => svg.querySelector(`.svc[data-svc="${CSS.escape(p)}"]`)?.dataset.label || p);
+      match = e => e.dataset.svc ? e.dataset.svc === sel.value || (e.classList.contains('svc') && peers.includes(e.dataset.svc))
         : (e.dataset.users || '').split(' ').includes(sel.value)
-          || ((e.classList.contains('lane') || e.classList.contains('backend')) && deps.some(d => e.classList.contains('t-' + d)));
+          || (e.classList.contains('backend') && deps.includes(e.dataset.deps));
       const label = node?.dataset.label || sel.value;
-      status.innerHTML = `<b>${label}</b> · ${deps.length ? deps.map(d => names[d] || d).join(', ') : 'no shared services'}`;
+      status.innerHTML = `<b>${label}</b> · ${deps.length ? deps.map(d => names[d] || d).join(', ') : 'no shared services'}${peerLabels.length ? ' · talks to ' + peerLabels.join(', ') : ''}`;
     }
     svg.classList.add('dim');
     els.forEach(e => e.classList.toggle('on', match(e)));
