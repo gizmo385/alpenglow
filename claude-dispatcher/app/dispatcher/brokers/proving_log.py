@@ -1,0 +1,189 @@
+"""What the proving broker remembers about stacks, in Postgres: the files of
+every ``up`` (so a stack's code outlives the stack), what was done to each
+stack and by whom, and expiries someone moved later.
+
+The proving daemon holds only what's running, and a stack's network (its
+record there) can't be relabelled, so this is where those things live. The
+tables are the dispatcher's (``store.py`` creates them and grants the
+``claude_brokers`` role what it needs here); the broker writes them.
+
+Nothing here may stop a stack from starting or going away: a failed write
+is logged, and the action goes ahead.
+"""
+
+from __future__ import annotations
+
+import base64
+import datetime as dt
+import logging
+import threading
+
+log = logging.getLogger("brokers.proving_log")
+
+# How long the files of a stack that's gone are kept, and how many ups of
+# one stack.
+KEEP_DAYS = 30
+KEEP_UPS = 10
+MAX_FILE_BYTES = 512 * 1024
+
+
+def encode_files(files: dict[str, bytes]) -> list[dict]:
+    """Text as text, anything else as base64, by path."""
+    out = []
+    for path, content in sorted(files.items()):
+        entry: dict = {"path": path, "size": len(content)}
+        if len(content) > MAX_FILE_BYTES:
+            entry["omitted"] = True
+        else:
+            try:
+                text = content.decode()
+                if "\x00" in text:
+                    raise ValueError
+                entry["text"] = text
+            except ValueError:
+                entry["b64"] = base64.b64encode(content).decode()
+        out.append(entry)
+    return out
+
+
+def decode_files(entries: list[dict]) -> dict[str, bytes]:
+    files = {}
+    for e in entries:
+        if "text" in e:
+            files[e["path"]] = e["text"].encode()
+        elif "b64" in e:
+            files[e["path"]] = base64.b64decode(e["b64"])
+    return files
+
+
+class ProvingLog:
+    def __init__(self, dsn: str = ""):
+        self.dsn = dsn
+        self.lock = threading.Lock()
+        self.conn = None
+
+    def _run(self, sql: str, params: tuple = (), fetch: str | None = None):
+        import psycopg
+        from psycopg.rows import dict_row
+        from psycopg.types.json import Jsonb
+
+        # JSON for the files; any other list is an array (stack names).
+        params = tuple(Jsonb(p.value) if isinstance(p, _Json) else p for p in params)
+        with self.lock:
+            for attempt in (1, 2):
+                try:
+                    if self.conn is None or self.conn.closed:
+                        self.conn = psycopg.connect(self.dsn, autocommit=True, row_factory=dict_row)
+                    cur = self.conn.execute(sql, params)
+                    if fetch == "one":
+                        return cur.fetchone()
+                    if fetch == "all":
+                        return cur.fetchall()
+                    return None
+                except psycopg.OperationalError:
+                    self.conn = None
+                    if attempt == 2:
+                        raise
+
+    def _try(self, what: str, sql: str, params: tuple = ()) -> None:
+        try:
+            self._run(sql, params)
+        except Exception:
+            log.exception("couldn't record %s", what)
+
+    # ── writing ─────────────────────────────────────────────────────────
+
+    def up(self, stack: str, owner: str, who: str, run_id: str | None, files: dict[str, bytes], text: str) -> None:
+        """An up went through: its files, and the event."""
+        self._try("the files of an up", "INSERT INTO proving_snapshots (stack, owner, run_id, at, files, bytes) "
+                  "VALUES (%s, %s, %s, now(), %s, %s)",
+                  (stack, owner, run_id, _Json(encode_files(files)), sum(len(v) for v in files.values())))
+        # A new up starts a new expiry.
+        self._try("an expiry", "DELETE FROM proving_expiry WHERE stack = %s", (stack,))
+        self.event(stack, who, "up", text, run_id)
+
+    def event(self, stack: str, who: str, action: str, detail: str = "", run_id: str | None = None) -> None:
+        self._try(f"{action} of {stack}", "INSERT INTO proving_events (stack, at, who, action, detail, run_id) "
+                  "VALUES (%s, now(), %s, %s, %s, %s)", (stack, who, action, detail[:4000], run_id))
+
+    def gone(self, stack: str, who: str, action: str, detail: str = "") -> None:
+        """Taken down (``down``) or expired (``expired``)."""
+        self._try("an expiry", "DELETE FROM proving_expiry WHERE stack = %s", (stack,))
+        self.event(stack, who, action, detail)
+
+    def extend(self, stack: str, until: int, who: str) -> None:
+        self._run("INSERT INTO proving_expiry (stack, expires, set_by, set_at) VALUES (%s, to_timestamp(%s), %s, now()) "
+                  "ON CONFLICT (stack) DO UPDATE SET expires = EXCLUDED.expires, set_by = EXCLUDED.set_by, "
+                  "set_at = EXCLUDED.set_at", (stack, until, who))
+
+    def prune(self, live: set[str]) -> None:
+        """Drop the files of stacks gone for KEEP_DAYS, and all but the last
+        KEEP_UPS ups of any stack."""
+        self._try("pruning", "DELETE FROM proving_snapshots s WHERE NOT (stack = ANY(%s::text[])) AND at < now() - %s * interval '1 day' "
+                  "AND NOT EXISTS (SELECT 1 FROM proving_snapshots n WHERE n.stack = s.stack "
+                  "AND n.at >= now() - %s * interval '1 day')", (sorted(live), KEEP_DAYS, KEEP_DAYS))
+        self._try("pruning", "DELETE FROM proving_snapshots WHERE id IN (SELECT id FROM (SELECT id, row_number() "
+                  "OVER (PARTITION BY stack ORDER BY at DESC) AS n FROM proving_snapshots) x WHERE n > %s)",
+                  (KEEP_UPS,))
+        self._try("pruning", "DELETE FROM proving_events WHERE at < now() - %s * interval '1 day' "
+                  "AND NOT (stack = ANY(%s::text[]))", (KEEP_DAYS * 3, sorted(live)))
+
+    # ── reading ─────────────────────────────────────────────────────────
+
+    def expiry(self) -> dict[str, int]:
+        """Expiries someone moved, by stack, in unix seconds. Empty if the
+        table can't be read, so the labels' expiry stands."""
+        try:
+            rows = self._run("SELECT stack, extract(epoch FROM expires)::bigint AS e FROM proving_expiry", fetch="all")
+            return {r["stack"]: int(r["e"]) for r in rows or ()}
+        except Exception:
+            log.exception("couldn't read moved expiries")
+            return {}
+
+    def ups(self, stack: str) -> list[dict]:
+        """The ups whose files are kept, newest first, without the files."""
+        rows = self._run("SELECT id, owner, run_id, at, bytes, jsonb_array_length(files) AS files "
+                         "FROM proving_snapshots WHERE stack = %s ORDER BY at DESC", (stack,), fetch="all")
+        return [_row(r) for r in rows or ()]
+
+    def snapshot(self, stack: str, snapshot_id: int | None = None) -> dict | None:
+        if snapshot_id is None:
+            row = self._run("SELECT id, owner, run_id, at, bytes, files FROM proving_snapshots WHERE stack = %s "
+                            "ORDER BY at DESC LIMIT 1", (stack,), fetch="one")
+        else:
+            row = self._run("SELECT id, owner, run_id, at, bytes, files FROM proving_snapshots WHERE stack = %s "
+                            "AND id = %s", (stack, snapshot_id), fetch="one")
+        return _row(row) if row else None
+
+    def events(self, stack: str, limit: int = 100) -> list[dict]:
+        rows = self._run("SELECT at, who, action, detail, run_id FROM proving_events WHERE stack = %s "
+                         "ORDER BY at DESC, id DESC LIMIT %s", (stack, limit), fetch="all")
+        return [_row(r) for r in rows or ()]
+
+    def past(self, live: set[str]) -> list[dict]:
+        """Stacks that aren't running but whose files are kept: when they went,
+        how, and until when their files stay."""
+        rows = self._run(
+            "SELECT s.stack, s.owner, s.run_id, s.at AS last_up, jsonb_array_length(s.files) AS files, "
+            "e.at AS gone_at, e.action AS how, e.who "
+            "FROM (SELECT DISTINCT ON (stack) * FROM proving_snapshots ORDER BY stack, at DESC) s "
+            "LEFT JOIN LATERAL (SELECT at, action, who FROM proving_events WHERE stack = s.stack "
+            "AND action IN ('down', 'expired') ORDER BY at DESC LIMIT 1) e ON true "
+            "WHERE NOT (s.stack = ANY(%s::text[])) ORDER BY coalesce(e.at, s.at) DESC LIMIT 50",
+            (sorted(live),), fetch="all")
+        out = []
+        for r in rows or ():
+            r = _row(r)
+            base = r.get("gone_at") or r["last_up"]
+            r["kept_until"] = (dt.datetime.fromisoformat(base) + dt.timedelta(days=KEEP_DAYS)).isoformat()
+            out.append(r)
+        return out
+
+
+class _Json:
+    def __init__(self, value):
+        self.value = value
+
+
+def _row(row: dict) -> dict:
+    return {k: (v.isoformat() if isinstance(v, dt.datetime) else v) for k, v in row.items()}

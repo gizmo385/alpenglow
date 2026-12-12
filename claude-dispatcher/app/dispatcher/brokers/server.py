@@ -21,6 +21,11 @@ A call is served only if all of these hold:
 What a call returns is redacted and labelled as untrusted. Each call is
 logged as one JSON line (``docker logs``) with the run, agent, tool and
 arguments, but not the results.
+
+The same socket serves ``/proving/...`` for the dispatcher, which passes the
+dashboard's Proving page through: every proving stack, its logs and kept
+files, and restart, +7 days, take down and run again. Those need
+``X-Dispatcher-Key`` (tokens.dispatcher_key), which no egress proxy relays.
 """
 
 from __future__ import annotations
@@ -34,7 +39,7 @@ from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
 
-from fastapi import FastAPI, Request, Response
+from fastapi import FastAPI, HTTPException, Request, Response
 from fastapi.concurrency import run_in_threadpool
 
 from .. import config as config_mod
@@ -67,6 +72,7 @@ class State:
     run_lookup: Callable[[str], tuple[str, str] | None]
     brokers: dict[str, dict[str, Tool]]
     budgets: policy.Budgets
+    proving_admin: object | None = None
 
 
 def _rpc_result(rid, result: dict) -> dict:
@@ -109,6 +115,7 @@ def handle_rpc(state: State, broker: str, profile: Profile, run_id: str, msg: di
             log.warning(json.dumps({"run": run_id, "agent": profile.name, "broker": broker, "tool": name,
                                     "args": _logged_args(broker, args), "refused": why}, default=str))
             return _rpc_result(rid, {"content": [{"type": "text", "text": why}], "isError": True})
+        token = proving.CURRENT_RUN.set(run_id)
         try:
             text, is_error = tool.run(profile, args), False
         except ToolError as err:
@@ -116,6 +123,8 @@ def handle_rpc(state: State, broker: str, profile: Profile, run_id: str, msg: di
         except Exception:
             log.exception("broker %s tool %s failed", broker, name)
             text, is_error = "The broker hit an error; it's in the brokers' logs.", True
+        finally:
+            proving.CURRENT_RUN.reset(token)
         text = policy.redact(text)
         if not is_error:
             text = policy.UNTRUSTED_NOTE + text
@@ -200,6 +209,7 @@ def create_app(state: State | None = None) -> FastAPI:
             )
             if "proving" in holder["state"].brokers:
                 proving.start_reaper()
+                holder["state"].proving_admin = proving.Admin(holder["state"].cfg)
             if not holder["state"].secret:
                 log.error("BROKER_SECRET isn't set: every call will be refused")
         yield
@@ -249,6 +259,80 @@ def create_app(state: State | None = None) -> FastAPI:
         if reply is None:
             return Response(status_code=202)
         return Response(content=json.dumps(reply), media_type="application/json")
+
+    # ── proving stacks, for the dispatcher (the dashboard's Proving page) ──
+
+    def admin(request: Request, name: str | None = None) -> proving.Admin:
+        st: State = holder["state"]
+        key = request.headers.get("x-dispatcher-key", "")
+        if not st.secret or not hmac.compare_digest(tokens.dispatcher_key(st.secret).encode(), key.encode(errors="replace")):
+            raise HTTPException(status_code=401)
+        if st.proving_admin is None:
+            raise HTTPException(status_code=404, detail="the proving broker isn't served here")
+        if name is not None and not proving.spec.STACK_NAME.fullmatch(name):
+            raise HTTPException(status_code=404, detail="no such stack")
+        return st.proving_admin
+
+    async def call(fn, *args):
+        try:
+            return await run_in_threadpool(fn, *args)
+        except proving.ProvingError as err:
+            raise HTTPException(status_code=409, detail=str(err)) from None
+
+    async def who(request: Request) -> tuple[str, dict]:
+        try:
+            body = await request.json()
+        except ValueError:
+            body = {}
+        body = body if isinstance(body, dict) else {}
+        by = body.get("by")
+        return (f"{by.strip()[:80]} (dashboard)" if isinstance(by, str) and by.strip() else "dashboard"), body
+
+    @app.get("/proving")
+    async def proving_overview(request: Request) -> dict:
+        return await call(admin(request).overview)
+
+    @app.get("/proving/stacks/{name}")
+    async def proving_stack(name: str, request: Request) -> dict:
+        return await call(admin(request, name).stack, name)
+
+    @app.get("/proving/stacks/{name}/logs")
+    async def proving_logs(name: str, request: Request, service: str = "", lines: int = 200) -> dict:
+        a = admin(request, name)
+        if not proving.spec._SERVICE.fullmatch(service):
+            raise HTTPException(status_code=422, detail="service: the compose service's name")
+        text = await call(a.logs, name, service, max(1, min(lines, proving.MAX_LOG_LINES)))
+        return {"text": policy.redact(text)}
+
+    @app.get("/proving/stacks/{name}/files")
+    async def proving_files(name: str, request: Request, snapshot: int | None = None) -> dict:
+        return await call(admin(request, name).files, name, snapshot)
+
+    @app.post("/proving/stacks/{name}/restart")
+    async def proving_restart(name: str, request: Request) -> dict:
+        a = admin(request, name)
+        by, _ = await who(request)
+        return {"detail": await call(a.restart, name, by)}
+
+    @app.post("/proving/stacks/{name}/down")
+    async def proving_down(name: str, request: Request) -> dict:
+        a = admin(request, name)
+        by, _ = await who(request)
+        return {"detail": await call(a.down, name, by)}
+
+    @app.post("/proving/stacks/{name}/extend")
+    async def proving_extend(name: str, request: Request) -> dict:
+        a = admin(request, name)
+        by, _ = await who(request)
+        return {"expires": await call(a.extend, name, by)}
+
+    @app.post("/proving/stacks/{name}/run-again")
+    async def proving_run_again(name: str, request: Request) -> dict:
+        a = admin(request, name)
+        by, body = await who(request)
+        snap = body.get("snapshot")
+        snap = snap if isinstance(snap, int) and not isinstance(snap, bool) else None
+        return {"detail": await call(a.run_again, name, by, snap)}
 
     return app
 

@@ -14,6 +14,8 @@ import { useCallback, useEffect, useRef, useState } from "react";
 
 import { api } from "./client";
 import type {
+  ProvingOverview,
+  ProvingStackDetail,
   AgentRunDetail,
   Agents,
   AutoUpdates,
@@ -155,5 +157,15 @@ export function useAgents(agent: string | null, status: string | null): Poll<Age
 /** /api/agents/runs/{id}, polled every 5s so a running run fills in. */
 export function useAgentRun(id: string): Poll<AgentRunDetail> {
   const fetcher = useCallback(() => api.agentRun(id), [id]);
+  return usePolling(fetcher, 5_000);
+}
+
+/** Proving stacks: every 10s, like Agents. */
+export function useProving(): Poll<ProvingOverview> {
+  return usePolling(api.proving, 10_000);
+}
+
+export function useProvingStack(name: string): Poll<ProvingStackDetail> {
+  const fetcher = useCallback(() => api.provingStack(name), [name]);
   return usePolling(fetcher, 5_000);
 }

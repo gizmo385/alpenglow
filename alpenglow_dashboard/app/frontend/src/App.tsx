@@ -18,6 +18,7 @@ import { Agents } from "./views/Agents";
 import { Detail } from "./views/Detail";
 import { DiscordSettings } from "./views/DiscordSettings";
 import { Overview } from "./views/Overview";
+import { Proving, ProvingStack } from "./views/Proving";
 import { Security } from "./views/Security";
 import { Shell } from "./views/Shell";
 import { Updates } from "./views/Updates";
@@ -33,6 +34,8 @@ export default function App() {
               <Route path="updates" element={<Updates />} />
               <Route path="security" element={<Security />} />
               <Route path="agents" element={<Agents />} />
+              <Route path="proving" element={<Proving />} />
+              <Route path="proving/:name" element={<ProvingStack />} />
               <Route path="agents/runs/:id" element={<AgentRun />} />
               <Route path="services/:id" element={<Detail />} />
               <Route path="settings/discord" element={<DiscordSettings />} />

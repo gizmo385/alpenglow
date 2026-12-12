@@ -10,7 +10,10 @@ runs it in the brokers image with the current folder mounted.
     proving down NAME
     proving reap                    take down expired stacks
 
-Stacks started here belong to "cli", which may manage any stack.
+Stacks started here belong to "cli", which may manage any stack. With the
+brokers' database settings (PGHOST and the rest, as `proving/proving` runs
+it), ups keep their files and everything lands in the stack's history on the
+dashboard, like the broker's.
 """
 
 from __future__ import annotations
@@ -25,6 +28,21 @@ from .runner import ProvingError, Runner, Settings, connect
 
 OWNER = "cli"
 SKIP_DIRS = {".git", "node_modules", "__pycache__", ".venv"}
+
+
+class _NoLog:
+    """Without a database: nothing is kept."""
+
+    def __getattr__(self, name):
+        return lambda *a, **k: {} if name == "expiry" else None
+
+
+def proving_log():
+    if not os.environ.get("PGHOST"):
+        return _NoLog()
+    from ..brokers.proving_log import ProvingLog
+
+    return ProvingLog(os.environ.get("PROVING_DATABASE_URL", ""))
 
 
 def settings_from_env() -> Settings:
@@ -76,18 +94,28 @@ def main(argv: list[str] | None = None) -> int:
                 print("--ttl-days must be from 1 to 30", file=sys.stderr)
                 return 2
         runner = Runner(connect(os.environ), settings)
+        plog = proving_log()
         if args.cmd == "up":
-            print(runner.up(plan, read_files(folder), OWNER, args.ttl_days * 86400))
+            files = read_files(folder)
+            text = runner.up(plan, files, OWNER, args.ttl_days * 86400)
+            plog.up(name, OWNER, OWNER, None, files, text)
+            print(text)
         elif args.cmd == "ls":
             print(runner.ps(OWNER))
         elif args.cmd == "logs":
             print(runner.logs(args.name, args.service, args.lines, OWNER))
         elif args.cmd == "restart":
-            print(runner.restart(args.name, OWNER))
+            text = runner.restart(args.name, OWNER)
+            plog.event(args.name, OWNER, "restart", text)
+            print(text)
         elif args.cmd == "down":
-            print(runner.down(args.name, OWNER))
+            text = runner.down(args.name, OWNER)
+            plog.gone(args.name, OWNER, "down", text)
+            print(text)
         elif args.cmd == "reap":
-            gone = runner.reap()
+            gone = runner.reap(plog.expiry())
+            for g in gone:
+                plog.gone(g, "reaper", "expired", "Expired, so the reaper took it down.")
             print(f"Took down {', '.join(gone)}." if gone else "Nothing has expired.")
     except spec.SpecError as err:
         print("Can't run this as a proving stack:", file=sys.stderr)

@@ -226,6 +226,15 @@ The brokers' access to the main daemon stays as it was: list, inspect and
 logs. See [../proving/README.md](../proving/README.md) for what a stack may
 do and the host setup it needs first.
 
+The dashboard's Proving page goes through the dispatcher (`/proving`, with
+the runs token), which relays it to the brokers' `/proving` routes on their
+socket with `X-Dispatcher-Key`, an HMAC of `BROKER_SECRET` that egress
+proxies never send (they relay `/broker/<name>/mcp` only). For that the
+dispatcher mounts `/var/lib/claude-brokers` read-only. The brokers keep each
+up's files, each stack's history and moved expiries in three tables the
+dispatcher creates and grants the `claude_brokers` role on every start
+(`proving_snapshots`, `proving_events`, `proving_expiry`).
+
 ### Setup
 
 Once:
