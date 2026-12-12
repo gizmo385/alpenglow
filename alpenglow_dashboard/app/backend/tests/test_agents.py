@@ -179,6 +179,27 @@ def test_approving_a_site_passes_through(client, live):
     assert client.post("/api/agents/sessions/5e55a1b2c3d4/sites", json={"host": "ghcr.io"}).status_code == 403
 
 
+def test_answering_a_permission_passes_through(client, live):
+    headers = csrf(client)
+    url = "/api/agents/sessions/5e55a1b2c3d4/permissions"
+    resp = client.post(url, json={"kind": "site", "subject": "ghcr.io", "answer": "allow", "continue": True},
+                       headers=headers)
+    assert resp.status_code == 200
+    assert live[-1] == ("POST", "/sessions/5e55a1b2c3d4/permissions",
+                        {"kind": "site", "subject": "ghcr.io", "answer": "allow", "by": "dev@localhost",
+                         "continue": True})
+    client.post(url, json={"kind": "site", "subject": "evil.example", "answer": "block"}, headers=headers)
+    assert live[-1][2] == {"kind": "site", "subject": "evil.example", "answer": "block", "by": "dev@localhost",
+                           "continue": False}
+    # Who answered is the signed-in user, whatever the body says.
+    client.post(url, json={"kind": "site", "subject": "a.b", "answer": "allow", "by": "someone"}, headers=headers)
+    assert live[-1][2]["by"] == "dev@localhost"
+    assert client.post(url, json={"kind": "site", "subject": "a.b", "answer": "maybe"}, headers=headers).status_code == 422
+    assert client.post(url, json={"kind": "site", "subject": "a.b", "answer": "allow"}).status_code == 403
+    assert client.post("/api/agents/sessions/nope/permissions",
+                       json={"kind": "site", "subject": "a.b", "answer": "allow"}, headers=headers).status_code == 404
+
+
 def test_opening_a_pull_request_passes_through(client, live):
     headers = csrf(client)
     resp = client.post("/api/agents/sessions/5e55a1b2c3d4/pull-request", json={}, headers=headers)

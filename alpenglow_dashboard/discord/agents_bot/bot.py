@@ -516,8 +516,9 @@ class AgentsBot(discord.Client):
     # ── sites ───────────────────────────────────────────────────────────
 
     async def site_clicked(self, interaction: discord.Interaction, action: str, run_id: str, index: int) -> None:
-        """Allow or Deny a site the proxy held, by its place in the run's
-        holds (a host is too long for a button's id)."""
+        """Allow or Deny what an agent is waiting on a person for (a site the
+        proxy held, or another kind of permission request), by its place in
+        the run's holds (a host is too long for a button's id)."""
         person = await self.allowed(interaction)
         if person is None:
             return
@@ -527,20 +528,21 @@ class AgentsBot(discord.Client):
             if index >= len(holds) or not run.get("session_id"):
                 await interaction.response.send_message("That request isn't held any more.", ephemeral=True)
                 return
-            host, session_id = str(holds[index]["host"]), str(run["session_id"])
+            (kind, host), session_id = render.hold_kind(holds[index]), str(run["session_id"])
             if action == "deny":
-                await self.dispatcher.block_site(session_id, host, person.user)
+                await self.dispatcher.answer_permission(session_id, kind, host, False, person.user)
                 state = "blocked"
                 out = {}
             else:
-                out = await self.dispatcher.allow_site(session_id, host, person.user, carry_on=action == "retry")
+                out = await self.dispatcher.answer_permission(session_id, kind, host, True, person.user,
+                                                              carry_on=action == "retry")
                 state = "allowed"
         except DispatcherError as err:
             await interaction.response.send_message(f"That didn't go through: {err.detail}", ephemeral=True)
             return
         log.info("%s %s %s in session %s", person.user, state, host, session_id)
-        await interaction.response.edit_message(content=render.hold_text({"host": host, "state": state,
-                                                                         "by": person.user}), view=None)
+        await interaction.response.edit_message(
+            content=render.hold_text({"kind": kind, "subject": host, "state": state, "by": person.user}), view=None)
         if out.get("run") and interaction.channel is not None:
             # Allowed after the turn ended: the conversation carries on.
             request = f"{host} is allowed now. Carry on from where you stopped."

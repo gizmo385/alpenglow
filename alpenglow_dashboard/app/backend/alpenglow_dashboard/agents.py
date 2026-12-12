@@ -19,9 +19,11 @@ camelCase, to signed-in users:
   dispatcher's daily limits apply; its refusals come back with their reason.
 - ``POST /api/agents/sessions/{id}/pull-request`` (admins): open a draft
   pull request from a session's changes, or add them to the one it has.
-- ``POST /api/agents/sessions/{id}/sites`` (admins): allow a site the agent
-  was refused, ``{"host": "..."}``, for that conversation only. The
-  dispatcher decides which agents may have this.
+- ``POST /api/agents/sessions/{id}/permissions`` (admins): allow or keep
+  blocked something the agent asked for, ``{"kind": "site", "subject":
+  "pypi.org", "answer": "allow" | "block"}``, for that conversation only.
+  The dispatcher knows the kinds and decides which agents may have them.
+  ``.../sites`` and ``.../sites/block`` are the older, site-only spelling.
 
 Without a token the routes answer ``{"enabled": false}``. Mock mode serves
 fixtures.
@@ -34,6 +36,7 @@ import json
 import logging
 import re
 import uuid
+from typing import Literal
 from urllib.parse import quote
 
 import httpx
@@ -205,6 +208,37 @@ async def pull_request(session_id: str, request: Request, body: OpenPullRequest 
     identity = getattr(request.state, "identity", None)
     payload = {"requested_by": identity.user if identity else None, **(body.model_dump() if body else {})}
     return await _call("POST", f"/sessions/{session_id}/pull-request", body=payload)
+
+
+class AnswerPermission(BaseModel):
+    model_config = ConfigDict(populate_by_name=True)
+
+    kind: str
+    subject: str
+    answer: Literal["allow", "block"]
+    # Allowed after the run that wanted it ended: continue the conversation.
+    continue_run: bool = Field(False, alias="continue")
+
+
+@router.post("/sessions/{session_id}/permissions")
+async def answer_permission(session_id: str, body: AnswerPermission, request: Request) -> dict:
+    """Answer a permission request of any kind for one conversation. The
+    signed-in user is sent as who answered."""
+    if not re.fullmatch(r"[0-9a-f]{12}", session_id):
+        raise HTTPException(status_code=404, detail="Not found.")
+    if mock.mock_enabled():
+        if body.kind != "site":
+            raise HTTPException(status_code=422, detail=f"unknown kind {body.kind!r} (known: site)")
+        host = body.subject.strip().lower()
+        (mock.approve_site if body.answer == "allow" else mock.block_site)(host)
+        said = "allowed" if body.answer == "allow" else "kept blocked"
+        return {"ok": True, "detail": f"{host} {said} for this conversation", "run": None}
+    if not dispatcher_token():
+        raise HTTPException(status_code=409, detail="Not connected to the claude-dispatcher.")
+    identity = getattr(request.state, "identity", None)
+    payload = {"kind": body.kind, "subject": body.subject, "answer": body.answer,
+               "by": identity.user if identity else None, "continue": body.continue_run}
+    return await _call("POST", f"/sessions/{session_id}/permissions", body=payload)
 
 
 class ApproveSite(BaseModel):

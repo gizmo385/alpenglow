@@ -64,19 +64,17 @@ class Dispatcher:
         ``runs`` oldest first, and whether ``pull_requests`` can work for it."""
         return await self._call("GET", f"/sessions/{session_id}")
 
-    async def allow_site(self, session_id: str, host: str, approved_by: str, carry_on: bool = False) -> dict:
-        """Allow ``host`` for the conversation (a held request goes through
-        at once). With ``carry_on`` and nothing running, the conversation
-        continues, and ``run`` is the new turn's id."""
-        payload = {"host": host, "approved_by": approved_by}
-        if carry_on:
+    async def answer_permission(self, session_id: str, kind: str, subject: str, allow: bool, by: str,
+                                carry_on: bool = False) -> dict:
+        """Allow or refuse something an agent asked for, of any kind (``site``
+        is a host its egress proxy held), for the rest of the conversation. A
+        held request is answered at once. With ``carry_on`` on an allow and
+        nothing running, the conversation continues, and ``run`` is the new
+        turn's id."""
+        payload = {"kind": kind, "subject": subject, "answer": "allow" if allow else "block", "by": by}
+        if allow and carry_on:
             payload["continue"] = True
-        return await self._call("POST", f"/sessions/{session_id}/sites", json=payload)
-
-    async def block_site(self, session_id: str, host: str, blocked_by: str) -> dict:
-        """Refuse ``host`` for the rest of the conversation, a held request too."""
-        return await self._call("POST", f"/sessions/{session_id}/sites/block",
-                                json={"host": host, "blocked_by": blocked_by})
+        return await self._call("POST", f"/sessions/{session_id}/permissions", json=payload)
 
     async def pull_request(self, session_id: str, requested_by: str, title: str | None = None,
                            description: str | None = None, link: str | None = None) -> dict:

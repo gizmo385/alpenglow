@@ -10,7 +10,11 @@ changes at once rather than when the proxy next logs.
 
 Each site is one entry, in the order they were first held:
 
-    {"host": "pypi.org", "state": "waiting", "since": "...", "until": "...", "by": null}
+    {"kind": "site", "subject": "pypi.org", "host": "pypi.org", "state": "waiting",
+     "since": "...", "until": "...", "by": null}
+
+That's the shape every kind of permission request has (permissions.py);
+``host`` repeats ``subject`` for readers that came before it.
 
 ``state`` is ``waiting`` (held, nobody has answered), ``allowed``, ``blocked``
 (a person kept it blocked) or ``refused`` (nobody answered in time, or the run
@@ -24,6 +28,8 @@ import logging
 import threading
 from collections.abc import Callable
 
+from .permissions import request
+
 log = logging.getLogger("dispatcher.holds")
 
 # Why the proxy refuses a host for not being allowed (egress-proxy.js WHY).
@@ -34,6 +40,7 @@ NOT_ALLOWED = {
     "no answer earlier in this run": "refused",
     "too many requests waiting for approval": "refused",
 }
+KIND = "site"  # these requests' kind, in permissions.py's shape
 APPROVED_SUFFIX = "approved for this conversation"  # the proxy's allow reason for an approved host
 
 
@@ -64,7 +71,7 @@ class SiteHolds:
             site = self._sites.get(host)
             if verdict == "hold":
                 if site is None or site["state"] != "waiting":
-                    self._sites[host] = {"host": host, "state": "waiting", "since": time, "until": until, "by": None}
+                    self._sites[host] = {**request(KIND, host, "waiting", time, until), "host": host}
                     changed = True
             elif site is not None and site["state"] == "waiting":
                 if verdict == "allow" and why.endswith(APPROVED_SUFFIX):

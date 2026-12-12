@@ -529,18 +529,32 @@ export interface AgentRun {
   changes?: string | null;
   /** Sites its egress proxy refused during the run, with how often. */
   blocked?: Record<string, number> | null;
-  /** Sites its egress proxy held for a person during the run (agents with approvals). */
+  /** What it asked a person for during the run (agents with approvals):
+   *  so far, sites its egress proxy held. */
   holds?: SiteHold[] | null;
 }
 
-/** A site the egress proxy held while it asked a person. `waiting` until
- *  `until`, then `allowed`, `blocked` (kept blocked) or `refused` (no answer). */
-export interface SiteHold {
-  host: string;
+/** Something an agent may only have once a person says yes, in the shape
+ *  every kind shares. `waiting` until `until` (or for as long as it takes,
+ *  when that's null), then `allowed`, `blocked` (kept blocked) or `refused`
+ *  (no answer). */
+export interface PermissionRequest {
+  /** What sort of thing: "site" so far. */
+  kind: string;
+  /** The thing itself: for a site, its host. */
+  subject: string;
   state: "waiting" | "allowed" | "blocked" | "refused";
   since: string | null;
   until: string | null;
   by: string | null;
+}
+
+/** A site the egress proxy held while it asked a person. Ones saved before
+ *  requests had kinds have only `host`. */
+export interface SiteHold extends Omit<PermissionRequest, "kind" | "subject"> {
+  kind?: string;
+  subject?: string;
+  host: string;
 }
 
 export interface AgentSession {
@@ -563,6 +577,8 @@ export interface AgentSession {
   sites?: { host: string; approvedBy: string | null; approvedAt: string }[];
   /** Sites kept blocked for this conversation. */
   blockedSites?: { host: string; blockedBy: string | null; blockedAt: string }[];
+  /** Every answer for this conversation, of any kind (`since` is when). */
+  permissions?: PermissionRequest[];
   /** Whether its agent can have sites approved. */
   approvals?: boolean;
   /** Whether a pull request can be opened from its changes. */

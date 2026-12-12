@@ -181,10 +181,22 @@ so pip, uv and WebFetch do too (`HOLD_ENV` in jobs.py). The proxy holds at most
 16 requests at once.
 
 The runs API: a running run's held sites are its `holds` (`GET /runs/{id}`,
-each `{host, state, since, until, by}`, state `waiting`, `allowed`, `blocked`
-or `refused`); `POST /sessions/{id}/sites` with `{host, approved_by,
-continue?}` allows one, and `POST /sessions/{id}/sites/block` with `{host,
-blocked_by}` keeps one blocked.
+each `{kind, subject, host, state, since, until, by}`, state `waiting`,
+`allowed`, `blocked` or `refused`); `POST /sessions/{id}/sites` with `{host,
+approved_by, continue?}` allows one, and `POST /sessions/{id}/sites/block`
+with `{host, blocked_by}` keeps one blocked.
+
+A site is one *kind* of permission request, and the only one so far
+(`dispatcher/permissions.py`). Every kind shares the request shape above
+(`kind` is `site` and `subject` the host; `host` repeats it for older
+readers), one way to answer, `POST /sessions/{id}/permissions` with `{kind,
+subject, answer: "allow" | "block", by?, continue?}`, and one list of a
+conversation's answers, `permissions` on `GET /sessions/{id}`. The run page
+and the Discord bot answer through `/permissions` and show any kind on the
+same card. What a kind keeps to itself is where its answers are stored, how
+long a request waits and how an answer is enforced. The two `sites`
+endpoints do the same as `/permissions` with kind `site`, and stay as the
+older spelling.
 
 Approvals are only offered to agents with `sessions: true`, no read-only
 brokers (a site would be a way to send out what they read; `proving` is fine) and `max_concurrent: 1`

@@ -83,3 +83,15 @@ def test_hold_text_for_each_state():
     assert render.hold_text({"host": "x`y", "state": "allowed", "by": "chris"}) == "-# ✓ `xy` allowed by chris"
     assert "denied by chris" in render.hold_text({"host": "a", "state": "blocked", "by": "chris"})
     assert "nobody answered" in render.hold_text({"host": "a", "state": "refused"})
+
+
+def test_hold_text_for_any_kind_of_permission_request():
+    # With a kind and a subject, a site reads as it always did.
+    site = {"kind": "site", "subject": "pypi.org", "host": "pypi.org", "state": "waiting", "until": None}
+    assert render.hold_text(site) == "⏸ It wants to reach `pypi.org`. Allow it for this conversation?"
+    assert render.hold_kind({"host": "pypi.org"}) == ("site", "pypi.org")
+    # A kind the bot has no wording for is still asked about, plainly.
+    other = {"kind": "link", "subject": "abs to rss:8000", "state": "waiting"}
+    assert render.hold_text(other) == ("⏸ It's asking for permission (link): `abs to rss:8000`. "
+                                       "Allow it for this conversation?")
+    assert render.hold_text({**other, "state": "allowed", "by": "chris"}) == "-# ✓ `abs to rss:8000` allowed by chris"
