@@ -152,3 +152,4 @@
 .goneBtns :global(a.btn) { text-decoration: none; }
 .goneRow > a { text-decoration: none; }
 .warn { white-space: pre-wrap; }
+.copyBtn { margin-left: auto; padding: 2px 8px; font-family: var(--font-sans, inherit); }

@@ -16,6 +16,7 @@ import {
   ArrowClockwiseIcon,
   ArrowSquareOutIcon,
   CheckIcon,
+  CopyIcon,
   ClockIcon,
   DownloadSimpleIcon,
   FileCodeIcon,
@@ -614,6 +615,34 @@ function FilesTab({ name, ups }: { name: string; ups: { id: number; at: string }
   );
 }
 
+/** Copies a file's text; says "Copied" for a moment. */
+function CopyButton({ text, what }: { text: string; what: string }) {
+  const toast = useToast();
+  const [copied, setCopied] = useState(false);
+  useEffect(() => {
+    if (!copied) return;
+    const t = setTimeout(() => setCopied(false), 1500);
+    return () => clearTimeout(t);
+  }, [copied]);
+  return (
+    <Button
+      variant="ghost"
+      className={`${css.actBtn} ${css.copyBtn}`}
+      aria-label={`Copy ${what}`}
+      onClick={async () => {
+        try {
+          await navigator.clipboard.writeText(text);
+          setCopied(true);
+        } catch {
+          toast("Could not copy to clipboard");
+        }
+      }}
+    >
+      {copied ? <CheckIcon size={13} /> : <CopyIcon size={13} />} {copied ? "Copied" : "Copy"}
+    </Button>
+  );
+}
+
 function Code({ file }: { file: ProvingFile }) {
   const lang = languageOf(file.path);
   if (file.text == null) {
@@ -627,10 +656,12 @@ function Code({ file }: { file: ProvingFile }) {
     );
   }
   const lines = file.text.replace(/\n$/, "").split("\n");
+  const text = file.text;
   return (
     <div className={css.codePane}>
       <div className={css.codeName}>
         {file.path} <span className={css.dim}>{lang ?? "text"}</span>
+        <CopyButton text={text} what={file.path} />
       </div>
       <pre className={`${css.code} ${hl.hl}`}>
         <span className={css.gutter} aria-hidden>
