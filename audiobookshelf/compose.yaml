@@ -1,0 +1,29 @@
+# Audiobookshelf: podcast (and audiobook) server at podcasts.acbc.house.
+# Tailnet/LAN only (no :10443 public listener), login through Keycloak. See README.md.
+services:
+  audiobookshelf:
+    image: ghcr.io/advplyr/audiobookshelf:2.38.0@sha256:60064c23f32fd9099fd39e82c5132c51701d1221135bbca04cd099b589e1edc3
+    restart: unless-stopped
+    user: "987:981"
+    environment:
+      TZ: America/Denver
+      # Serve from the root rather than the image's default /audiobookshelf, so
+      # the Keycloak redirect URIs and the app URL have no path prefix.
+      ROUTER_BASE_PATH: ""
+      # Audiobookshelf refuses to fetch from private addresses, and
+      # youtube-rss.acbc.house resolves to one. Only this host is allowed.
+      SSRF_REQUEST_FILTER_WHITELIST: youtube-rss.acbc.house
+    volumes:
+      - ./config:/config
+      - ./metadata:/metadata
+      - ./podcasts:/podcasts
+    networks:
+      - caddy
+    labels:
+      caddy: "*.acbc.house"
+      caddy.@audiobookshelf.host: "podcasts.acbc.house"
+      caddy.reverse_proxy: "@audiobookshelf {{upstreams http 80}}"
+
+networks:
+  caddy:
+    external: true
