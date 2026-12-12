@@ -31,7 +31,7 @@ limits:
   timeout_minutes: 30
   memory: 2g
   cpus: 2
-  runs_per_day: 30
+  runs_per_day: 100
 
 triggers:
   # The dashboard's Ask box, and replies on a run's page.

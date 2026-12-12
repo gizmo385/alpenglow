@@ -100,7 +100,7 @@ services:
 
   # Telemetry storage (see clickhouse/config-0-0.yaml for the CPU trims).
   signoz-telemetrystore-clickhouse-0-0:
-    image: clickhouse/clickhouse-server:26.11.16@sha256:c022323edbf6b5ca624226ba3f8b0aa7065ad8ce7ff907f9c66e61c0e7982e5d
+    image: clickhouse/clickhouse-server:26.11.18@sha256:4ad0a49e59049a6a1782b8ab586f3e90597f4b2c20386a3bb62c6e9b9b484aea
     container_name: signoz-telemetrystore-clickhouse-0-0
     restart: unless-stopped
     depends_on:
@@ -128,7 +128,7 @@ services:
   # One-shot: fetches SigNoz's histogramQuantile UDF (clickhouse/functions.yaml)
   # into the user-scripts volume.
   signoz-telemetrystore-clickhouse-user-scripts:
-    image: clickhouse/clickhouse-server:26.11.16@sha256:c022323edbf6b5ca624226ba3f8b0aa7065ad8ce7ff907f9c66e61c0e7982e5d
+    image: clickhouse/clickhouse-server:26.11.18@sha256:4ad0a49e59049a6a1782b8ab586f3e90597f4b2c20386a3bb62c6e9b9b484aea
     container_name: signoz-telemetrystore-clickhouse-user-scripts
     restart: on-failure
     command:
@@ -149,7 +149,7 @@ services:
       - signoz-network
 
   signoz-telemetrykeeper-clickhousekeeper-0:
-    image: clickhouse/clickhouse-keeper:26.11.16@sha256:e1b04e532038dd174d9da23fd44170ae675488c82962bb7f4398395eeea8afeb
+    image: clickhouse/clickhouse-keeper:26.11.18@sha256:c25f4cf75177b3161c69a539ae244d5603cf1ad061ef5ca40bb731aa4d315da8
     container_name: signoz-telemetrykeeper-clickhousekeeper-0
     restart: unless-stopped
     entrypoint:
@@ -261,7 +261,7 @@ services:
   # host-metrics/config.yaml). On the host network so network counters are
   # the host's rather than a container's.
   host-metrics:
-    image: otel/opentelemetry-collector-contrib:0.166.0@sha256:3e18fe04181de50bdd72e23ad4a4d6214b54351e63d496f1c58127cc4541ad7f
+    image: otel/opentelemetry-collector-contrib:0.167.0@sha256:f563e1c93442c64c14b6922c9ec92ef611b74af509987e17014e685d64f2b8d0
     container_name: signoz-host-metrics
     restart: unless-stopped
     network_mode: host
@@ -295,7 +295,7 @@ services:
   # Beszel shows the same numbers; this puts them where alerts and the other
   # signals are.
   docker-stats:
-    image: otel/opentelemetry-collector-contrib:0.166.0@sha256:3e18fe04181de50bdd72e23ad4a4d6214b54351e63d496f1c58127cc4541ad7f
+    image: otel/opentelemetry-collector-contrib:0.167.0@sha256:f563e1c93442c64c14b6922c9ec92ef611b74af509987e17014e685d64f2b8d0
     container_name: signoz-docker-stats
     # Container list and stats via /services/docker-proxy (read-only).
     extends:
@@ -312,7 +312,7 @@ services:
   # OpenTelemetry eBPF Instrumentation: traces for every listening container
   # without app changes (see obi/config.yaml).
   obi:
-    image: otel/ebpf-instrument:v1.0.0@sha256:a68d70e934260f72540f157ccf4fb4adfa38f11de060d7d905696dad6a3fca02
+    image: otel/ebpf-instrument:v1.0.1@sha256:a400abf1dabc2edae346adcb607e8e7b0f4f9885158906e27faaa9f33543cafe
     container_name: signoz-obi
     restart: unless-stopped
     command:
