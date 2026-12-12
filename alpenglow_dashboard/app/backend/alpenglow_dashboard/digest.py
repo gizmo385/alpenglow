@@ -184,18 +184,28 @@ def _services(tracker: Optional[dict]) -> list[dict]:
     return [s for s in (tracker or {}).get("services") or [] if isinstance(s, dict)]
 
 
+def _latest(s: dict) -> object:
+    return s.get("latest_tag") or s.get("latest_version")
+
+
 def other_updates_embed(tracker: Optional[dict], covered: set[str], title: str) -> Optional[dict]:
-    """Pending updates with no card (``covered`` holds the carded repos, lowercased)."""
+    """Pending updates with no card (``covered`` holds the carded repos, lowercased).
+
+    An entry whose latest is the version already running isn't an update: the
+    tracker does that when a registry lookup fails and it falls back. Rebuilds
+    of a running tag come from the dashboard's own registry check, not here.
+    """
     pending = sorted(
         (s for s in _services(tracker)
-         if s.get("has_updates") and f"{s.get('owner')}/{s.get('repo')}".lower() not in covered),
+         if s.get("has_updates") and _latest(s) != s.get("current_version")
+         and f"{s.get('owner')}/{s.get('repo')}".lower() not in covered),
         key=lambda s: str(s.get("name") or "").casefold(),
     )
     if not pending:
         return None
     blocks = []
     for s in pending:
-        line = f"**{s.get('name')}** `{s.get('current_version')}` → `{s.get('latest_tag') or s.get('latest_version')}`"
+        line = f"**{s.get('name')}** `{s.get('current_version')}` → `{_latest(s)}`"
         if s.get("html_url"):
             line += f" · [Releases]({s['html_url']})"
         blocks.append(line)

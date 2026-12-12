@@ -41,9 +41,12 @@ brokers:
   # are read-only; leaving one out also hides it from the agent.
   signoz:
     allow: [services, logs, traces, metric_names, metrics]   # list services, logs, spans, metrics
-    services: ["*"]
+    # The Claude ones are named on purpose: "*" never covers them. claude-code
+    # is session telemetry (prompts); the dispatcher and brokers names assume
+    # compose project claude-dispatcher, check `services` for the real ones.
+    services: ["*", claude-code, claude-egress, claude-dispatcher-dispatcher, claude-dispatcher-brokers]
     metrics: ["*"]                    # metric names or globs; host, container, Caddy, Pi-hole, ...
-    max_hours: 48
+    max_hours: 168                    # 7 days; SigNoz keeps logs/traces 15d, config caps this at 14d
   docker:
     allow: [containers, inspect, logs]   # list, inspect (no environment), read logs
     containers: ["*"]

@@ -72,6 +72,8 @@ exclude_releases:
     open-telemetry/opentelemetry-collector-releases: [cmd]
     # Publishes sdk/vX.Y.Z alongside the app's twenty/vX.Y.Z
     twentyhq/twenty: [sdk]
+    # Tags are vYY.M.x.y-stable or -lts; we run the monthly stable track
+    ClickHouse/ClickHouse: [lts]
 
 ignore:
   # We're on a fork of these

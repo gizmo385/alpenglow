@@ -102,6 +102,12 @@ def test_the_image_tag_is_shown_when_the_tracker_found_one():
     assert "`26.10.9.12` → `26.10.10`" in only["description"]
 
 
+def test_an_entry_already_on_its_latest_is_not_an_update():
+    tracker = {"services": [svc("Beszel", "henrygd/beszel", current_version="0.21.2-alpine",
+                                latest_version="0.21.2", latest_tag="0.21.2-alpine")]}
+    assert digest.build({"items": []}, {}, tracker) == []
+
+
 def test_without_cards_the_tracker_updates_lead():
     [only] = digest.build({"items": []}, {}, TRACKER)
     assert only["title"] == "Docker Services — Update Digest"
