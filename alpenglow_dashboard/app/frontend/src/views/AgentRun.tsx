@@ -8,7 +8,7 @@
  * fills in while the run is going. Tool inputs are cut to the argument that
  * matters; SigNoz has the full prompts, inputs, results and egress decisions. */
 
-import { useEffect, useRef, useState } from "react";
+import { Fragment, useEffect, useRef, useState, type ReactNode } from "react";
 import { Link, useNavigate, useParams } from "react-router-dom";
 import {
   ArrowLeftIcon,
@@ -45,6 +45,7 @@ import type {
   AgentStep,
   ApplyPreview,
   ApplyResult,
+  PermissionRequest,
   SiteHold,
 } from "../api/types";
 import { Card } from "../components";
@@ -337,7 +338,7 @@ function SessionThread({
             </li>
           )}
         </ol>
-        {latest && <HeldSites run={latest} session={session} steps={latest.id === run.id ? steps : null} onChange={refresh} />}
+        {latest && <HeldRequests run={latest} session={session} steps={latest.id === run.id ? steps : null} onChange={refresh} />}
         <Sites session={session} busy={busy} onChange={refresh} onContinue={(id, host) => sent(id, `${host} is allowed now. Carry on from where you stopped.`)} />
         {agent?.sessions && <ReplyBox agent={agent} sessionId={session.session.id} busy={busy} onSent={sent} />}
         <div ref={endRef} />
@@ -368,9 +369,48 @@ function secondsLeft(until: string | null, now: number): number | null {
   return Number.isNaN(t) ? null : Math.max(0, Math.ceil((t - now) / 1000));
 }
 
-/** Requests the agent's proxy is holding right now, waiting for an answer
- *  here: allow it in time and the request just goes through. */
-function HeldSites({
+/** How one kind of permission request reads on the card. A new kind adds
+ *  an entry here; the card, its buttons and its countdown are shared. */
+interface PermissionKind {
+  /** What the agent did, after "Waiting for you: the agent". */
+  asked: string;
+  icon: ReactNode;
+  subject: (subject: string) => ReactNode;
+  /** What allowing does and what no answer means, under the list. */
+  note: string;
+}
+
+const PERMISSION_KINDS: Record<string, PermissionKind> = {
+  site: {
+    asked: "asked for a site outside its allowlist",
+    icon: <GlobeIcon size={13} />,
+    subject: (host) => <HostName host={host} />,
+    note:
+      "Its request is on hold until you answer. Allowing lets this exact host through for the rest of this " +
+      "conversation; with no answer it's refused.",
+  },
+};
+
+/** A kind this page has no entry for yet: shown plainly, never hidden, so a
+ *  request can't wait unseen. */
+function unknownKind(kind: string): PermissionKind {
+  return {
+    asked: `asked for permission (${kind})`,
+    icon: <ProhibitIcon size={13} />,
+    subject: (subject) => <code className={styles.siteHost}>{subject}</code>,
+    note: "Allowing applies for the rest of this conversation.",
+  };
+}
+
+/** A run's holds as permission requests. Ones saved before requests had
+ *  kinds are sites, named by `host`. */
+function asRequests(holds: SiteHold[] | null | undefined): PermissionRequest[] {
+  return (holds ?? []).map((h) => ({ ...h, kind: h.kind ?? "site", subject: h.subject ?? h.host }));
+}
+
+/** What the agent is waiting on a person for right now, of any kind, one
+ *  block per kind: allow in time and it just goes through. */
+function HeldRequests({
   run,
   session,
   steps,
@@ -382,9 +422,9 @@ function HeldSites({
   onChange: () => void;
 }) {
   const [now, setNow] = useState(Date.now());
-  const [busyHost, setBusyHost] = useState<string | null>(null);
+  const [busyKey, setBusyKey] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const waiting: SiteHold[] = run.status === "running" ? (run.holds ?? []).filter((h) => h.state === "waiting") : [];
+  const waiting = run.status === "running" ? asRequests(run.holds).filter((h) => h.state === "waiting") : [];
   useEffect(() => {
     if (!waiting.length) return;
     const timer = setInterval(() => setNow(Date.now()), 1000);
@@ -393,59 +433,69 @@ function HeldSites({
   if (!waiting.length || !session.approvals) return null;
   // What it was doing when it asked: its latest tool call.
   const lastTool = steps ? [...steps].reverse().find((s) => s.kind === "tool") : undefined;
-  const answer = async (host: string, allow: boolean) => {
-    setBusyHost(host);
+  const keyOf = (r: PermissionRequest) => `${r.kind}\n${r.subject}`;
+  const answer = async (r: PermissionRequest, allow: boolean) => {
+    setBusyKey(keyOf(r));
     setError(null);
     try {
-      await (allow ? api.approveSite(session.session.id, host) : api.blockSite(session.session.id, host));
+      await api.answerPermission(session.session.id, r.kind, r.subject, allow);
       onChange();
     } catch (e) {
-      setError(e instanceof ApiError ? e.detail : `Couldn't answer for ${host}.`);
+      setError(e instanceof ApiError ? e.detail : `Couldn't answer for ${r.subject}.`);
     } finally {
-      setBusyHost(null);
+      setBusyKey(null);
     }
   };
+  const kinds = [...new Set(waiting.map((r) => r.kind))];
   return (
     <div className={`${styles.sites} ${styles.held}`} role="alert">
-      <div className={styles.sitesHead}>
-        <GlobeIcon size={13} /> Waiting for you: the agent asked for a site outside its allowlist
-      </div>
-      <ul className={styles.siteList}>
-        {waiting.map((h) => {
-          const left = secondsLeft(h.until, now);
-          return (
-            <li key={h.host} className={styles.site}>
-              <HostName host={h.host} />
-              <span className={styles.stepNote}>{left == null ? "" : left > 0 ? `${left}s left` : "giving up…"}</span>
-              <span className={styles.heldButtons}>
-                <button
-                  className={`btn btn-secondary ${styles.siteBtn}`}
-                  disabled={busyHost !== null}
-                  onClick={() => void answer(h.host, false)}
-                >
-                  <ProhibitIcon size={13} /> Keep blocked
-                </button>
-                <button
-                  className={`btn btn-primary ${styles.siteBtn}`}
-                  disabled={busyHost !== null}
-                  onClick={() => void answer(h.host, true)}
-                >
-                  <CheckIcon size={13} /> {busyHost === h.host ? "Allowing…" : "Allow for this conversation"}
-                </button>
-              </span>
-            </li>
-          );
-        })}
-      </ul>
+      {kinds.map((kind) => {
+        const look = PERMISSION_KINDS[kind] ?? unknownKind(kind);
+        return (
+          <Fragment key={kind}>
+            <div className={styles.sitesHead}>
+              {look.icon} Waiting for you: the agent {look.asked}
+            </div>
+            <ul className={styles.siteList}>
+              {waiting
+                .filter((r) => r.kind === kind)
+                .map((r) => {
+                  const left = secondsLeft(r.until, now);
+                  return (
+                    <li key={r.subject} className={styles.site}>
+                      {look.subject(r.subject)}
+                      <span className={styles.stepNote}>
+                        {left == null ? "" : left > 0 ? `${left}s left` : "giving up…"}
+                      </span>
+                      <span className={styles.heldButtons}>
+                        <button
+                          className={`btn btn-secondary ${styles.siteBtn}`}
+                          disabled={busyKey !== null}
+                          onClick={() => void answer(r, false)}
+                        >
+                          <ProhibitIcon size={13} /> Keep blocked
+                        </button>
+                        <button
+                          className={`btn btn-primary ${styles.siteBtn}`}
+                          disabled={busyKey !== null}
+                          onClick={() => void answer(r, true)}
+                        >
+                          <CheckIcon size={13} /> {busyKey === keyOf(r) ? "Allowing…" : "Allow for this conversation"}
+                        </button>
+                      </span>
+                    </li>
+                  );
+                })}
+            </ul>
+            <p className={styles.sideNote}>{look.note}</p>
+          </Fragment>
+        );
+      })}
       {lastTool && (
         <p className={styles.sideNote}>
           While running {lastTool.tool ?? "a tool"}: <code>{lastTool.text}</code>
         </p>
       )}
-      <p className={styles.sideNote}>
-        Its request is on hold until you answer. Allowing lets this exact host through for the rest of this
-        conversation; with no answer it&apos;s refused.
-      </p>
       {error && <p className={styles.sideNote}>{error}</p>}
     </div>
   );
@@ -492,7 +542,7 @@ function Sites({
     setBusyHost(host);
     setError(null);
     try {
-      const res = await api.approveSite(session.session.id, host, !busy);
+      const res = await api.answerPermission(session.session.id, "site", host, true, !busy);
       if (res.run) onContinue(res.run, host);
       else onChange();
     } catch (e) {

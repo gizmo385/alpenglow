@@ -30,7 +30,9 @@ from .cards import (
 from .config import Config, Profile, allows_model
 from .images import Images
 from .github_app import GitHubApp, GitHubError
+from .holds import KIND as SITE_KIND
 from .holds import SiteHolds
+from .permissions import Kind, Permissions, request as permission_request
 from .jobs import CHANGES_MAX_BYTES, SITE, JobResult, Runner, SessionIO, new_run_id
 from .sessions import SESSION_ID, SessionFiles
 from .steps import Step
@@ -171,6 +173,16 @@ class Dispatcher:
         self.profile_slots = {name: asyncio.Semaphore(p.max_concurrent) for name, p in cfg.profiles.items()}
         # The sites held for a person in each session's running run.
         self.live_holds: dict[str, SiteHolds] = {}
+        # What a person can allow or keep blocked for a conversation, by kind.
+        self.permissions = Permissions()
+        self.permissions.register(Kind(
+            name=SITE_KIND,
+            normalize=lambda host: host.strip().lower().rstrip("."),
+            answer=lambda session_id, host, allow, by: (
+                self.approve_site(session_id, host, by) if allow else self.block_site(session_id, host, by)),
+            answered=self._answered_sites,
+            continue_reply=lambda host: CONTINUE_REPLY.format(host=host),
+        ))
 
     async def _move(self, trigger: Trigger, bucket: str) -> None:
         if not bucket:
@@ -447,6 +459,14 @@ class Dispatcher:
         if not SITE.fullmatch(host):
             return 422, "not a host name", None
         return 200, "", profile
+
+    def _answered_sites(self, session_id: str) -> list[dict]:
+        """A session's approved and kept-blocked sites, as permission requests."""
+        allowed = [permission_request(SITE_KIND, s["host"], "allowed", s["approved_at"], by=s["approved_by"])
+                   for s in self.store.session_sites(session_id)]
+        blocked = [permission_request(SITE_KIND, s["host"], "blocked", s["blocked_at"], by=s["blocked_by"])
+                   for s in self.store.session_blocked_sites(session_id)]
+        return sorted(allowed + blocked, key=lambda r: (r["since"] or "", r["subject"]))
 
     def running(self, session_id: str) -> bool:
         return any(r.status == "running" for r in self.store.session_runs(session_id))
@@ -939,6 +959,8 @@ def create_app(
             "runs": [{**r.to_json(), "changes": None} for r in runs],
             "sites": d.store.session_sites(session_id),
             "blocked_sites": d.store.session_blocked_sites(session_id),
+            # The same answers for every kind, in one shape (permissions.py).
+            "permissions": d.permissions.answered(session_id),
             "approvals": bool(profile and profile.approvals),
             # Whether the Open pull request button can work for it.
             "pull_requests": bool(d.github and profile and profile.repo),
@@ -1009,21 +1031,18 @@ def create_app(
         by = body.get(by_key) if isinstance(body.get(by_key), str) else None
         return d, body, by
 
-    @app.post("/sessions/{session_id}/sites")
-    async def approve_site(session_id: str, request: Request) -> dict:
-        """Approve a site for one conversation (Allow on the run page or in
-        Discord). A request the agent's proxy is holding goes through. With
-        ``continue: true`` and nothing running, the conversation continues
-        with a reply saying the site is allowed; the new run's id is
-        returned as ``run``."""
-        d, body, by = await site_body(session_id, request, "approved_by")
-        code, why = await d.approve_site(session_id, body["host"], by)
+    async def answer_permission(d: Dispatcher, session_id: str, kind: str, subject: str, answer: str,
+                                by: str | None, carry_on: bool) -> dict:
+        """Apply a person's answer to a permission request of any kind. With
+        ``carry_on`` and nothing running, an allow also continues the
+        conversation with a reply saying so; the new run's id is ``run``."""
+        code, why, k, subject = await d.permissions.answer(session_id, kind, subject, answer, by)
         if code != 200:
             raise HTTPException(status_code=code, detail=why)
         out: dict = {"ok": True, "detail": why, "run": None}
-        if body.get("continue") is True and not d.running(session_id):
+        if answer == "allow" and carry_on and k.continue_reply is not None and not d.running(session_id):
             sess = d.store.get_session(session_id)
-            reply = CONTINUE_REPLY.format(host=body["host"].strip().lower().rstrip("."))
+            reply = k.continue_reply(subject)
             run, code, why = d.accept_manual(sess.profile, reply, by, session_id)
             if run is not None:
                 task = asyncio.create_task(d.handle_manual(run, reply))
@@ -1034,16 +1053,48 @@ def create_app(
                 out["detail"] += f"; couldn't continue: {why}"
         return out
 
+    @app.post("/sessions/{session_id}/permissions")
+    async def answer_permission_request(session_id: str, request: Request) -> dict:
+        """Allow or keep blocked something an agent asked for, for one
+        conversation: ``{kind, subject, answer: "allow" | "block", by?,
+        continue?}``. ``kind`` says what sort of thing (permissions.py;
+        ``site`` so far). ``continue: true`` on an allow with nothing running
+        continues the conversation, and the new run's id is returned as
+        ``run``."""
+        d = check_runs_auth(request)
+        if not SESSION_ID.fullmatch(session_id):
+            raise HTTPException(status_code=404)
+        try:
+            body = await request.json()
+        except ValueError:
+            raise HTTPException(status_code=400, detail="expected JSON") from None
+        if not isinstance(body, dict) or not all(isinstance(body.get(k), str) for k in ("kind", "subject", "answer")):
+            raise HTTPException(status_code=422, detail="expected {kind, subject, answer, by?, continue?}")
+        by = body.get("by") if isinstance(body.get("by"), str) else None
+        return await answer_permission(d, session_id, body["kind"], body["subject"], body["answer"], by,
+                                       body.get("continue") is True)
+
+    @app.post("/sessions/{session_id}/sites")
+    async def approve_site(session_id: str, request: Request) -> dict:
+        """Approve a site for one conversation (Allow on the run page or in
+        Discord). A request the agent's proxy is holding goes through. With
+        ``continue: true`` and nothing running, the conversation continues
+        with a reply saying the site is allowed; the new run's id is
+        returned as ``run``. The same as answering ``allow`` for kind
+        ``site`` on ``/permissions``."""
+        d, body, by = await site_body(session_id, request, "approved_by")
+        return await answer_permission(d, session_id, SITE_KIND, body["host"], "allow", by,
+                                       body.get("continue") is True)
+
     @app.post("/sessions/{session_id}/sites/block")
     async def block_site(session_id: str, request: Request) -> dict:
         """Keep a site blocked for one conversation (Keep blocked on the run
         page or in Discord). A request the proxy is holding is refused at
-        once, and it isn't asked about again in this conversation."""
+        once, and it isn't asked about again in this conversation. The same
+        as answering ``block`` for kind ``site`` on ``/permissions``."""
         d, body, by = await site_body(session_id, request, "blocked_by")
-        code, why = await d.block_site(session_id, body["host"], by)
-        if code != 200:
-            raise HTTPException(status_code=code, detail=why)
-        return {"ok": True, "detail": why}
+        out = await answer_permission(d, session_id, SITE_KIND, body["host"], "block", by, False)
+        return {"ok": True, "detail": out["detail"]}
 
     @app.get("/runs/{run_id}")
     async def get_run(run_id: str, request: Request) -> dict:

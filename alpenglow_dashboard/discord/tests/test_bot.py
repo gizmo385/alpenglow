@@ -253,13 +253,13 @@ class SiteDispatcher(FakeDispatcher):
         return {"id": run_id, "profile": "assistant", "session_id": "abcdef012345", "status": "running",
                 "holds": [{"host": "pypi.org", "state": "waiting", "until": "2026-12-05T19:00:00+00:00"}]}
 
-    async def allow_site(self, session_id, host, approved_by, carry_on=False):
-        self.allowed.append((session_id, host, approved_by, carry_on))
+    async def answer_permission(self, session_id, kind, subject, allow, by, carry_on=False):
+        assert kind == "site"
+        if not allow:
+            self.blocked.append((session_id, subject, by))
+            return {"ok": True}
+        self.allowed.append((session_id, subject, by, carry_on))
         return {"ok": True, "run": self.carry_on_run if carry_on else None}
-
-    async def block_site(self, session_id, host, blocked_by):
-        self.blocked.append((session_id, host, blocked_by))
-        return {"ok": True}
 
 
 class EditingResponse(FakeResponse):

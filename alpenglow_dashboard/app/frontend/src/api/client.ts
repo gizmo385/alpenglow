@@ -166,17 +166,15 @@ export const api = {
     request<ApplyPreview>(`/api/agents/sessions/${encodeURIComponent(session)}/apply`),
   applyToServer: (session: string, body: { sha256: string; message?: string; link?: string }) =>
     mutate<ApplyResult>(`/api/agents/sessions/${encodeURIComponent(session)}/apply`, "POST", body),
-  /** With `continueRun`, a conversation that isn't running goes on by itself; its new run's id comes back. */
-  approveSite: (session: string, host: string, continueRun = false) =>
+  /** Allow or keep blocked something an agent asked for, of any kind, for one
+   *  conversation. With `continueRun`, allowing for a conversation that isn't
+   *  running makes it go on by itself; its new run's id comes back. */
+  answerPermission: (session: string, kind: string, subject: string, allow: boolean, continueRun = false) =>
     mutate<{ ok: boolean; detail: string; run?: string | null }>(
-      `/api/agents/sessions/${encodeURIComponent(session)}/sites`,
+      `/api/agents/sessions/${encodeURIComponent(session)}/permissions`,
       "POST",
-      { host, continue: continueRun },
+      { kind, subject, answer: allow ? "allow" : "block", continue: continueRun },
     ),
-  blockSite: (session: string, host: string) =>
-    mutate<{ ok: boolean; detail: string }>(`/api/agents/sessions/${encodeURIComponent(session)}/sites/block`, "POST", {
-      host,
-    }),
   agentRun: (id: string) => request<AgentRunDetail>(`/api/agents/runs/${encodeURIComponent(id)}`),
 
   /** SSE log stream; caller owns the EventSource lifecycle. */

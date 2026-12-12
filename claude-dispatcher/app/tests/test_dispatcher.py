@@ -1835,7 +1835,8 @@ def test_site_holds_follow_the_proxy_and_the_answers():
     h.seen("hold", "evil.example", "waiting for approval", "t2", "t62")
     h.seen("hold", "slow.example", "waiting for approval", "t3", "t63")
     assert len(seen) == 3 and [s["state"] for s in seen[-1]] == ["waiting"] * 3
-    assert seen[-1][0] == {"host": "pypi.org", "state": "waiting", "since": "t0", "until": "t60", "by": None}
+    assert seen[-1][0] == {"kind": "site", "subject": "pypi.org", "host": "pypi.org", "state": "waiting",
+                           "since": "t0", "until": "t60", "by": None}
     h.answer("pypi.org", "allowed", "chris")
     h.seen("allow", "pypi.org", "151.101.0.223, approved for this conversation")  # the proxy agrees: no change
     h.answer("evil.example", "blocked", "chris")
@@ -1869,7 +1870,8 @@ def test_the_runner_reads_held_sites_from_the_proxy_log():
     stop = threading.Event()
     stop.set()  # one read, then stop
     r._follow_proxy(Profile(name="test", sessions=True), 1000.0, h, stop, every=0)
-    assert h.snapshot() == [{"host": "pypi.org", "state": "allowed", "since": "2026-12-05T19:00:01.000Z",
+    assert h.snapshot() == [{"kind": "site", "subject": "pypi.org", "host": "pypi.org", "state": "allowed",
+                             "since": "2026-12-05T19:00:01.000Z",
                              "until": "2026-12-05T19:01:01.000Z", "by": None}]
     assert proxy.log_args["timestamps"] is True
 
@@ -1939,6 +1941,71 @@ def test_held_sites_are_answered_during_a_run_and_a_late_allow_continues(tmp_pat
         assert client.post(f"/sessions/{run.session_id}/sites", json={"host": "docs.rs"},
                            headers=auth).json()["run"] is None
     assert r.sessions[-1].approved[-1] == "pypi.org" and "pypi.org" not in r.sessions[-1].denied
+
+
+def test_permissions_answer_any_kind_the_same_way(tmp_path):
+    """/permissions does for kind site what the sites endpoints do, and lists
+    a conversation's answers in the one shape every kind shares."""
+    from dispatcher.sessions import SessionFiles
+
+    d, _, r = make(manual=True, sessions=True)
+    d.sessions = SessionFiles(tmp_path / "sessions")
+    r.result = JobResult("I need pypi.org.", False, 1, 0.01, session_id="c1", state=b"WS", blocked={"pypi.org": 1})
+    run, _, _ = d.accept_manual("test", "Install it", "chris")
+    asyncio.run(d.handle_manual(run, "Install it"))
+    assert d.permissions.names() == ["site"]
+
+    with TestClient(create_app(d, SECRET, runs_token="t0k")) as client:
+        auth = {"Authorization": "Bearer t0k"}
+        url = f"/sessions/{run.session_id}/permissions"
+
+        def post(**body):
+            return client.post(url, json=body, headers=auth)
+
+        blocked = post(kind="site", subject="Evil.Example.", answer="block", by="chris")
+        assert blocked.json() == {"ok": True, "detail": "evil.example kept blocked for this conversation", "run": None}
+        # A block never continues the conversation, whatever it's sent.
+        assert post(kind="site", subject="docs.rs", answer="block", **{"continue": True}).json()["run"] is None
+        ok = post(kind="site", subject="pypi.org", answer="allow", by="chris", **{"continue": True}).json()
+        assert d.store.get(ok["run"]).request == "pypi.org is allowed now. Carry on from where you stopped."
+
+        # The old lists and the shared one agree.
+        body = client.get(f"/sessions/{run.session_id}", headers=auth).json()
+        assert [s["host"] for s in body["sites"]] == ["pypi.org"]
+        assert sorted(s["host"] for s in body["blocked_sites"]) == ["docs.rs", "evil.example"]
+        listed = {(p["kind"], p["subject"]): p for p in body["permissions"]}
+        assert {k: p["state"] for k, p in listed.items()} == {
+            ("site", "evil.example"): "blocked", ("site", "docs.rs"): "blocked", ("site", "pypi.org"): "allowed"}
+        assert listed[("site", "pypi.org")]["by"] == "chris" and listed[("site", "pypi.org")]["since"]
+        assert set(listed[("site", "pypi.org")]) == {"kind", "subject", "state", "since", "until", "by"}
+
+        # What it refuses: no token, an unknown kind or answer, a bad subject, a bad body.
+        assert client.post(url, json={"kind": "site", "subject": "a.b", "answer": "allow"}).status_code == 401
+        unknown = post(kind="door", subject="x", answer="allow")
+        assert unknown.status_code == 422 and "known: site" in unknown.json()["detail"]
+        assert post(kind="site", subject="a.b", answer="maybe").status_code == 422
+        assert post(kind="site", subject="-x-", answer="allow").status_code == 422
+        assert post(kind="site", subject="a.b").status_code == 422
+        assert client.post("/sessions/nope/permissions", json={}, headers=auth).status_code == 404
+
+
+def test_a_permission_kind_is_registered_once_and_states_are_checked():
+    from dispatcher.permissions import Kind, Permissions, request
+
+    async def answer(session_id, subject, allow, by):
+        return 200, f"{subject} {'allowed' if allow else 'blocked'}"
+
+    perms = Permissions()
+    kind = Kind(name="door", normalize=str.strip, answer=answer, answered=lambda s: [request("door", "front", "allowed")])
+    perms.register(kind)
+    with pytest.raises(ValueError):
+        perms.register(kind)
+    assert asyncio.run(perms.answer("s", "door", " front ", "allow", None)) == (200, "front allowed", kind, "front")
+    assert asyncio.run(perms.answer("s", "door", "front", "open", None))[0] == 422
+    assert perms.answered("s") == [{"kind": "door", "subject": "front", "state": "allowed", "since": None,
+                                    "until": None, "by": None}]
+    with pytest.raises(ValueError):
+        request("door", "front", "ajar")
 
 
 # ── applying a session's diff to the server's checkout ──────────────────────

@@ -201,20 +201,35 @@ def _unix(value) -> int | None:
     return int(when.timestamp()) if when else None
 
 
+# How a waiting permission request of each kind is put to a person (the
+# dispatcher's permissions.py has the kinds). ``{subject}`` is the thing asked
+# for. A kind without an entry is still shown, in plain words.
+ASKS = {"site": "It wants to reach {subject}."}
+
+
+def hold_kind(hold: dict) -> tuple[str, str]:
+    """A hold's kind and subject. Ones from before requests had kinds are
+    sites, named by ``host``."""
+    return str(hold.get("kind") or "site"), str(hold.get("subject") or hold.get("host") or "?")
+
+
 def hold_text(hold: dict) -> str:
-    """One site the egress proxy is holding (or held) for a person."""
-    host = f"`{str(hold.get('host', '?')).replace('`', '')}`"
+    """One thing an agent is waiting (or waited) on a person for: a site the
+    egress proxy is holding, or any other kind of permission request."""
+    kind, subject = hold_kind(hold)
+    subject = f"`{subject.replace('`', '')}`"
     by = activity.escape(str(hold.get("by") or "someone"))
     state = hold.get("state")
     if state == "waiting":
         until = _unix(hold.get("until"))
         when = f", or it's refused <t:{until}:R>" if until else ""
-        return f"⏸ It wants to reach {host}. Allow it for this conversation{when}?"
+        ask = ASKS.get(kind, f"It's asking for permission ({activity.escape(kind)}): {{subject}}.")
+        return f"⏸ {ask.format(subject=subject)} Allow it for this conversation{when}?"
     if state == "allowed":
-        return f"-# ✓ {host} allowed by {by}"
+        return f"-# ✓ {subject} allowed by {by}"
     if state == "blocked":
-        return f"-# ✗ {host} denied by {by} for this conversation"
-    return f"-# ✗ {host} was refused: nobody answered in time."
+        return f"-# ✗ {subject} denied by {by} for this conversation"
+    return f"-# ✗ {subject} was refused: nobody answered in time."
 
 
 def starter(agent: str, request: str) -> str:
