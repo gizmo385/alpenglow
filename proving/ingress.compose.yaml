@@ -33,6 +33,10 @@ services:
       - ingress_data:/data
       - ingress_config:/config
     cap_drop: [ALL]
+    # The caddy image marks /usr/bin/caddy cap_net_bind_service=+ep, and the
+    # kernel won't run it unless that capability is allowed. The ingress only
+    # listens on a unix socket, so it never uses it.
+    cap_add: [NET_BIND_SERVICE]
     security_opt: [no-new-privileges]
     mem_limit: 256m
     networks:
