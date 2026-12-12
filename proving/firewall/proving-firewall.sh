@@ -43,14 +43,17 @@ start() {
   uid=$(id -u "$WHO") || { echo "proving-firewall: no $WHO user; run proving/setup-host.sh" >&2; exit 1; }
   stop
   iptables -N PROVING-OUT
-  iptables -A PROVING-OUT -d 127.0.0.0/8 -p udp --dport 53 -j RETURN
-  iptables -A PROVING-OUT -d 127.0.0.0/8 -p tcp --dport 53 -j RETURN
-  if [ -n "$DNS" ]; then
-    for ip in $DNS; do
-      iptables -A PROVING-OUT -d "$ip" -p udp --dport 53 -j RETURN
-      iptables -A PROVING-OUT -d "$ip" -p tcp --dport 53 -j RETURN
+  # DNS is matched on the address the process asked for (--ctorigdst), not
+  # the packet's destination: a Pi-hole container with a published port 53
+  # has the query rewritten to its container address before this chain
+  # sees it.
+  for ip in 127.0.0.0/8 $DNS; do
+    for proto in udp tcp; do
+      iptables -A PROVING-OUT -p "$proto" -m conntrack --ctproto "$proto" \
+        --ctorigdst "$ip" --ctorigdstport 53 -j RETURN
     done
-  else
+  done
+  if [ -z "$DNS" ]; then
     iptables -A PROVING-OUT -p udp --dport 53 -j RETURN
     iptables -A PROVING-OUT -p tcp --dport 53 -j RETURN
   fi
