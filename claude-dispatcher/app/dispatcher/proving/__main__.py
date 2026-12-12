@@ -9,6 +9,12 @@ runs it in the brokers image with the current folder mounted.
     proving restart NAME
     proving down NAME
     proving reap                    take down expired stacks
+    proving links [NAME]            links asked for, allowed or blocked
+    proving link NAME CONTAINER:PORT    let a stack reach a real service's port
+    proving unlink NAME CONTAINER:PORT  take that away (or refuse a request)
+
+A link (links.py) is allowed by whoever runs `proving link`: that's you, on
+the server, as root. Agents can only ask.
 
 Stacks started here belong to "cli", which may manage any stack. With the
 brokers' database settings (PGHOST and the rest, as `proving/proving` runs
@@ -45,6 +51,22 @@ def proving_log():
     return ProvingLog(os.environ.get("PROVING_DATABASE_URL", ""))
 
 
+def proving_links(runner, plog):
+    """Links need the database: they're never kept anywhere else."""
+    if isinstance(plog, _NoLog):
+        raise ProvingError("links need the brokers' database settings (run this as proving/proving does)")
+    from ..brokers.proving_links import Links
+
+    return Links(lambda: runner, lambda: plog)
+
+
+def _target(text: str) -> tuple[str, int]:
+    target, _, port = text.rpartition(":")
+    if not target or not port.isdigit():
+        raise ProvingError("give the real service as CONTAINER:PORT, such as freshrss:80")
+    return target, int(port)
+
+
 def settings_from_env() -> Settings:
     return Settings.from_env(os.environ)
 
@@ -76,6 +98,11 @@ def main(argv: list[str] | None = None) -> int:
     for cmd in ("restart", "down"):
         sub.add_parser(cmd).add_argument("name")
     sub.add_parser("reap")
+    sub.add_parser("links").add_argument("name", nargs="?")
+    for cmd in ("link", "unlink"):
+        p = sub.add_parser(cmd)
+        p.add_argument("name")
+        p.add_argument("target", metavar="CONTAINER:PORT")
     args = ap.parse_args(argv)
 
     settings = settings_from_env()
@@ -97,7 +124,8 @@ def main(argv: list[str] | None = None) -> int:
         plog = proving_log()
         if args.cmd == "up":
             files = read_files(folder)
-            text = runner.up(plan, files, OWNER, args.ttl_days * 86400)
+            allowed = () if isinstance(plog, _NoLog) else proving_links(runner, plog).allowed(name)
+            text = runner.up(plan, files, OWNER, args.ttl_days * 86400, links=allowed)
             plog.up(name, OWNER, OWNER, None, files, text)
             print(text)
         elif args.cmd == "ls":
@@ -111,12 +139,36 @@ def main(argv: list[str] | None = None) -> int:
         elif args.cmd == "down":
             text = runner.down(args.name, OWNER)
             plog.gone(args.name, OWNER, "down", text)
+            if not isinstance(plog, _NoLog):
+                proving_links(runner, plog).sync_quietly()
             print(text)
         elif args.cmd == "reap":
             gone = runner.reap(plog.expiry())
             for g in gone:
                 plog.gone(g, "reaper", "expired", "Expired, so the reaper took it down.")
+            if not isinstance(plog, _NoLog):
+                proving_links(runner, plog).sync_quietly()
             print(f"Took down {', '.join(gone)}." if gone else "Nothing has expired.")
+        elif args.cmd == "links":
+            found = proving_links(runner, plog).of(args.name)
+            for ln in found:
+                d = ln["detail"]
+                by = f" by {ln['by']}" if ln["by"] else f", asked by {d['requested_by']}"
+                print(f"{d['stack']} -> {d['target']}:{d['port']}  {ln['state']}{by}"
+                      + (f"  ({d['reason']})" if d["reason"] else ""))
+            if not found:
+                print("No links.")
+        elif args.cmd == "link":
+            target, port = _target(args.target)
+            print(proving_links(runner, plog).grant(args.name, target, port, OWNER))
+        elif args.cmd == "unlink":
+            target, port = _target(args.target)
+            links = proving_links(runner, plog)
+            row = next((ln for ln in links.of(args.name)
+                        if (ln["detail"]["target"], ln["detail"]["port"]) == (target, port)), None)
+            if row is None:
+                raise ProvingError(f"{args.name} has no link to {target}:{port}")
+            print(links.answer(row["id"], False, OWNER))
     except spec.SpecError as err:
         print("Can't run this as a proving stack:", file=sys.stderr)
         for problem in err.problems:

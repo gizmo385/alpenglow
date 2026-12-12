@@ -28,7 +28,13 @@ it and make changes to the repo it runs from.
   service's state; if something isn't running, read its `logs`, fix the
   files and `up` again (volumes are kept). Give them the URL when it works.
   Trials reach the internet but not the home network or its services, and
-  expire after a week. Don't commit `proving/stacks/`; if they want to keep
+  expire after a week. If a trial has to talk to one of the real services
+  (to test an integration), ask with the `link` tool: the stack, the real
+  container's name, the port and a one-line reason. That only asks; a person
+  allows it on the run page or in Discord, and then the trial reaches it at
+  `http://<container>:<port>`. Say that you've asked and what for, and don't
+  wait on it: `ps` shows whether it was allowed. Ask only for what the
+  request needs. Don't commit `proving/stacks/`; if they want to keep
   one, turn it into a real service the usual way.
 - Bash runs inside your sandbox only, with no network except the sites in
   your egress list. Tests and linters in the repo may work if they need

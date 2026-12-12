@@ -35,6 +35,7 @@ import hmac
 import json
 import logging
 import os
+import re
 from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
@@ -143,7 +144,8 @@ BROKER_INSTRUCTIONS = {
               "one (environment variables are removed), and read its recent logs.",
     "proving": "Start throwaway trials of a service (proving stacks) at https://<name>.proving.acbc.house from a "
                "compose file, then check on them, read their logs and take them down. `up` returns the URL. "
-               "Trials reach the internet but not the home network, and expire on their own.",
+               "Trials reach the internet but not the home network, and expire on their own. `link` asks a "
+               "person to let a trial reach one port of a real service.",
 }
 
 # Which brokers this process serves (BROKERS, comma-separated; default all).
@@ -307,6 +309,25 @@ def create_app(state: State | None = None) -> FastAPI:
     @app.get("/proving/stacks/{name}/files")
     async def proving_files(name: str, request: Request, snapshot: int | None = None) -> dict:
         return await call(admin(request, name).files, name, snapshot)
+
+    @app.get("/proving/links")
+    async def proving_links(request: Request, runs: str = "") -> dict:
+        """The links some runs asked for, as permission requests."""
+        a = admin(request)
+        ids = [r for r in runs.split(",") if r]
+        if not ids or len(ids) > 50 or not all(re.fullmatch(r"[0-9a-f]{12}", r) for r in ids):
+            raise HTTPException(status_code=422, detail="runs: up to 50 run ids, comma-separated")
+        return {"links": await call(a.run_links, ids)}
+
+    @app.post("/proving/links/{link_id}/answer")
+    async def proving_link_answer(link_id: int, request: Request) -> dict:
+        """A person allows a link or keeps it blocked. Only the dispatcher's
+        key opens this, like every /proving route: no agent's token does."""
+        a = admin(request)
+        by, body = await who(request)
+        if body.get("answer") not in ("allow", "block"):
+            raise HTTPException(status_code=422, detail="answer must be allow or block")
+        return {"ok": True, "detail": await call(a.answer_link, link_id, body["answer"] == "allow", by)}
 
     @app.post("/proving/stacks/{name}/restart")
     async def proving_restart(name: str, request: Request) -> dict:

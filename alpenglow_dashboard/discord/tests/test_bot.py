@@ -322,6 +322,61 @@ async def test_allow_and_carry_on_follows_the_new_turn_in_the_thread():
     assert i.channel.sent == ["-# assistant · ◌ *waiting for a slot*"]
 
 
+LINK = {"id": 9, "kind": "link", "subject": "abs -> youtube-rss:8000", "state": "waiting", "by": None,
+        "detail": {"stack": "abs", "target": "youtube-rss", "port": 8000, "reason": "To import a feed.",
+                   "guarded": True}}
+
+
+class LinkDispatcher(FakeDispatcher):
+    def __init__(self):
+        super().__init__()
+        self.answers = []
+
+    async def run(self, run_id):
+        return {"id": run_id, "profile": "assistant", "session_id": "abcdef012345", "status": "done",
+                "holds": [], "links": [LINK]}
+
+    async def answer_permission(self, session_id, kind, subject, allow, by, carry_on=False):
+        self.answers.append((session_id, kind, subject, allow, by))
+        return {"ok": True, "run": None}
+
+
+async def test_allow_and_block_a_link_by_its_id():
+    from agents_bot.bot import link_buttons
+
+    view = link_buttons("0123456789ab", 9, "waiting")
+    assert [(c.label, c.custom_id) for c in view.children] == [
+        ("Allow for this stack", "agents:link:allow:0123456789ab:9"),
+        ("Keep blocked", "agents:link:deny:0123456789ab:9")]
+    assert link_buttons("0123456789ab", 9, "allowed") is None
+
+    b = AgentsBot(CFG, LinkDispatcher(), FakeIdentities(Person("chris@acbc.house", is_admin=True)))
+    i = site_interaction()
+    await b.link_clicked(i, "allow", "0123456789ab", 9)
+    assert b.dispatcher.answers == [("abcdef012345", "link", "abs -> youtube-rss:8000", True, "chris@acbc.house")]
+    assert i.response.edited == {"content": "-# ✓ `abs` may reach `youtube-rss:8000`, allowed by chris@acbc.house",
+                                 "view": None}
+    i = site_interaction()
+    await b.link_clicked(i, "deny", "0123456789ab", 9)
+    assert b.dispatcher.answers[-1][3] is False and "blocked by" in i.response.edited["content"]
+    i = site_interaction()
+    await b.link_clicked(i, "allow", "0123456789ab", 10)  # not one this run asked for
+    assert "is gone" in i.response.sent[0][0] and len(b.dispatcher.answers) == 2
+    # Through the button's id, as Discord sends it.
+    i = site_interaction()
+    i.type = __import__("discord").InteractionType.component
+    i.data = {"custom_id": "agents:link:allow:0123456789ab:9"}
+    await b.on_interaction(i)
+    assert len(b.dispatcher.answers) == 3
+
+
+async def test_strangers_cant_answer_a_link():
+    b = AgentsBot(CFG, LinkDispatcher(), FakeIdentities(None))
+    i = site_interaction()
+    await b.link_clicked(i, "allow", "0123456789ab", 9)
+    assert b.dispatcher.answers == [] and "link your Discord account" in i.response.sent[0][0]
+
+
 async def test_strangers_cant_answer_a_held_site():
     b = AgentsBot(CFG, SiteDispatcher(), FakeIdentities(None))
     i = site_interaction()

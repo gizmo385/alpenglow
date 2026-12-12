@@ -41,6 +41,7 @@ import type {
   ProvingEvent,
   ProvingFile,
   ProvingFiles,
+  ProvingLink,
   ProvingPast,
   ProvingService,
   ProvingStack as Stack,
@@ -643,13 +644,17 @@ function Code({ file }: { file: ProvingFile }) {
 
 type Control = { name: string; state: string; tone: "ok" | "open" | "fixed"; detail: string; enforced: string };
 
-function controlsOf(stack: Stack): Control[] {
+function controlsOf(stack: Stack, links: ProvingLink[] = []): Control[] {
+  const open = links.filter((l) => l.state === "allowed");
   const mem = Math.max(0, ...stack.services.map((s) => s.memory ?? 0));
   const cpus = Math.max(0, ...stack.services.map((s) => s.cpus ?? 0));
   const sites = stack.urls.map((u) => u.replace("https://", "")).join(", ") || "No site";
   return [
     { name: "Internet", state: "Open", tone: "open", detail: "Anything outside the home network, except outgoing mail ports.", enforced: "Host firewall on the proving user" },
     { name: "Home network, Tailnet, the server", state: "Blocked", tone: "ok", detail: "LAN, Tailnet devices, the server's own ports and the real services' containers.", enforced: "Host firewall" },
+    open.length
+      ? { name: "Real services", state: `${open.length} linked`, tone: "open", detail: `${open.map((l) => `${l.detail.target}:${l.detail.port}`).join(", ")}, because a person allowed it. Straight to that port, not through Caddy. See Links below.`, enforced: "Link relay, one socket per link" }
+      : { name: "Real services", state: "Blocked", tone: "ok", detail: "None, unless a person allows a link to one port of one service. See Links below.", enforced: "Host firewall, no shared networks" },
     { name: "Other stacks", state: "Blocked", tone: "ok", detail: "Its own network only; it can't see or claim another stack's address.", enforced: "Proving daemon networks" },
     { name: "Reachable from", state: "Tailnet only", tone: "ok", detail: `${sites}, through the main Caddy; never from the internet.`, enforced: "Main Caddy and the proving ingress" },
     { name: "Browser", state: "Contained", tone: "ok", detail: "Real services refuse requests from its pages (Origin check); its cookies stay on its own hostname.", enforced: "Main Caddy" },
@@ -661,12 +666,115 @@ function controlsOf(stack: Stack): Control[] {
 
 const TONE: Record<Control["tone"], string> = { ok: css.tOk, open: css.tOpen, fixed: css.tFixed };
 
-function ControlsTab({ stack }: { stack: Stack }) {
+const LINK_STATE: Record<string, { label: string; cls: string }> = {
+  waiting: { label: "Waiting for you", cls: "tAsk" },
+  allowed: { label: "Allowed", cls: "tOpen" },
+  blocked: { label: "Blocked", cls: "tOk" },
+};
+
+/** A stack's links to real services: the ones an agent asked for and is
+ *  waiting on, the ones allowed (with Revoke), and the ones kept blocked. */
+function LinksCard({ links, onChange }: { links: ProvingLink[]; onChange: () => void }) {
+  const [busy, setBusy] = useState<number | null>(null);
+  const toast = useToast();
+  const answer = async (link: ProvingLink, allow: boolean) => {
+    setBusy(link.id);
+    try {
+      const res = await api.provingLinkAnswer(link.id, allow);
+      toast(res.detail ?? (allow ? "Linked." : "Blocked."));
+    } catch (e) {
+      toast(errText(e, "That didn't go through."));
+    } finally {
+      setBusy(null);
+      onChange();
+    }
+  };
+  return (
+    <>
+      <h3 className={css.ctlHead}>Links to real services</h3>
+      <p className={css.ctlIntro}>
+        A link lets this stack open connections to one port of one real service, for trying an integration. Agents
+        can ask for one; only you can allow it. It goes straight to that port, not through Caddy, and ends when the
+        stack is taken down.
+      </p>
+      {links.length === 0 ? (
+        <p className={css.dim}>
+          None. From the server: <code>sudo proving/proving link NAME CONTAINER:PORT</code>
+        </p>
+      ) : (
+        <Card className={css.tableCard}>
+          <table className={css.table}>
+            <thead>
+              <tr>
+                <th>Real service</th>
+                <th>State</th>
+                <th>Asked by</th>
+                <th>The stack connects to</th>
+                <th />
+              </tr>
+            </thead>
+            <tbody>
+              {links.map((l) => {
+                const st = LINK_STATE[l.state] ?? { label: l.state, cls: "tFixed" };
+                return (
+                  <tr key={l.id}>
+                    <td>
+                      <b>
+                        {l.detail.target}:{l.detail.port}
+                      </b>
+                      {l.detail.guarded && (
+                        <div className={css.linkWarn}>
+                          <WarningIcon size={12} /> Caddy puts a login in front of this service. A link goes around
+                          it.
+                        </div>
+                      )}
+                    </td>
+                    <td>
+                      <span className={`${css.tone} ${css[st.cls]}`}>{st.label}</span>
+                      {l.by && <div className={css.dim}>by {l.by}</div>}
+                    </td>
+                    <td className={css.ctlDetail}>
+                      <Owner owner={l.detail.requestedBy} runId={l.detail.runId} />
+                      {l.detail.reason && <div className={css.dim}>“{l.detail.reason}”</div>}
+                    </td>
+                    <td>
+                      <code>{l.detail.address}</code>
+                    </td>
+                    <td className={css.linkBtns}>
+                      {l.state === "allowed" ? (
+                        <Button variant="secondary" disabled={busy !== null} onClick={() => void answer(l, false)}>
+                          Revoke
+                        </Button>
+                      ) : (
+                        <>
+                          {l.state === "waiting" && (
+                            <Button variant="secondary" disabled={busy !== null} onClick={() => void answer(l, false)}>
+                              Keep blocked
+                            </Button>
+                          )}
+                          <Button variant="primary" disabled={busy !== null} onClick={() => void answer(l, true)}>
+                            {busy === l.id ? "Allowing…" : "Allow"}
+                          </Button>
+                        </>
+                      )}
+                    </td>
+                  </tr>
+                );
+              })}
+            </tbody>
+          </table>
+        </Card>
+      )}
+    </>
+  );
+}
+
+function ControlsTab({ stack, links, onChange }: { stack: Stack; links: ProvingLink[]; onChange: () => void }) {
   return (
     <>
       <p className={css.ctlIntro}>
         What this stack can reach, who can reach it, and what holds it in. These are the proving ground's rules, the
-        same for every stack for now.
+        same for every stack; a link is the one thing you can open, per stack.
       </p>
       <Card className={css.tableCard}>
         <table className={css.table}>
@@ -679,7 +787,7 @@ function ControlsTab({ stack }: { stack: Stack }) {
             </tr>
           </thead>
           <tbody>
-            {controlsOf(stack).map((c) => (
+            {controlsOf(stack, links).map((c) => (
               <tr key={c.name}>
                 <td>
                   <b>{c.name}</b>
@@ -694,6 +802,7 @@ function ControlsTab({ stack }: { stack: Stack }) {
           </tbody>
         </table>
       </Card>
+      <LinksCard links={links} onChange={onChange} />
     </>
   );
 }
@@ -877,6 +986,15 @@ export function ProvingStack() {
         </p>
       )}
       {stack?.lastUp && <p className={css.warn}>Last up: {stack.lastUp}</p>}
+      {stack && (data.links ?? []).some((l) => l.state === "waiting") && tab !== "controls" && (
+        <p className={css.warn}>
+          <WarningIcon size={14} />
+          <span>
+            It asked to reach a real service and is waiting for your answer.{" "}
+            <Link to={`/proving/${name}?tab=controls`}>See Controls</Link>
+          </span>
+        </p>
+      )}
 
       <div className={css.tabs}>
         {tabs.map((t) => (
@@ -893,7 +1011,7 @@ export function ProvingStack() {
         ) : (
           <p className={css.dim}>No files are kept for this stack. Stacks started before files were kept have none.</p>
         ))}
-      {tab === "controls" && stack && <ControlsTab stack={stack} />}
+      {tab === "controls" && stack && <ControlsTab stack={stack} links={data.links ?? []} onChange={refresh} />}
       {tab === "logs" && stack && <LogsTab stack={stack} />}
       {tab === "activity" && <ActivityTab events={data.events} />}
 

@@ -43,6 +43,7 @@ import time
 from dataclasses import dataclass
 from datetime import UTC, datetime
 
+from .links import FORWARDER_SOCKET_DIR, HOST_SOCKET_DIR, Link
 from .spec import Plan, clean_path
 
 # Not under "proving.": the proving ingress reads every label with that
@@ -57,6 +58,16 @@ LABEL_IMAGES = "house.acbc.proving.images"
 # On a container: the image as the compose file named it ("built here" for a
 # build), since the container itself is made from an image id.
 LABEL_IMAGE_REF = "house.acbc.proving.image"
+# On a link's forwarder (links.py), in place of LABEL_SERVICE: "target:port".
+LABEL_LINK = "house.acbc.proving.link"
+# The container on the proving daemon whose image forwarders are made from
+# (proving/ingress.compose.yaml starts it once, so the image is pinned and
+# pulled like every other).
+LINK_IMAGE_CONTAINER = "proving-link-image"
+LINK_MEMORY = 32 * 1024 * 1024
+LINK_CONNECTIONS = 32
+# How long a new link waits for the relay to make its socket folder.
+LINK_WAIT_SECONDS = 10
 
 # Labels the proving ingress reads as Caddy config (`proving`), or that are
 # this module's own record. A container gets its image's labels, so an image
@@ -161,7 +172,23 @@ class Runner:
         return found
 
     def containers(self, name: str) -> list:
+        """Everything of a stack: its services and its links' forwarders."""
         return self.client.containers.list(all=True, filters={"label": f"{LABEL_STACK}={name}"})
+
+    def services(self, name: str) -> list:
+        """A stack's own containers, by service name."""
+        return sorted((c for c in self.containers(name) if LABEL_LINK not in c.labels),
+                      key=lambda c: c.labels.get(LABEL_SERVICE, ""))
+
+    def links(self, name: str) -> list[dict]:
+        """A stack's links as they run: the forwarders there are."""
+        out = []
+        for c in self.containers(name):
+            target, _, port = c.labels.get(LABEL_LINK, "").rpartition(":")
+            if target and port.isdigit():
+                link = Link(name, target, int(port))
+                out.append({"target": target, "port": int(port), "address": link.address, "state": c.status})
+        return sorted(out, key=lambda ln: (ln["target"], ln["port"]))
 
     def _stack(self, name: str, owner: str) -> dict:
         stack = self.stacks().get(name)
@@ -181,7 +208,7 @@ class Runner:
         for name in sorted(stacks):
             s = stacks[name]
             urls, services = [], []
-            for c in sorted(self.containers(name), key=lambda c: c.labels.get(LABEL_SERVICE, "")):
+            for c in self.services(name):
                 host = c.labels.get("proving", "").removeprefix("http://")
                 if host:
                     urls.append(f"https://{host}")
@@ -189,6 +216,9 @@ class Runner:
             expires = datetime.fromtimestamp(s["expires"], UTC).strftime("%Y-%m-%d %H:%M UTC")
             lines.append(f"{name} ({s['owner']}, expires {expires}): {', '.join(urls) or 'no URL'}")
             lines.append("  " + (", ".join(services) or "no containers"))
+            for ln in self.links(name):
+                lines.append(f"  linked to {ln['target']}:{ln['port']}: connect to {ln['address']} "
+                             f"(forwarder {ln['state']})")
             last = self.status_of(name, owner)
             if last and not last.startswith("ready"):
                 lines.append(f"  last up: {last}")
@@ -215,7 +245,7 @@ class Runner:
         out = []
         for name, s in sorted(self.stacks().items()):
             services, urls = [], []
-            for c in sorted(self.containers(name), key=lambda c: c.labels.get(LABEL_SERVICE, "")):
+            for c in self.services(name):
                 attrs = c.attrs or {}
                 state = attrs.get("State") or {}
                 host_cfg = attrs.get("HostConfig") or {}
@@ -237,11 +267,12 @@ class Runner:
                 })
             expires = max(s["expires"], int(expiry.get(name) or 0))
             out.append({"name": name, "owner": s["owner"], "expires": expires, "urls": urls,
-                        "services": services, "working": self._working(name), "last_up": self._last(name)})
+                        "services": services, "links": self.links(name),
+                        "working": self._working(name), "last_up": self._last(name)})
         # Being started for the first time: nothing to read yet but how far it got.
         for name, who in sorted(self.busy.items()):
             if not any(st["name"] == name for st in out):
-                out.append({"name": name, "owner": who, "expires": 0, "urls": [], "services": [],
+                out.append({"name": name, "owner": who, "expires": 0, "urls": [], "services": [], "links": [],
                             "working": self._working(name) or "starting", "last_up": None})
         return out
 
@@ -285,8 +316,10 @@ class Runner:
             self.busy.pop(name, None)
 
     def up(self, plan: Plan, files: dict[str, bytes], owner: str, ttl_seconds: int,
-           max_stacks: int | None = None) -> str:
-        """Start (or replace) a stack. Volumes are kept across ups."""
+           max_stacks: int | None = None, links: tuple[Link, ...] = ()) -> str:
+        """Start (or replace) a stack. Volumes are kept across ups. ``links``
+        are the links a person has allowed it (links.py): their forwarders
+        are made again, since an up replaces every container."""
         name = plan.name
         with self.guard:
             existing = self.stacks().get(name)
@@ -303,7 +336,7 @@ class Runner:
             self._begin(name, owner)
         pulled: list[str] = []
         try:
-            return self._up(plan, files, owner, ttl_seconds, existing, pulled)
+            return self._up(plan, files, owner, ttl_seconds, existing, pulled, links)
         except Exception as err:
             text = str(err) if isinstance(err, ProvingError) else type(err).__name__
             self.status[name] = (owner, f"failed: {text}")
@@ -315,7 +348,7 @@ class Runner:
             self._end(name)
 
     def _up(self, plan: Plan, files: dict[str, bytes], owner: str, ttl_seconds: int, existing: dict | None,
-            pulled: list[str]) -> str:
+            pulled: list[str], links: tuple[Link, ...] = ()) -> str:
         name = plan.name
         self._check_daemon()
         routed = any(svc.route for svc in plan.services)
@@ -366,10 +399,23 @@ class Runner:
             container = self._create_container(name, svc, images[svc.name], net_name, labels)
             container.start()
 
+        taken = {n for svc in plan.services for n in (svc.name, *svc.aliases)}
+        for link in links:
+            if link.stack != name:
+                continue
+            if clash := taken & set(link.aliases):
+                notes.append(f"the link to {link.target}:{link.port} isn't connected: this version has a service "
+                             f"called {sorted(clash)[0]}, the name the link answers to")
+                continue
+            try:
+                self._start_forwarder(link, net_name, labels)
+            except ProvingError as err:
+                notes.append(f"the link to {link.target}:{link.port} isn't connected: {err}")
+
         self.status[name] = (owner, "settling")
         self.sleep(SETTLE_SECONDS)
         report = [f"{name} is up: {', '.join(plan.urls) or 'no URL (no service has proving labels)'}"]
-        for c in sorted(self.containers(name), key=lambda c: c.labels.get(LABEL_SERVICE, "")):
+        for c in self.services(name):
             c.reload()
             svc_name = c.labels.get(LABEL_SERVICE, c.name)
             state = c.attrs.get("State") or {}
@@ -400,8 +446,101 @@ class Runner:
         names = []
         for c in self.containers(name):
             c.restart(timeout=10)
-            names.append(c.labels.get(LABEL_SERVICE, c.name))
+            if LABEL_LINK not in c.labels:
+                names.append(c.labels.get(LABEL_SERVICE, c.name))
         return f"Restarted {', '.join(sorted(names)) or 'nothing'} in {name}."
+
+    def link(self, link: Link, owner: str) -> str:
+        """Connect a stack to a real service's port, which a person allowed
+        (links.py): a forwarder on the stack's network that answers to the
+        target's name. The relay must already have the link in its list."""
+        name = link.stack
+        with self.guard:
+            self._begin(name, owner)
+        try:
+            stack = self._stack(name, owner)
+            taken = {n for c in self.services(name) for n in (c.labels.get(LABEL_SERVICE), c.name) if n}
+            if clash := taken & set(link.aliases):
+                raise ProvingError(f"{name} has a service called {sorted(clash)[0]}, the name the link would "
+                                   "answer to; rename it and up again")
+            labels = {LABEL_STACK: name, LABEL_OWNER: stack["owner"], LABEL_EXPIRES: str(stack["expires"])}
+            self._start_forwarder(link, f"proving-{name}", labels)
+            return f"{name} can reach {link.target}:{link.port} now, at {link.address}."
+        finally:
+            self._end(name)
+
+    def unlink(self, link: Link, owner: str) -> bool:
+        """Take a link's forwarder away. True if there was one."""
+        found = False
+        for c in self.containers(link.stack):
+            if c.labels.get(LABEL_LINK) == f"{link.target}:{link.port}":
+                c.remove(force=True, v=True)
+                found = True
+        return found
+
+    def _link_image(self) -> str:
+        try:
+            holder = self.client.containers.get(LINK_IMAGE_CONTAINER)
+            image = (holder.attrs or {}).get("Image")
+        except Exception:
+            image = None
+        if not image:
+            raise ProvingError(f"the image links are made from isn't on the proving daemon ({LINK_IMAGE_CONTAINER} "
+                               "is missing); start the ingress project again (proving/README.md, Setup)")
+        return image
+
+    def _start_forwarder(self, link: Link, net_name: str, stack_labels: dict):
+        """A link's forwarder: every connection to the target's name and port
+        on the stack's network goes into the link's unix socket, and nowhere
+        else. It gets its own stack's socket folder, read-only, and nothing
+        of the trial's."""
+        import docker.types
+
+        image = self._link_image()
+        self.unlink(link, "")
+        sock = f"{FORWARDER_SOCKET_DIR}/{link.socket_name}"
+        container = None
+        waited = 0.0
+        while True:
+            try:
+                container = self.client.containers.create(
+                    image=image,
+                    # `__` can't be in a service's name, so no service is called this.
+                    name=f"proving-{link.stack}__link_{link.target}_{link.port}",
+                    entrypoint=["socat"],
+                    command=[f"TCP-LISTEN:{link.port},fork,reuseaddr,max-children={LINK_CONNECTIONS}",
+                             f"UNIX-CONNECT:{sock}"],
+                    labels={**stack_labels, LABEL_LINK: f"{link.target}:{link.port}",
+                            "com.docker.compose.project": f"proving-{link.stack}"},
+                    network=net_name,
+                    networking_config={net_name: self.client.api.create_endpoint_config(aliases=list(link.aliases))},
+                    # Root in here is the proving user outside, whose group may open the socket.
+                    mounts=[docker.types.Mount(target=FORWARDER_SOCKET_DIR,
+                                               source=f"{HOST_SOCKET_DIR}/{link.stack}", type="bind",
+                                               read_only=True)],
+                    read_only=True,
+                    mem_limit=LINK_MEMORY,
+                    memswap_limit=LINK_MEMORY,
+                    nano_cpus=int(0.25 * 1e9),
+                    pids_limit=LINK_CONNECTIONS * 2,
+                    cap_drop=["ALL"],
+                    security_opt=["no-new-privileges:true"],
+                    privileged=False,
+                    restart_policy={"Name": "unless-stopped"},
+                    log_config=docker.types.LogConfig(type="json-file", config={"max-size": "1m", "max-file": "1"}),
+                )
+                break
+            except Exception as err:
+                # The relay makes the folder when it reads its list, a moment after it's written.
+                if "bind source path does not exist" not in str(err) or waited >= LINK_WAIT_SECONDS:
+                    if "bind source path does not exist" in str(err):
+                        raise ProvingError("the link relay hasn't opened this link (is proving-links running? "
+                                           "proving/README.md, Links)") from err
+                    raise ProvingError(f"couldn't make the link's forwarder: {_short(err)}") from err
+                self.sleep(0.5)
+                waited += 0.5
+        container.start()
+        return container
 
     def reap(self, expiry=None) -> list[str]:
         """Take down every stack past its expiry, and anything labelled for a

@@ -154,13 +154,34 @@ CREATE TABLE IF NOT EXISTS proving_expiry (
     set_by  TEXT,
     set_at  TIMESTAMPTZ NOT NULL
 );
+-- Links from a proving stack to a real service's port (proving/links.py):
+-- what was asked for, by which run, and what a person answered. A stack's
+-- rows go when the stack does.
+CREATE TABLE IF NOT EXISTS proving_links (
+    id           BIGSERIAL PRIMARY KEY,
+    stack        TEXT NOT NULL,
+    target       TEXT NOT NULL,
+    port         INTEGER NOT NULL,
+    state        TEXT NOT NULL,
+    requested_by TEXT NOT NULL,
+    run_id       TEXT,
+    reason       TEXT NOT NULL DEFAULT '',
+    info         JSONB,
+    requested_at TIMESTAMPTZ NOT NULL,
+    answered_by  TEXT,
+    answered_at  TIMESTAMPTZ,
+    UNIQUE (stack, target, port)
+);
+CREATE INDEX IF NOT EXISTS proving_links_run ON proving_links (run_id);
 -- The brokers' role may keep these, and nothing more of this database
 -- (create_brokers_role.sh makes the role; it may not exist yet).
 DO $$
 BEGIN
     IF EXISTS (SELECT FROM pg_roles WHERE rolname = 'claude_brokers') THEN
-        GRANT SELECT, INSERT, UPDATE, DELETE ON proving_snapshots, proving_events, proving_expiry TO claude_brokers;
-        GRANT USAGE ON SEQUENCE proving_snapshots_id_seq, proving_events_id_seq TO claude_brokers;
+        GRANT SELECT, INSERT, UPDATE, DELETE ON proving_snapshots, proving_events, proving_expiry, proving_links
+            TO claude_brokers;
+        GRANT USAGE ON SEQUENCE proving_snapshots_id_seq, proving_events_id_seq, proving_links_id_seq
+            TO claude_brokers;
     END IF;
 END
 $$;

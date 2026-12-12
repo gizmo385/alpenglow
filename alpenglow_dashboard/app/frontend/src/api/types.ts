@@ -529,6 +529,8 @@ export interface AgentRun {
   changes?: string | null;
   /** Sites its egress proxy refused during the run, with how often. */
   blocked?: Record<string, number> | null;
+  /** Links to real services it asked for (agents with a proving grant). */
+  links?: ProvingLink[];
   /** What it asked a person for during the run (agents with approvals):
    *  so far, sites its egress proxy held. */
   holds?: SiteHold[] | null;
@@ -547,6 +549,31 @@ export interface PermissionRequest {
   since: string | null;
   until: string | null;
   by: string | null;
+}
+
+/** A link from a proving stack to one port of a real service
+ *  (proving/README.md, Links): asked for by an agent or made by a person,
+ *  and waiting, allowed or kept blocked. `subject` is "stack -> container:port". */
+export interface ProvingLink extends PermissionRequest {
+  kind: "link";
+  id: number;
+  detail: {
+    stack: string;
+    /** The real service's container. */
+    target: string;
+    port: number;
+    /** What the stack connects to once it's allowed. */
+    address: string;
+    /** The asker's own words. */
+    reason: string;
+    requestedBy: string;
+    runId: string | null;
+    answeredAt: string | null;
+    image: string;
+    project: string;
+    /** Caddy puts a login in front of this service, which a link doesn't pass. */
+    guarded: boolean;
+  };
 }
 
 /** A site the egress proxy held while it asked a person. Ones saved before
@@ -579,6 +606,8 @@ export interface AgentSession {
   blockedSites?: { host: string; blockedBy: string | null; blockedAt: string }[];
   /** Every answer for this conversation, of any kind (`since` is when). */
   permissions?: PermissionRequest[];
+  /** Links its runs asked for, the ones still waiting included. */
+  links?: ProvingLink[];
   /** Whether its agent can have sites approved. */
   approvals?: boolean;
   /** Whether a pull request can be opened from its changes. */
@@ -746,6 +775,8 @@ export interface ProvingPast {
 export type ProvingOverview =
   | { enabled: false }
   | {
+      /** Links waiting for a person's answer, on any stack. */
+      linkRequests?: ProvingLink[];
       enabled: true;
       daemon: ProvingDaemon;
       reapedAt: number | null;
@@ -770,6 +801,8 @@ export interface ProvingEvent {
   runId: string | null;
 }
 export interface ProvingStackDetail {
+  /** Links asked for, allowed or kept blocked, oldest first. */
+  links?: ProvingLink[];
   stack: ProvingStack | null; // null: taken down, files kept
   ups: ProvingUp[];
   events: ProvingEvent[];

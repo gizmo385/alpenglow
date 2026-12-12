@@ -95,3 +95,17 @@ def test_hold_text_for_any_kind_of_permission_request():
     assert render.hold_text(other) == ("⏸ It's asking for permission (link): `abs to rss:8000`. "
                                        "Allow it for this conversation?")
     assert render.hold_text({**other, "state": "allowed", "by": "chris"}) == "-# ✓ `abs to rss:8000` allowed by chris"
+
+
+def test_link_text_says_what_is_asked_in_whose_words_and_what_allowing_does():
+    link = {"state": "waiting", "by": None,
+            "detail": {"stack": "abs", "target": "youtube-rss", "port": 8000, "reason": "To import a *feed*.",
+                       "guarded": True}}
+    text = render.link_text(link)
+    assert text.startswith("⏸ It wants its proving stack `abs` to reach `youtube-rss:8000` on the server.")
+    assert "> To import a \\*feed\\*." in text  # the agent's words, quoted and escaped
+    assert "goes around it" in text and "Allow it for this stack?" in text
+    plain = render.link_text({**link, "detail": {**link["detail"], "guarded": False, "reason": ""}})
+    assert "goes around" not in plain and ">" not in plain
+    assert render.link_text({**link, "state": "blocked", "by": "chris"}) == (
+        "-# ✗ `abs` may not reach `youtube-rss:8000`, blocked by chris")

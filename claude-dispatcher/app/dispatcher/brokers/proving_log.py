@@ -180,6 +180,62 @@ class ProvingLog:
         return out
 
 
+    # ── links (proving/links.py) ────────────────────────────────────────
+    # Unlike the history above, these decide what a stack may reach, so a
+    # failed read or write is an error, never a guess.
+
+    _LINK = ("id, stack, target, port, state, requested_by, run_id, reason, info, requested_at, "
+             "answered_by, answered_at")
+
+    def link_request(self, stack: str, target: str, port: int, requested_by: str, run_id: str | None,
+                     reason: str, info: dict | None, state: str = "waiting") -> dict:
+        """Ask for a link (or, for a person, state ``allowed`` outright). An
+        existing row for the same link is returned as it is, never changed:
+        asking again doesn't undo an answer."""
+        row = self._run(
+            f"INSERT INTO proving_links (stack, target, port, state, requested_by, run_id, reason, info, "
+            f"requested_at, answered_by, answered_at) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, now(), %s, %s) "
+            f"ON CONFLICT (stack, target, port) DO NOTHING RETURNING {self._LINK}",
+            (stack, target, port, state, requested_by, run_id, reason[:500], _Json(info or {}),
+             requested_by if state != "waiting" else None,
+             dt.datetime.now(dt.UTC) if state != "waiting" else None), fetch="one")
+        if row is None:
+            row = self._run(f"SELECT {self._LINK} FROM proving_links WHERE stack = %s AND target = %s AND port = %s",
+                            (stack, target, port), fetch="one")
+        return _row(row)
+
+    def links(self, stack: str | None = None, run_ids: list[str] | None = None,
+              state: str | None = None) -> list[dict]:
+        """Links asked for, oldest first; of one stack, some runs or one state."""
+        where, params = [], []
+        for column, value in (("stack", stack), ("state", state)):
+            if value is not None:
+                where.append(f"{column} = %s")
+                params.append(value)
+        if run_ids is not None:
+            where.append("run_id = ANY(%s::text[])")
+            params.append(list(run_ids))
+        rows = self._run(f"SELECT {self._LINK} FROM proving_links" + (" WHERE " + " AND ".join(where) if where else "")
+                         + " ORDER BY requested_at, id", tuple(params), fetch="all")
+        return [_row(r) for r in rows or ()]
+
+    def link(self, link_id: int) -> dict | None:
+        row = self._run(f"SELECT {self._LINK} FROM proving_links WHERE id = %s", (link_id,), fetch="one")
+        return _row(row) if row else None
+
+    def link_answer(self, link_id: int, state: str, who: str) -> dict | None:
+        """A person's answer: ``allowed`` or ``blocked``."""
+        row = self._run(f"UPDATE proving_links SET state = %s, answered_by = %s, answered_at = now() "
+                        f"WHERE id = %s RETURNING {self._LINK}", (state, who, link_id), fetch="one")
+        return _row(row) if row else None
+
+    def links_keep(self, live: set[str]) -> int:
+        """Forget the links of stacks that are gone. Returns how many went."""
+        rows = self._run("DELETE FROM proving_links WHERE NOT (stack = ANY(%s::text[])) RETURNING id",
+                         (sorted(live),), fetch="all")
+        return len(rows or ())
+
+
 class _Json:
     def __init__(self, value):
         self.value = value

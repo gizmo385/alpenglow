@@ -55,6 +55,8 @@ PR_PREFIX = "agents:pr:"
 APPLY_PREFIX = "agents:apply:"
 SITE_PREFIX = "agents:site:"  # agents:site:<allow|deny|retry>:<run id>:<hold index>
 SITE_ID = re.compile(r"(allow|deny|retry):([0-9a-f]{12}):(\d{1,3})")
+LINK_PREFIX = "agents:link:"  # agents:link:<allow|deny>:<run id>:<link id>
+LINK_ID = re.compile(r"(allow|deny):([0-9a-f]{12}):(\d{1,12})")
 PROMPT_MAX = 4000
 RUN_LINK = re.compile(r"/agents/runs/([0-9a-f]{12})$")
 SESSION_ID = re.compile(r"[0-9a-f]{12}")
@@ -78,6 +80,18 @@ def run_view(cfg: Config, run_id: str, pr_label: str | None = None, session_id: 
     view.add_item(discord.ui.Button(label="Steps", style=discord.ButtonStyle.secondary,
                                     custom_id=f"{STEPS_PREFIX}{run_id}"))
     view.add_item(discord.ui.Button(label="Dashboard", url=f"{cfg.public_url}/agents/runs/{run_id}"))
+    return view
+
+
+def link_buttons(run_id: str, link_id: int, state: str | None) -> discord.ui.View | None:
+    """Allow and Deny for a link an agent asked for, while it waits."""
+    if state != "waiting":
+        return None
+    view = discord.ui.View(timeout=None)
+    view.add_item(discord.ui.Button(label="Allow for this stack", style=discord.ButtonStyle.success,
+                                    custom_id=f"{LINK_PREFIX}allow:{run_id}:{link_id}"))
+    view.add_item(discord.ui.Button(label="Keep blocked", style=discord.ButtonStyle.danger,
+                                    custom_id=f"{LINK_PREFIX}deny:{run_id}:{link_id}"))
     return view
 
 
@@ -368,10 +382,29 @@ class AgentsBot(discord.Client):
         # Sites the egress proxy holds for a person: one message each, with
         # Allow and Deny, edited as the answer comes in.
         held: dict[int, tuple[object, str | None]] = {}
+        # Links to real services it asked for (proving stacks): one message
+        # each, by the link's id. They wait for as long as it takes.
+        asked: dict[int, tuple[object, str | None]] = {}
 
         async def watch(run: dict) -> None:
             if not session_id:
                 return
+            for link in run.get("links") or []:
+                link_id, state = link.get("id"), link.get("state")
+                if not isinstance(link_id, int):
+                    continue
+                if link_id not in asked:
+                    text, mentions = render.link_text(link), NO_MENTIONS
+                    if asker is not None and state == "waiting":
+                        text = f"{asker.mention} {text}"
+                        mentions = discord.AllowedMentions(users=[asker], everyone=False, roles=False)
+                    sent = await message.channel.send(text, view=link_buttons(run_id, link_id, state),
+                                                      suppress_embeds=True, allowed_mentions=mentions)
+                    asked[link_id] = (sent, state)
+                elif asked[link_id][1] != state:
+                    await asked[link_id][0].edit(content=render.link_text(link),
+                                                 view=link_buttons(run_id, link_id, state))
+                    asked[link_id] = (asked[link_id][0], state)
             for i, hold in enumerate(run.get("holds") or []):
                 state = hold.get("state")
                 # A host held again keeps its place in holds and goes back to
@@ -552,6 +585,30 @@ class AgentsBot(discord.Client):
             self.spawn(self.follow_run(sent, str(out["run"]), agent, request, session_id=session_id,
                                        asker=interaction.user))
 
+    async def link_clicked(self, interaction: discord.Interaction, action: str, run_id: str, link_id: int) -> None:
+        """Allow or keep blocked a link a run asked for. The dispatcher only
+        takes the answer for a link that run's conversation asked for."""
+        person = await self.allowed(interaction)
+        if person is None:
+            return
+        try:
+            run = await self.dispatcher.run(run_id)
+            link = next((ln for ln in run.get("links") or [] if ln.get("id") == link_id), None)
+            if link is None or not run.get("session_id"):
+                await interaction.response.send_message("That request is gone (its stack was taken down).",
+                                                        ephemeral=True)
+                return
+            allow = action == "allow"
+            await self.dispatcher.answer_permission(str(run["session_id"]), "link", str(link["subject"]), allow,
+                                                    person.user)
+        except DispatcherError as err:
+            await interaction.response.send_message(f"That didn't go through: {err.detail}", ephemeral=True)
+            return
+        log.info("%s %s link %s", person.user, "allowed" if allow else "blocked", link["subject"])
+        await interaction.response.edit_message(
+            content=render.link_text({**link, "state": "allowed" if allow else "blocked", "by": person.user}),
+            view=None)
+
     # ── pull requests ───────────────────────────────────────────────────
 
     async def pull_request_clicked(self, interaction: discord.Interaction, session_id: str) -> None:
@@ -643,6 +700,10 @@ class AgentsBot(discord.Client):
         if custom_id.startswith(SITE_PREFIX):
             if m := SITE_ID.fullmatch(custom_id.removeprefix(SITE_PREFIX)):
                 await self.site_clicked(interaction, m.group(1), m.group(2), int(m.group(3)))
+            return
+        if custom_id.startswith(LINK_PREFIX):
+            if m := LINK_ID.fullmatch(custom_id.removeprefix(LINK_PREFIX)):
+                await self.link_clicked(interaction, m.group(1), m.group(2), int(m.group(3)))
             return
         if custom_id.startswith(APPLY_PREFIX):
             session_id = custom_id.removeprefix(APPLY_PREFIX)

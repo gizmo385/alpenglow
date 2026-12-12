@@ -15,7 +15,13 @@
 #      no traffic between containers on its default bridge, where image
 #      builds run;
 #   5. /var/lib/proving/ingress, where the proving ingress puts the unix
-#      socket the main Caddy forwards to.
+#      socket the main Caddy forwards to;
+#   6. /var/lib/proving-links, where the link relay puts the unix sockets of
+#      the links a person allowed (README.md, Links). It belongs to the
+#      relay's uid (7301), with the proving group let in to connect: the
+#      proving user can use a link's socket but can't make or replace one.
+#      Also the folder the brokers write the relay's list in, if the
+#      claude-brokers user exists.
 #
 # The same kind of daemon the agents' jobs already run on (the claude-jobs
 # user, ../claude-dispatcher/README.md), set up the same way, for a second
@@ -142,6 +148,14 @@ done
 
 # 5. where the ingress's socket goes
 install -d -o "$WHO" -g "$WHO" -m 0755 "$HOME_DIR/ingress"
+
+# 6. where the link relay's sockets go: the relay's, readable by the proving group
+install -d -o 7301 -g "$WHO" -m 0750 /var/lib/proving-links
+# ...and where the brokers write the relay's list, so the relay's container
+# can be created before the brokers have ever started.
+if id claude-brokers >/dev/null 2>&1 && [ -d /var/lib/claude-brokers ]; then
+  install -d -o claude-brokers -g claude-brokers -m 0755 /var/lib/claude-brokers/proving-links
+fi
 
 echo
 # Go template fields use the Go names (CPUCfsQuota), not the API's JSON keys

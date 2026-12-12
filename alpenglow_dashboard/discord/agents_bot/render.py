@@ -232,6 +232,29 @@ def hold_text(hold: dict) -> str:
     return f"-# ✗ {subject} was refused: nobody answered in time."
 
 
+def link_text(link: dict) -> str:
+    """A link from a proving stack to a real service's port that an agent
+    asked for: what it is, the agent's reason in its own words, and what
+    allowing does."""
+    d = link.get("detail") or {}
+    stack = f"`{str(d.get('stack', '?')).replace('`', '')}`"
+    target = f"`{str(d.get('target', '?')).replace('`', '')}:{d.get('port', '?')}`"
+    by = activity.escape(str(link.get("by") or "someone"))
+    state = link.get("state")
+    if state == "allowed":
+        return f"-# ✓ {stack} may reach {target}, allowed by {by}"
+    if state == "blocked":
+        return f"-# ✗ {stack} may not reach {target}, blocked by {by}"
+    lines = [f"⏸ It wants its proving stack {stack} to reach {target} on the server."]
+    if reason := str(d.get("reason") or "").strip():
+        lines.append(f"> {activity.escape(reason[:300])}")
+    if d.get("guarded"):
+        lines.append("⚠ Caddy puts a login in front of this service. A link goes around it.")
+    lines.append("Allow it for this stack? It connects straight to that one port, until the stack is taken down "
+                 "or you revoke it on the dashboard.")
+    return "\n".join(lines)
+
+
 def starter(agent: str, request: str) -> str:
     """The channel message a conversation's thread hangs off: the question
     as written (not quoted, it's all there is above the subtext)."""

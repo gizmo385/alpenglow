@@ -1,10 +1,11 @@
 """Things an agent may only have once a person says yes.
 
 A *kind* of permission is one sort of thing a person can allow or keep
-blocked for a conversation. ``site`` (a host outside an agent's egress
-allowlist, see holds.py) is the only one so far. Each kind knows how to apply
-an answer and how to list what's been answered; this module is the part every
-kind shares:
+blocked for a conversation: ``site`` (a host outside an agent's egress
+allowlist, see holds.py) and ``link`` (a proving stack reaching a real
+service's port, see proving/links.py). Each kind knows how to apply an answer
+and how to list what's been answered; this module is the part every kind
+shares:
 
 * one shape for a request that's waiting or answered, so the run page and the
   bot can show any kind on the same card::
@@ -25,6 +26,7 @@ waits, and how an answer is enforced. Those differ too much to share.
 
 from __future__ import annotations
 
+import inspect
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
 
@@ -50,8 +52,8 @@ class Kind:
     # (http status, what to tell the person).
     answer: Callable[[str, str, bool, str | None], Awaitable[tuple[int, str]]]
     # What's been answered for a session, as requests in state ``allowed`` or
-    # ``blocked`` (``since`` is when), oldest first.
-    answered: Callable[[str], list[dict]]
+    # ``blocked`` (``since`` is when), oldest first. May be async.
+    answered: Callable[[str], list[dict] | Awaitable[list[dict]]]
     # The reply that continues a conversation after a late allow, or None if
     # this kind can't continue one.
     continue_reply: Callable[[str], str] | None = None
@@ -86,6 +88,10 @@ class Permissions:
         code, why = await k.answer(session_id, subject, answer == "allow", by)
         return code, why, k, subject
 
-    def answered(self, session_id: str) -> list[dict]:
+    async def answered(self, session_id: str) -> list[dict]:
         """Every kind's answers for a session."""
-        return [r for name in self.names() for r in self._kinds[name].answered(session_id)]
+        out: list[dict] = []
+        for name in self.names():
+            found = self._kinds[name].answered(session_id)
+            out += await found if inspect.isawaitable(found) else found
+        return out
