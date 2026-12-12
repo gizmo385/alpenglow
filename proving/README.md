@@ -178,11 +178,27 @@ Once, in this order:
    firewall then allows DNS to that address only.
 2. **A size limit (optional, do it first):** everything the proving daemon
    stores goes under `/var/lib/proving`. To cap it, make that a filesystem of
-   its own before the next step, for example
-   `sudo zfs create -o quota=50G -o mountpoint=/var/lib/proving <pool>/proving`.
-   After setup, `sudo proving/docker info` should name `overlay2` or
-   `overlayfs` as the storage driver; `vfs` means the filesystem doesn't
-   support Docker's layers and will use far more space.
+   its own before the next step. On ZFS, a zvol formatted as ext4 is the
+   safe choice, because Docker's layered storage works on ext4 in every
+   setup (`zpool list` names your pool):
+
+   ```sh
+   sudo zfs create -V 50G <pool>/proving
+   sudo mkfs.ext4 /dev/zvol/<pool>/proving
+   sudo mkdir -p /var/lib/proving
+   echo '/dev/zvol/<pool>/proving /var/lib/proving ext4 defaults,nofail,x-systemd.requires=zfs-volumes.target 0 2' | sudo tee -a /etc/fstab
+   sudo systemctl daemon-reload && sudo mount /var/lib/proving
+   ```
+
+   To grow it later: `sudo zfs set volsize=100G <pool>/proving`, then
+   `sudo resize2fs /dev/zvol/<pool>/proving`. A plain dataset
+   (`sudo zfs create -o quota=50G -o mountpoint=/var/lib/proving <pool>/proving`)
+   is simpler but untested here with rootless Docker. Either way, after
+   setup `sudo proving/docker info` should name `overlay2` or `overlayfs`
+   as the storage driver; `vfs` means the filesystem doesn't support
+   Docker's layers and will use far more space. `setup-host.sh` gives the
+   mounted folder to the `proving` user, and the proving daemon waits for
+   the mount at boot.
 3. **The proving user, firewall and daemon:** `sudo proving/setup-host.sh`.
    It creates the `proving` user (uid 7300), installs
    `firewall/proving-firewall.sh` as `proving-firewall.service`, lets that

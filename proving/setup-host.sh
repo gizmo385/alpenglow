@@ -71,6 +71,9 @@ if ! getent passwd "$WHO" >/dev/null; then
 else
   echo "$WHO user: already there"
 fi
+# useradd leaves an existing home alone, such as a filesystem mounted there
+# first for a size limit (README, Setup step 2), so make sure it's theirs.
+chown "$WHO:$WHO" "$HOME_DIR"
 if [ "$(id -u "$WHO")" != "$ID" ] || [ "$(id -g "$WHO")" != "$ID" ]; then
   echo "The $WHO user must have uid and gid $ID (the compose files name /run/user/$ID)." >&2
   exit 1
@@ -105,6 +108,7 @@ cat > "/etc/systemd/system/user@$ID.service.d/proving.conf" <<UNIT
 [Unit]
 Requires=proving-firewall.service
 After=proving-firewall.service
+RequiresMountsFor=$HOME_DIR
 
 [Service]
 Delegate=cpu cpuset io memory pids
