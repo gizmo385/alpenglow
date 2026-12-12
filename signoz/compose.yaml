@@ -15,7 +15,7 @@ services:
   # back to SigNoz's own login, drop the four SIGNOZ_USER_ROOT/IDENTN entries;
   # users, dashboards and API keys are untouched.
   signoz-signoz-0:
-    image: signoz/signoz:v0.153.0@sha256:61dd615805faeb916f71179d8f0d673b92abe1d2b721e2af565a2d69d203015e
+    image: signoz/signoz:v0.154.0@sha256:333974a33999298691a598aec35721a8a231a62030dc97f9cbb5424626c2d6c8
     container_name: signoz-signoz-0
     restart: unless-stopped
     # Shared Postgres DSN (SIGNOZ_SQLSTORE_POSTGRES_DSN) and the root user.
@@ -100,7 +100,7 @@ services:
 
   # Telemetry storage (see clickhouse/config-0-0.yaml for the CPU trims).
   signoz-telemetrystore-clickhouse-0-0:
-    image: clickhouse/clickhouse-server:26.11.10@sha256:e8ad43f2e14b281ccb1c88b8fca7ad81f95a296e272798fa9f1cc68dcfc2b004
+    image: clickhouse/clickhouse-server:26.11.16@sha256:c022323edbf6b5ca624226ba3f8b0aa7065ad8ce7ff907f9c66e61c0e7982e5d
     container_name: signoz-telemetrystore-clickhouse-0-0
     restart: unless-stopped
     depends_on:
@@ -128,7 +128,7 @@ services:
   # One-shot: fetches SigNoz's histogramQuantile UDF (clickhouse/functions.yaml)
   # into the user-scripts volume.
   signoz-telemetrystore-clickhouse-user-scripts:
-    image: clickhouse/clickhouse-server:26.11.10@sha256:e8ad43f2e14b281ccb1c88b8fca7ad81f95a296e272798fa9f1cc68dcfc2b004
+    image: clickhouse/clickhouse-server:26.11.16@sha256:c022323edbf6b5ca624226ba3f8b0aa7065ad8ce7ff907f9c66e61c0e7982e5d
     container_name: signoz-telemetrystore-clickhouse-user-scripts
     restart: on-failure
     command:
@@ -149,7 +149,7 @@ services:
       - signoz-network
 
   signoz-telemetrykeeper-clickhousekeeper-0:
-    image: clickhouse/clickhouse-keeper:26.11.10@sha256:8417a7ee52f53fddd366bbf06dc803ce54d415f2f12ad28d7cfe49f9325ca779
+    image: clickhouse/clickhouse-keeper:26.11.16@sha256:e1b04e532038dd174d9da23fd44170ae675488c82962bb7f4398395eeea8afeb
     container_name: signoz-telemetrykeeper-clickhousekeeper-0
     restart: unless-stopped
     entrypoint:
@@ -190,7 +190,7 @@ services:
       caddy_1.redir: "@signoz_old https://monitoring.acbc.house{uri} permanent"
 
   alloy:
-    image: grafana/alloy:v1.22.0@sha256:9acc2529bc1edb7f5b2bd801dd8334ebc80c158e3a9e5526ecd7c9a273d43189
+    image: grafana/alloy:v1.22.1@sha256:74a1164f67d9ca7aa08e2d83cbe757bfcc1347376f89b90ac41ab1b668881ee9
     container_name: signoz-alloy
     # Container list and logs via /services/docker-proxy (read-only).
     extends:
