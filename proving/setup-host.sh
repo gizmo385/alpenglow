@@ -144,8 +144,10 @@ done
 install -d -o "$WHO" -g "$WHO" -m 0755 "$HOME_DIR/ingress"
 
 echo
+# Go template fields use the Go names (CPUCfsQuota), not the API's JSON keys
+# (CpuCfsQuota, which runner.py reads).
 info=$(DOCKER_HOST="unix://$RUNTIME/docker.sock" docker info --format \
-  'rootless={{range .SecurityOptions}}{{if eq . "name=rootless"}}yes{{end}}{{end}} memory={{.MemoryLimit}} cpu={{.CpuCfsQuota}} pids={{.PidsLimit}} storage={{.Driver}}')
+  'rootless={{range .SecurityOptions}}{{if eq . "name=rootless"}}yes{{end}}{{end}} memory={{.MemoryLimit}} cpu={{.CPUCfsQuota}} pids={{.PidsLimit}} storage={{.Driver}}')
 echo "proving daemon: $info"
 case "$info" in
   "rootless=yes memory=true cpu=true pids=true "*) echo "proving daemon: ready" ;;
