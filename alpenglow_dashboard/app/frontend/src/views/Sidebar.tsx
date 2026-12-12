@@ -15,6 +15,7 @@ import {
   CaretDownIcon,
   CaretUpIcon,
   CheckIcon,
+  FlaskIcon,
   MountainsIcon,
   PencilSimpleIcon,
   RobotIcon,
@@ -178,6 +179,15 @@ export function Sidebar({ services, meta, open = false, onNavigate }: SidebarPro
         >
           <RobotIcon size={17} />
           <span className={styles.navLabel}>Agents</span>
+        </NavLink>
+        <NavLink
+          to="/proving"
+          className={({ isActive }) => `${styles.navItem} ${isActive ? styles.navActive : ""}`}
+          onClick={() => onNavigate?.()}
+        >
+          <FlaskIcon size={17} />
+          <span className={styles.navLabel}>Proving</span>
+          <span className={styles.badge} title="1 waiting on you">1</span>
         </NavLink>
       </nav>
 
