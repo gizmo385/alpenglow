@@ -780,6 +780,7 @@ export type ProvingOverview =
       enabled: true;
       daemon: ProvingDaemon;
       reapedAt: number | null;
+      reapError?: string | null; // why the reaper's last pass failed
       stacks: ProvingStack[];
       past: ProvingPast[];
       limits: Record<string, number>;

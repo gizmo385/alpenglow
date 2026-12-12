@@ -43,8 +43,10 @@ _log: ProvingLog | None = None
 # The run a tool call is for (server.handle_rpc sets it), so an up's files
 # and events can name the run that made them.
 CURRENT_RUN: contextvars.ContextVar[str | None] = contextvars.ContextVar("proving_run", default=None)
-# When the reaper last went through, for the dashboard.
+# When the reaper last went through, and why its last pass failed (None if
+# it didn't), for the dashboard.
 reaped_at: float | None = None
+reap_error: str | None = None
 
 
 def settings_from_env() -> Settings:
@@ -110,18 +112,25 @@ def reap_once(r: Runner, plog: ProvingLog, links: Links | None = None) -> list[s
 
 def start_reaper(get_runner=runner, every: float = REAP_EVERY_SECONDS, get_log=proving_log,
                  get_links=None) -> threading.Thread:
+    """Reap now, then every ``every`` seconds."""
     get_links = get_links or _links_for(get_runner, get_log)
 
     def loop():
+        global reap_error
         stop = threading.Event()
-        # The relay's list, right from the start: a restart may have missed a change.
+        # The relay's list, right from the start, even if the first reap
+        # fails: a restart may have missed a change.
         get_links().sync_quietly()
-        while not stop.wait(every):
+        while True:
             try:
                 if gone := reap_once(get_runner(), get_log(), get_links()):
                     log.info("reaped expired proving stacks: %s", ", ".join(gone))
-            except Exception:
+                reap_error = None
+            except Exception as err:
                 log.exception("reaping proving stacks failed")
+                reap_error = f"{type(err).__name__}: {str(err)[:200]}"
+            if stop.wait(every):
+                return
 
     t = threading.Thread(target=loop, name="proving-reaper", daemon=True)
     t.start()
@@ -332,7 +341,7 @@ class Admin:
         except Exception:
             log.exception("couldn't read link requests")
             asked = []
-        return {"daemon": r.daemon(), "reaped_at": reaped_at, "stacks": stacks, "past": past,
+        return {"daemon": r.daemon(), "reaped_at": reaped_at, "reap_error": reap_error, "stacks": stacks, "past": past,
                 # Links waiting for a person, on any stack.
                 "link_requests": asked,
                 "limits": {p.name: p.brokers.proving.max_stacks for p in self.cfg.profiles.values()

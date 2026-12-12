@@ -244,7 +244,12 @@ function TakeDown({ stack, onClose, onDone }: { stack: Stack; onClose: () => voi
 
 // ── the list ─────────────────────────────────────────────────────────────
 
-function DaemonCard({ daemon, reapedAt, stacks }: { daemon: ProvingDaemon; reapedAt: number | null; stacks: Stack[] }) {
+function DaemonCard({ daemon, reapedAt, reapError, stacks }: {
+  daemon: ProvingDaemon;
+  reapedAt: number | null;
+  reapError?: string | null;
+  stacks: Stack[];
+}) {
   if (!daemon.reachable) {
     return (
       <Card className={css.daemonCard}>
@@ -259,7 +264,15 @@ function DaemonCard({ daemon, reapedAt, stacks }: { daemon: ProvingDaemon; reape
     [daemon.rootless, daemon.rootless ? "Rootless, user proving" : "Not rootless: stacks won't start"],
     [daemon.limits, daemon.limits ? "Memory, CPU and process limits enforced" : "Can't enforce limits"],
     [daemon.ingress, daemon.ingress ? `Ingress up, ${stacks.filter((s) => s.urls.length).length} stacks routed` : "Ingress isn't running"],
-    [reapedAt != null, reapedAt != null ? `Reaper ran ${relativeAgo(new Date(reapedAt * 1000).toISOString())}` : "Reaper hasn't run since the brokers started"],
+    // Not yet run is fine (it runs as the brokers start); a failed pass isn't.
+    [
+      !reapError,
+      reapError
+        ? `Reaper failed: ${reapError}`
+        : reapedAt != null
+          ? `Reaper ran ${relativeAgo(new Date(reapedAt * 1000).toISOString())}`
+          : "Reaper starting",
+    ],
   ];
   const ok = checks.every(([good]) => good);
   return (
@@ -427,7 +440,7 @@ export function Proving() {
         </div>
       </div>
 
-      <DaemonCard daemon={data.daemon} reapedAt={data.reapedAt} stacks={data.stacks} />
+      <DaemonCard daemon={data.daemon} reapedAt={data.reapedAt} reapError={data.reapError} stacks={data.stacks} />
 
       {data.stacks.length === 0 ? (
         <Card className={css.empty}>
