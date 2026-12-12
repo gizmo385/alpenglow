@@ -158,8 +158,28 @@ including the assistant's.
 
 `sudo proving/docker ...` is plain `docker` pointed at the proving daemon,
 for looking around: `sudo proving/docker ps`, `sudo proving/docker stats`.
-The main daemon's `docker ps`, the dashboard and the ops agent don't show
-proving stacks or the proving ingress. The ingress's compose file is
+The main daemon's `docker ps` and the ops agent don't show proving stacks or
+the proving ingress.
+
+### On the dashboard
+
+The dashboard's **Proving** page lists every stack (who started it, when it
+expires, each service's state), with its logs, and Restart, +7 days and Take
+down. Admins can manage every stack there, the assistant's included. It
+never talks to the proving daemon itself: the dispatcher passes the page
+through to the brokers' `/proving` routes on their socket, with a key only
+the dispatcher and the brokers can make, and the brokers do the work with
+the same runner as above.
+
+The files of every `up` are kept in the dispatcher's database (from the
+broker, and from this command when it runs with the brokers' database
+settings, as `proving/proving` does), so a stack's code outlives the stack:
+its Files tab shows them, and for 30 days after it's taken down it stays
+under Recently taken down, to download or run again (with empty volumes,
+for whoever started it, within that agent's limit). The Activity tab is
+who did what to it. +7 days can move an expiry up to 30 days from now; a
+moved expiry is kept in the database, since a stack's network can't be
+relabelled, and the reaper honours it. The ingress's compose file is
 `ingress.compose.yaml`, not `compose.yaml`, so the dashboard doesn't list it
 as a service, never offers to restart or update it, and a plain
 `docker compose up` in this folder can't start it on the main daemon. Manage

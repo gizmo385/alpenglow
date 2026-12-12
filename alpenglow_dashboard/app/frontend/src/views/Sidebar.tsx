@@ -187,7 +187,6 @@ export function Sidebar({ services, meta, open = false, onNavigate }: SidebarPro
         >
           <FlaskIcon size={17} />
           <span className={styles.navLabel}>Proving</span>
-          <span className={styles.badge} title="1 waiting on you">1</span>
         </NavLink>
       </nav>
 

@@ -125,6 +125,45 @@ ALTER TABLE sessions ADD COLUMN IF NOT EXISTS applied_sha TEXT;
 ALTER TABLE sessions ADD COLUMN IF NOT EXISTS applied_commit TEXT;
 ALTER TABLE sessions ADD COLUMN IF NOT EXISTS applied_by TEXT;
 ALTER TABLE sessions ADD COLUMN IF NOT EXISTS applied_at TIMESTAMPTZ;
+-- Proving stacks (brokers/proving_log.py), written by the brokers: the files
+-- of every up, so a stack's code outlives the stack; what was done to each
+-- stack and by whom; and expiries someone moved later (+7 days).
+CREATE TABLE IF NOT EXISTS proving_snapshots (
+    id      BIGSERIAL PRIMARY KEY,
+    stack   TEXT NOT NULL,
+    owner   TEXT NOT NULL,
+    run_id  TEXT,
+    at      TIMESTAMPTZ NOT NULL,
+    files   JSONB NOT NULL,
+    bytes   BIGINT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS proving_snapshots_stack ON proving_snapshots (stack, at);
+CREATE TABLE IF NOT EXISTS proving_events (
+    id      BIGSERIAL PRIMARY KEY,
+    stack   TEXT NOT NULL,
+    at      TIMESTAMPTZ NOT NULL,
+    who     TEXT NOT NULL,
+    action  TEXT NOT NULL,
+    detail  TEXT NOT NULL DEFAULT '',
+    run_id  TEXT
+);
+CREATE INDEX IF NOT EXISTS proving_events_stack ON proving_events (stack, at);
+CREATE TABLE IF NOT EXISTS proving_expiry (
+    stack   TEXT PRIMARY KEY,
+    expires TIMESTAMPTZ NOT NULL,
+    set_by  TEXT,
+    set_at  TIMESTAMPTZ NOT NULL
+);
+-- The brokers' role may keep these, and nothing more of this database
+-- (create_brokers_role.sh makes the role; it may not exist yet).
+DO $$
+BEGIN
+    IF EXISTS (SELECT FROM pg_roles WHERE rolname = 'claude_brokers') THEN
+        GRANT SELECT, INSERT, UPDATE, DELETE ON proving_snapshots, proving_events, proving_expiry TO claude_brokers;
+        GRANT USAGE ON SEQUENCE proving_snapshots_id_seq, proving_events_id_seq TO claude_brokers;
+    END IF;
+END
+$$;
 """
 
 # More than this and the timeline says the rest is in SigNoz.

@@ -25,6 +25,9 @@ services:
       # The brokers' socket folder on the host, mounted read-only into the
       # egress proxies of agents with brokers. BROKER_SECRET comes from .env.
       BROKER_SOCKET_DIR: /var/lib/claude-brokers
+      # The same socket, for the dashboard's Proving page, which the
+      # dispatcher passes through to the brokers' /proving routes.
+      BROKERS_SOCKET: /run/brokers/broker.sock
       # Session agents' workspaces between replies (app/dispatcher/sessions.py).
       SESSIONS_PATH: /data/sessions
     volumes:
@@ -37,6 +40,8 @@ services:
       # The GitHub App's private key, for pull requests from sessions
       # (README "Pull requests"). Without app.pem in it, there are none.
       - /var/lib/claude-dispatcher/github:/run/github:ro
+      # The brokers' socket folder (the Proving page; see BROKERS_SOCKET).
+      - /var/lib/claude-brokers:/run/brokers:ro
     read_only: true
     cap_drop: [ALL]
     security_opt: [no-new-privileges]

@@ -40,6 +40,14 @@ def proxy_key(secret: str, agent: str) -> str:
     return _sign(secret, "proxy:" + agent)
 
 
+def dispatcher_key(secret: str) -> str:
+    """What the dispatcher sends as ``X-Dispatcher-Key`` to the brokers'
+    /proving routes, for the dashboard. Egress proxies only relay
+    /broker/<name>/mcp, and only the dispatcher and the brokers hold the
+    secret it comes from."""
+    return _sign(secret, "dispatcher")
+
+
 def _sign(secret: str, payload: str) -> str:
     return _b64(hmac.new(secret.encode(), payload.encode(), hashlib.sha256).digest())
 

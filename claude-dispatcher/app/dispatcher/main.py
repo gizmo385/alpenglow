@@ -35,6 +35,7 @@ from .jobs import CHANGES_MAX_BYTES, SITE, JobResult, Runner, SessionIO, new_run
 from .sessions import SESSION_ID, SessionFiles
 from .steps import Step
 from .store import MAX_STEPS, Run, Session, Store, now
+from .brokers import tokens as broker_tokens
 from .vikunja import Vikunja
 from .webhook import Trigger, html_to_text, parse, verify
 
@@ -759,12 +760,19 @@ def github_app() -> GitHubApp | None:
     return GitHubApp(app_id, key)
 
 
+# The dashboard's Proving page, passed through to the brokers, who hold the
+# proving daemon and the stacks' history (brokers/server.py, /proving).
+PROVING_PATH = re.compile(r"(stacks/[a-z][a-z0-9-]{0,29}(/(logs|files|restart|down|extend|run-again))?)?")
+PROVING_POSTS = ("restart", "down", "extend", "run-again")
+
+
 def create_app(
     dispatcher: Dispatcher | None = None, secret: str | None = None, runs_token: str | None = None,
-    discord_token: str | None = None,
+    discord_token: str | None = None, brokers_transport: httpx.AsyncBaseTransport | None = None,
+    broker_secret: str | None = None,
 ) -> FastAPI:
     state: dict = {"dispatcher": dispatcher, "secret": secret, "runs_token": runs_token, "discord_token": discord_token,
-                   "tasks": set()}
+                   "tasks": set(), "brokers_transport": brokers_transport, "broker_secret": broker_secret}
 
     @contextlib.asynccontextmanager
     async def lifespan(_app: FastAPI):
@@ -1052,6 +1060,38 @@ def create_app(
         if run is None:
             raise HTTPException(status_code=404)
         return run.to_json()
+
+    # ── proving stacks ──────────────────────────────────────────────────
+    # Relayed to the brokers' socket (BROKERS_SOCKET) with the dispatcher's
+    # key. Reads and changes alike need the runs token; the brokers check
+    # names and decide what may happen.
+
+    @app.api_route("/proving", methods=["GET"])
+    @app.api_route("/proving/{path:path}", methods=["GET", "POST"])
+    async def proving(request: Request, path: str = "") -> Response:
+        check_runs_auth(request)
+        if not PROVING_PATH.fullmatch(path) or (request.method == "POST") != path.endswith(PROVING_POSTS):
+            raise HTTPException(status_code=404)
+        transport = state["brokers_transport"]
+        if transport is None:
+            sock = os.environ.get("BROKERS_SOCKET", "")
+            if not sock or not os.path.exists(sock):
+                raise HTTPException(status_code=503, detail="the brokers' socket isn't mounted (BROKERS_SOCKET)")
+            transport = state["brokers_transport"] = httpx.AsyncHTTPTransport(uds=sock)
+        secret = state["broker_secret"] or os.environ.get("BROKER_SECRET", "")
+        if not secret:
+            raise HTTPException(status_code=503, detail="BROKER_SECRET isn't set")
+        body = await request.body() if request.method == "POST" else None
+        try:
+            async with httpx.AsyncClient(transport=transport, base_url="http://brokers", timeout=30) as client:
+                up = await client.request(
+                    request.method, "/proving" + (f"/{path}" if path else ""), params=request.query_params,
+                    content=body, headers={"x-dispatcher-key": broker_tokens.dispatcher_key(secret),
+                                           "content-type": "application/json"})
+        except httpx.HTTPError as err:
+            raise HTTPException(status_code=502, detail=f"the brokers didn't answer: {type(err).__name__}") from None
+        return Response(content=up.content, status_code=up.status_code,
+                        media_type=up.headers.get("content-type", "application/json"))
 
     return app
 

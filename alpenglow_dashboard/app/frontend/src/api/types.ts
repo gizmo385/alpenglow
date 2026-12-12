@@ -681,3 +681,90 @@ export interface DiscordLinks {
   linkDays: number;
   isAdmin: boolean;
 }
+
+// GET /api/proving — proving stacks (claude-dispatcher's brokers, proving/README.md).
+export interface ProvingService {
+  name: string;
+  image: string;
+  state: string; // Docker's: running, restarting, exited, created, ...
+  exitCode: number | null;
+  oomKilled: boolean;
+  startedAt: string | null;
+  finishedAt: string | null;
+  restarts: number;
+  url: string | null;
+  memory: number | null; // bytes
+  cpus: number | null;
+}
+export interface ProvingStack {
+  name: string;
+  owner: string; // "cli", "agent:<name>", ...
+  expires: number; // unix seconds
+  urls: string[];
+  services: ProvingService[];
+  working: string | null; // a change in progress
+  lastUp: string | null; // how the last up went, unless it simply worked
+  runId?: string | null; // the run that started it
+}
+export interface ProvingDaemon {
+  reachable: boolean;
+  error?: string;
+  rootless?: boolean;
+  limits?: boolean;
+  ingress?: boolean;
+  version?: string | null;
+  containers?: number | null;
+  images?: number | null;
+}
+export interface ProvingPast {
+  stack: string;
+  owner: string;
+  runId: string | null;
+  lastUp: string;
+  files: number;
+  goneAt: string | null;
+  how: string | null; // "down" | "expired"
+  who: string | null;
+  keptUntil: string;
+}
+export type ProvingOverview =
+  | { enabled: false }
+  | {
+      enabled: true;
+      daemon: ProvingDaemon;
+      reapedAt: number | null;
+      stacks: ProvingStack[];
+      past: ProvingPast[];
+      limits: Record<string, number>;
+    };
+export interface ProvingUp {
+  id: number;
+  owner: string;
+  runId: string | null;
+  at: string;
+  bytes: number;
+  files: number;
+}
+export interface ProvingEvent {
+  at: string;
+  who: string;
+  action: string; // up, restart, extend, down, expired, failed
+  detail: string;
+  runId: string | null;
+}
+export interface ProvingStackDetail {
+  stack: ProvingStack | null; // null: taken down, files kept
+  ups: ProvingUp[];
+  events: ProvingEvent[];
+  failed: string | null; // a Run again that failed
+}
+export interface ProvingFile {
+  path: string;
+  size: number;
+  text?: string;
+  b64?: string;
+  omitted?: boolean;
+}
+export interface ProvingFiles extends Omit<ProvingUp, "files"> {
+  files: ProvingFile[];
+}

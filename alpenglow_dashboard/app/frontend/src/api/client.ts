@@ -22,6 +22,9 @@ import type {
   HostCharts,
   Me,
   Overview,
+  ProvingFiles,
+  ProvingOverview,
+  ProvingStackDetail,
   SecuritySummary,
   ServiceSecurity,
   ServiceDetail,
@@ -178,6 +181,24 @@ export const api = {
       host,
     }),
   agentRun: (id: string) => request<AgentRunDetail>(`/api/agents/runs/${encodeURIComponent(id)}`),
+
+  // Proving stacks (through the claude-dispatcher)
+  proving: () => request<ProvingOverview>("/api/proving"),
+  provingStack: (name: string) => request<ProvingStackDetail>(`/api/proving/stacks/${encodeURIComponent(name)}`),
+  provingLogs: (name: string, service: string, lines = 200) =>
+    request<{ text: string }>(
+      `/api/proving/stacks/${encodeURIComponent(name)}/logs?service=${encodeURIComponent(service)}&lines=${lines}`,
+    ),
+  provingFiles: (name: string, snapshot?: number | null) =>
+    request<ProvingFiles>(
+      `/api/proving/stacks/${encodeURIComponent(name)}/files${snapshot != null ? `?snapshot=${snapshot}` : ""}`,
+    ),
+  provingAction: (name: string, action: "restart" | "extend" | "down" | "run-again", snapshot?: number | null) =>
+    mutate<{ detail?: string; expires?: number | null }>(
+      `/api/proving/stacks/${encodeURIComponent(name)}/${action}`,
+      "POST",
+      snapshot != null ? { snapshot } : {},
+    ),
 
   /** SSE log stream; caller owns the EventSource lifecycle. */
   logStream: (id: string) => new EventSource(`/api/services/${id}/logs`),

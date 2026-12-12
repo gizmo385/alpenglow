@@ -54,6 +54,9 @@ LABEL_SERVICE = "house.acbc.proving.service"
 # On the network: the images pulled for the stack that weren't here before,
 # comma-separated, so down can take them away again.
 LABEL_IMAGES = "house.acbc.proving.images"
+# On a container: the image as the compose file named it ("built here" for a
+# build), since the container itself is made from an image id.
+LABEL_IMAGE_REF = "house.acbc.proving.image"
 
 # Labels the proving ingress reads as Caddy config (`proving`), or that are
 # this module's own record. A container gets its image's labels, so an image
@@ -115,10 +118,14 @@ def connect(env):
                                timeout=900)
 
 
+# Owners that stand for a person: the command line on the server, and the
+# dashboard (a signed-in admin, through the dispatcher). They manage every
+# stack; an agent only its own.
+PEOPLE = ("cli", "dashboard")
+
+
 def may_manage(owner: str, stack_owner: str) -> bool:
-    """The command line (a person on the server) manages every stack; an
-    agent only its own."""
-    return owner == "cli" or owner == stack_owner
+    return owner in PEOPLE or owner == stack_owner
 
 
 class Runner:
@@ -199,6 +206,71 @@ class Runner:
                 out = [ln[:LINE_MAX] for ln in text.splitlines()[-lines:]]
                 return "\n".join(out) or f"{service} has written no logs."
         raise ProvingError(f"{name} has no service called {service}")
+
+    def describe(self, expiry=None) -> list[dict]:
+        """Every stack as data, for the dashboard: owner, expiry (``expiry``
+        maps a name to a later one someone set), its sites, and each
+        service's state and limits."""
+        expiry = expiry or {}
+        out = []
+        for name, s in sorted(self.stacks().items()):
+            services, urls = [], []
+            for c in sorted(self.containers(name), key=lambda c: c.labels.get(LABEL_SERVICE, "")):
+                attrs = c.attrs or {}
+                state = attrs.get("State") or {}
+                host_cfg = attrs.get("HostConfig") or {}
+                host = c.labels.get("proving", "").removeprefix("http://")
+                if host:
+                    urls.append(f"https://{host}")
+                services.append({
+                    "name": c.labels.get(LABEL_SERVICE, c.name),
+                    "image": c.labels.get(LABEL_IMAGE_REF) or (attrs.get("Config") or {}).get("Image") or "",
+                    "state": c.status,
+                    "exit_code": state.get("ExitCode"),
+                    "oom_killed": bool(state.get("OOMKilled")),
+                    "started_at": _iso(state.get("StartedAt")),
+                    "finished_at": _iso(state.get("FinishedAt")),
+                    "restarts": int(attrs.get("RestartCount") or 0),
+                    "url": f"https://{host}" if host else None,
+                    "memory": int(host_cfg.get("Memory") or 0) or None,
+                    "cpus": (int(host_cfg.get("NanoCpus") or 0) / 1e9) or None,
+                })
+            expires = max(s["expires"], int(expiry.get(name) or 0))
+            out.append({"name": name, "owner": s["owner"], "expires": expires, "urls": urls,
+                        "services": services, "working": self._working(name), "last_up": self._last(name)})
+        # Being started for the first time: nothing to read yet but how far it got.
+        for name, who in sorted(self.busy.items()):
+            if not any(st["name"] == name for st in out):
+                out.append({"name": name, "owner": who, "expires": 0, "urls": [], "services": [],
+                            "working": self._working(name) or "starting", "last_up": None})
+        return out
+
+    def _working(self, name: str) -> str | None:
+        """What a change to the stack is doing right now, if one is running."""
+        return (self.status.get(name) or ("", "working"))[1] if name in self.busy else None
+
+    def _last(self, name: str) -> str | None:
+        """How the last up or down went, unless it simply worked."""
+        found = self.status.get(name)
+        return found[1] if found and found[1] != "ready" and name not in self.busy else None
+
+    def daemon(self) -> dict:
+        """How the proving daemon is: reachable, rootless, enforcing limits,
+        and whether the ingress runs."""
+        try:
+            info = self.client.info()
+        except Exception as err:
+            return {"reachable": False, "error": _short(err)[:200]}
+        ingress = self._ingress()
+        return {
+            "reachable": True,
+            "rootless": "name=rootless" in (info.get("SecurityOptions") or []),
+            "limits": all(info.get(k) for k in ("MemoryLimit", "CpuCfsQuota", "PidsLimit")),
+            "ingress": bool(ingress) and getattr(ingress, "status", "running") == "running",
+            "version": info.get("ServerVersion"),
+            "containers": info.get("Containers"),
+            "images": info.get("Images"),
+        }
 
     # ── changing ────────────────────────────────────────────────────────
 
@@ -331,14 +403,18 @@ class Runner:
             names.append(c.labels.get(LABEL_SERVICE, c.name))
         return f"Restarted {', '.join(sorted(names)) or 'nothing'} in {name}."
 
-    def reap(self) -> list[str]:
+    def reap(self, expiry=None) -> list[str]:
         """Take down every stack past its expiry, and anything labelled for a
         stack that no longer exists (what a failed up or a crash left behind).
-        Returns the expired stacks' names."""
+        ``expiry`` maps a name to a later expiry someone set (+7 days on the
+        dashboard); a network's labels can't change. Returns the expired
+        stacks' names."""
         gone = []
         now = self.now()
+        expiry = expiry or {}
         for name, stack in self.stacks().items():
-            if not stack["expires"] or stack["expires"] >= now:
+            expires = max(stack["expires"], int(expiry.get(name) or 0))
+            if not stack["expires"] or expires >= now:
                 continue
             with self.guard:
                 if name in self.busy:
@@ -553,6 +629,7 @@ class Runner:
 
         s = self.settings
         labels = {**stack_labels, LABEL_SERVICE: svc.name,
+                  LABEL_IMAGE_REF: svc.image or f"built here ({svc.build.dockerfile})",
                   # So `docker compose -p proving-<name> ps` and the dashboard group it.
                   "com.docker.compose.project": f"proving-{name}", "com.docker.compose.service": svc.name}
         endpoints = {net_name: self.client.api.create_endpoint_config(aliases=[svc.name, *svc.aliases])}
@@ -588,6 +665,13 @@ class Runner:
             log_config=docker.types.LogConfig(type="json-file", config={"max-size": "10m", "max-file": "3"}),
             dns=list(s.dns) or None,
         )
+
+
+def _iso(value) -> str | None:
+    """Docker's zero time means never."""
+    if not value or str(value).startswith("0001-"):
+        return None
+    return str(value)
 
 
 def _quietly(action) -> None:
