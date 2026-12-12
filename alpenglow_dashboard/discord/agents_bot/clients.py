@@ -59,6 +59,13 @@ class Dispatcher:
         body = await self._call("POST", "/runs", json=payload)
         return body["id"]
 
+    async def route(self, request: str) -> dict:
+        """Which agent should answer a question, for a mention of the bot:
+        ``{agent, confident, candidates, reason, request}``. ``agent`` is None
+        when nothing fits; ``request`` is the question without an ``agent:``
+        prefix. It only picks: nothing starts until ``start``."""
+        return await self._call("POST", "/route", json={"request": request}, timeout=90)
+
     async def session(self, session_id: str) -> dict:
         """A conversation: ``session`` (with ``pr_number``/``pr_url``), its
         ``runs`` oldest first, and whether ``pull_requests`` can work for it."""

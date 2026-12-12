@@ -28,12 +28,18 @@ allows it and continues the conversation. Once a pull request is merged, the
 dispatcher starts the repo copy over from main, so the next diff and pull
 request hold only what came after.
 
+A message in a text channel that starts by mentioning the bot is a question
+for whichever agent the dispatcher's router picks (POST /route): started at
+once as whoever asked when the router is sure, otherwise a button per likely
+agent and Other… for the Run modal.
+
 Nobody is pinged, except whoever sent a turn when a site is held for them.
 """
 
 from __future__ import annotations
 
 import asyncio
+import contextlib
 import io
 import logging
 import re
@@ -57,6 +63,10 @@ SITE_PREFIX = "agents:site:"  # agents:site:<allow|deny|retry>:<run id>:<hold in
 SITE_ID = re.compile(r"(allow|deny|retry):([0-9a-f]{12}):(\d{1,3})")
 LINK_PREFIX = "agents:link:"  # agents:link:<allow|deny>:<run id>:<link id>
 LINK_ID = re.compile(r"(allow|deny):([0-9a-f]{12}):(\d{1,12})")
+ROUTE_PREFIX = "agents:route:"  # agents:route:<agent>, or * for the Run modal
+REROUTE_PREFIX = "agents:reroute:"  # agents:reroute:<run id>
+AGENT = re.compile(r"[a-z0-9][a-z0-9_-]{0,63}")
+LOOKING = "👀"
 PROMPT_MAX = 4000
 RUN_LINK = re.compile(r"/agents/runs/([0-9a-f]{12})$")
 SESSION_ID = re.compile(r"[0-9a-f]{12}")
@@ -68,9 +78,30 @@ def link_view(cfg: Config) -> discord.ui.View:
     return view
 
 
-def run_view(cfg: Config, run_id: str, pr_label: str | None = None, session_id: str | None = None,
-             apply: bool = False) -> discord.ui.View:
+def reroute_button(run_id: str) -> discord.ui.Button:
+    """On a run a mention started: the Run modal with the same question, to
+    ask another agent."""
+    return discord.ui.Button(label="Wrong agent?", style=discord.ButtonStyle.secondary,
+                             custom_id=f"{REROUTE_PREFIX}{run_id}")
+
+
+def route_view(candidates: list[str]) -> discord.ui.View:
+    """A button per agent the router thought likely, and Other… for the Run
+    modal."""
     view = discord.ui.View(timeout=None)
+    for name in candidates[:4]:
+        view.add_item(discord.ui.Button(label=name, style=discord.ButtonStyle.primary,
+                                        custom_id=f"{ROUTE_PREFIX}{name}"))
+    view.add_item(discord.ui.Button(label="Other…", style=discord.ButtonStyle.secondary,
+                                    custom_id=f"{ROUTE_PREFIX}*"))
+    return view
+
+
+def run_view(cfg: Config, run_id: str, pr_label: str | None = None, session_id: str | None = None,
+             apply: bool = False, reroute: bool = False) -> discord.ui.View:
+    view = discord.ui.View(timeout=None)
+    if reroute:
+        view.add_item(reroute_button(run_id))
     if pr_label and session_id:
         view.add_item(discord.ui.Button(label=pr_label, style=discord.ButtonStyle.primary,
                                         custom_id=f"{PR_PREFIX}{session_id}"))
@@ -112,10 +143,12 @@ def hold_view(run_id: str, index: int, state: str | None) -> discord.ui.View | N
     return None
 
 
-def conversation_view(cfg: Config, run_id: str) -> discord.ui.View:
+def conversation_view(cfg: Config, run_id: str, reroute: bool = False) -> discord.ui.View:
     """The thread's first message: a link to the conversation on the
     dashboard, which is also how the bot finds the session again."""
     view = discord.ui.View(timeout=None)
+    if reroute:
+        view.add_item(reroute_button(run_id))
     view.add_item(discord.ui.Button(label="Dashboard", url=f"{cfg.public_url}/agents/runs/{run_id}"))
     return view
 
@@ -342,12 +375,14 @@ class AgentsBot(discord.Client):
                                    asker=interaction.user))
 
     async def follow_run(self, message, run_id: str, agent: str, request: str, session_id: str | None = None,
-                         asker: discord.abc.User | None = None) -> None:
+                         asker: discord.abc.User | None = None, quote: bool | None = None,
+                         reroute: bool = False) -> None:
         """Keep the run's message up to date until it's answered. In a
         conversation the question isn't quoted (it's the message above), and
-        the answer brings the changes so far and the pull request button."""
-        quote = session_id is None
-        view = run_view(self.cfg, run_id)
+        the answer brings the changes so far and the pull request button.
+        Neither is it for a mention, whose answer replies to the question."""
+        quote = session_id is None if quote is None else quote
+        view = run_view(self.cfg, run_id, reroute=reroute)
 
         # An InteractionMessage (the fallback) can't set suppress; its embeds
         # were already suppressed when it was sent.
@@ -481,13 +516,25 @@ class AgentsBot(discord.Client):
         return found
 
     async def on_message(self, message: discord.Message) -> None:
-        """A message in a conversation's thread is the next turn."""
-        if message.author.bot or not isinstance(message.channel, discord.Thread):
+        """A message in a conversation's thread is the next turn, and a
+        message in a text channel that starts by mentioning the bot is a
+        question for whichever agent the router picks."""
+        if message.author.bot:
+            return
+        if isinstance(message.channel, discord.TextChannel):
+            question = self.mention_question(message)
+            if question is not None:
+                await self.on_mention(message, question)
+            return
+        if not isinstance(message.channel, discord.Thread):
             return
         conv = await self.conversation(message.channel)
         if conv is None:
+            if self.mentions_me(message):
+                await message.reply("Mention me in a text channel to ask an agent: conversations open a thread "
+                                    "there.", mention_author=False, allowed_mentions=NO_MENTIONS, delete_after=60)
             return
-        text = (message.content or "").strip()
+        text = self.without_mention(message.content or "").strip()
         if not text:
             return
         person = await self.identities.lookup(message.author.id)
@@ -513,6 +560,152 @@ class AgentsBot(discord.Client):
         reply = await message.reply(live[0], mention_author=False, suppress_embeds=True, allowed_mentions=NO_MENTIONS)
         self.spawn(self.follow_run(reply, run_id, conv.agent, text, session_id=conv.session_id,
                                    asker=message.author))
+
+    # ── mentions ────────────────────────────────────────────────────────
+
+    def _mention(self) -> re.Pattern | None:
+        if self.user is None:
+            return None
+        return re.compile(rf"\s*<@!?{self.user.id}>\s*", re.S)
+
+    def mentions_me(self, message) -> bool:
+        pattern = self._mention()
+        return bool(pattern and pattern.match(message.content or ""))
+
+    def without_mention(self, text: str) -> str:
+        pattern = self._mention()
+        return pattern.sub("", text, count=1) if pattern and pattern.match(text) else text
+
+    def mention_question(self, message) -> str | None:
+        """The question in a message that starts by mentioning the bot, with
+        the message it replies to quoted above it (like Ask an agent), or
+        None if it doesn't start with a mention. A mention anywhere else in
+        a message is just talk, and starts nothing."""
+        if not self.mentions_me(message):
+            return None
+        question = self.without_mention(message.content or "").strip()
+        ref = getattr(message, "reference", None)
+        replied = getattr(ref, "resolved", None) if ref is not None else None
+        if isinstance(replied, discord.Message) and (replied.content or "").strip():
+            quoted = "\n".join(f"> {line}" for line in replied.content.splitlines())
+            question = f"From {replied.author.display_name}:\n{quoted}"[: PROMPT_MAX - 500] + "\n\n" + question
+        return question[:PROMPT_MAX]
+
+    async def on_mention(self, message, question: str) -> None:
+        """Ask the router which agent should take it. Confident: start it now
+        as the person who asked, replying to their message. Otherwise a
+        button for each likely agent, and Other… for the Run modal."""
+        person = await self.identities.lookup(message.author.id)
+        if person is None or not person.is_admin:
+            why = ("Link your Discord account on the dashboard to ask agents." if person is None
+                   else f"{person.user} isn't in the dashboard's admin group, so it can't ask agents.")
+            await message.reply(why, view=link_view(self.cfg), mention_author=False, allowed_mentions=NO_MENTIONS,
+                                delete_after=60)
+            return
+        if not question.strip():
+            await message.reply("Ask me something after the mention, like \"why did immich restart last night?\". "
+                                "Start with an agent's name and a colon (`ops: …`) to pick the agent yourself.",
+                                mention_author=False, allowed_mentions=NO_MENTIONS)
+            return
+        with contextlib.suppress(discord.HTTPException):
+            await message.add_reaction(LOOKING)
+        try:
+            decision = await self.dispatcher.route(question)
+        except DispatcherError as err:
+            why = "routing is off" if err.status == 404 else err.detail
+            await message.reply(f"Couldn't pick an agent for this ({why}). Pick one:", view=route_view([]),
+                                mention_author=False, allowed_mentions=NO_MENTIONS, suppress_embeds=True)
+            return
+        finally:
+            if self.user is not None:
+                with contextlib.suppress(discord.HTTPException):
+                    await message.remove_reaction(LOOKING, self.user)
+        agent = decision.get("agent")
+        request = (decision.get("request") or question).strip()
+        log.info("%s (%s) mentioned the bot: routed to %s (confident=%s, %s)", person.user, message.author.id,
+                 agent, decision.get("confident"), decision.get("backend"))
+        if isinstance(agent, str) and AGENT.fullmatch(agent) and decision.get("confident"):
+            await self.start_from_message(message, person, agent, request)
+            return
+        candidates = [c for c in decision.get("candidates") or [] if isinstance(c, str) and AGENT.fullmatch(c)]
+        await message.reply(render.route_question(candidates, decision.get("reason")), view=route_view(candidates),
+                            mention_author=False, allowed_mentions=NO_MENTIONS, suppress_embeds=True)
+
+    async def start_from_message(self, message, person: Person, agent: str, request: str) -> None:
+        """start_run, for a mention: the same run, started as the person who
+        asked, answering as a reply to their message (there's no interaction
+        to answer). A conversation's thread opens off that reply."""
+        try:
+            info = next((a for a in await self.dispatcher.agents() if a.get("name") == agent), None)
+            run_id = await self.dispatcher.start(agent, request, person.user)
+        except DispatcherError as err:
+            await message.reply(f"{agent} didn't start: {err.detail}", mention_author=False,
+                                allowed_mentions=NO_MENTIONS)
+            return
+        log.info("%s (%s) started %s run %s from a mention", person.user, message.author.id, agent, run_id)
+        if not (info and info.get("sessions")):
+            live, _ = render.run_messages(agent, request, {"status": "queued"}, [], quote=False)
+            sent = await message.reply(live[0], view=run_view(self.cfg, run_id, reroute=True), mention_author=False,
+                                       suppress_embeds=True, allowed_mentions=NO_MENTIONS)
+            self.spawn(self.follow_run(sent, run_id, agent, request, quote=False, reroute=True))
+            return
+        starter = await message.reply(render.starter(agent, request), view=conversation_view(self.cfg, run_id, True),
+                                      mention_author=False, suppress_embeds=True, allowed_mentions=NO_MENTIONS)
+        try:
+            run = await self.dispatcher.run(run_id)
+            thread = await starter.create_thread(name=render.thread_name(request), auto_archive_duration=1440)
+        except (DispatcherError, discord.HTTPException) as err:
+            log.warning("run %s: couldn't open its thread: %s", run_id, err)
+            await message.reply("Couldn't open a thread for this conversation. It's still running on the dashboard.",
+                                mention_author=False, allowed_mentions=NO_MENTIONS)
+            return
+        self.threads[thread.id] = Conversation(str(run.get("session_id")), agent)
+        live, _ = render.run_messages(agent, request, {"status": "queued"}, [], quote=False)
+        first = await thread.send(live[0], suppress_embeds=True, allowed_mentions=NO_MENTIONS)
+        self.spawn(self.follow_run(first, run_id, agent, request, session_id=run.get("session_id"),
+                                   asker=message.author))
+
+    async def routed_question(self, interaction: discord.Interaction) -> str | None:
+        """The question behind a route button: the mention its message
+        replies to, read again (custom ids are too short to carry it)."""
+        ref = getattr(interaction.message, "reference", None)
+        channel = interaction.channel
+        if ref is None or ref.message_id is None or channel is None or not hasattr(channel, "fetch_message"):
+            return None
+        try:
+            original = await channel.fetch_message(ref.message_id)
+        except discord.HTTPException:
+            return None
+        question = self.mention_question(original)
+        return question.strip() if question and question.strip() else None
+
+    async def route_clicked(self, interaction: discord.Interaction, target: str) -> None:
+        if await self.allowed(interaction) is None:
+            return
+        question = await self.routed_question(interaction)
+        if question is None:
+            await interaction.response.send_message("Couldn't find the question (was it deleted?). Use /agents run.",
+                                                    ephemeral=True)
+            return
+        if target == "*":
+            await self.open_run_modal(interaction, prefill=question)
+            return
+        await self.start_run(interaction, target, question)
+        if interaction.message is not None:
+            with contextlib.suppress(discord.HTTPException):
+                await interaction.message.edit(content=f"Sent to {target}.", view=None)
+
+    async def reroute_clicked(self, interaction: discord.Interaction, run_id: str) -> None:
+        """Wrong agent? on a routed run: the Run modal with its question.
+        The first run carries on; this starts another."""
+        if await self.allowed(interaction) is None:
+            return
+        try:
+            request = (await self.dispatcher.run(run_id)).get("request") or ""
+        except DispatcherError as err:
+            await interaction.response.send_message(f"Couldn't load that run: {err.detail}", ephemeral=True)
+            return
+        await self.open_run_modal(interaction, prefill=request[:PROMPT_MAX])
 
     async def models_here(self, interaction: discord.Interaction) -> list[str]:
         """The models the conversation in this thread may switch to."""
@@ -697,6 +890,16 @@ class AgentsBot(discord.Client):
         if interaction.type != discord.InteractionType.component:
             return
         custom_id = (interaction.data or {}).get("custom_id", "")
+        if custom_id.startswith(ROUTE_PREFIX):
+            target = custom_id.removeprefix(ROUTE_PREFIX)
+            if target == "*" or AGENT.fullmatch(target):
+                await self.route_clicked(interaction, target)
+            return
+        if custom_id.startswith(REROUTE_PREFIX):
+            run_id = custom_id.removeprefix(REROUTE_PREFIX)
+            if SESSION_ID.fullmatch(run_id):
+                await self.reroute_clicked(interaction, run_id)
+            return
         if custom_id.startswith(SITE_PREFIX):
             if m := SITE_ID.fullmatch(custom_id.removeprefix(SITE_PREFIX)):
                 await self.site_clicked(interaction, m.group(1), m.group(2), int(m.group(3)))

@@ -522,3 +522,194 @@ async def test_applying_posts_the_commit_and_what_to_restart():
     content = sent[0][0]
     assert "`4b825dc642cb`" in content and "Restart [linkwarden](<https://acbc.house/services/linkwarden>)" in content
     assert content.startswith("Applied to the server's checkout as `4b825dc642cb`: `linkwarden/compose.yaml`.")
+
+
+# ── mentions ────────────────────────────────────────────────────────────────
+
+from agents_bot.bot import REROUTE_PREFIX, ROUTE_PREFIX  # noqa: E402
+from agents_bot.clients import DispatcherError  # noqa: E402
+
+BOT_ID = 99
+
+
+class MentionChannel(discord.TextChannel):
+    """Just enough of a text channel for a mention."""
+
+    def __init__(self, messages=None):
+        self.id = 5
+        self.__dict__["messages"] = messages or {}
+
+    async def fetch_message(self, message_id):
+        return self.__dict__["messages"][message_id]
+
+
+class Sent:
+    def __init__(self, content, kw, channel):
+        self.content, self.kw, self.channel, self.id = content, kw, channel, 2
+        self.threads = []
+
+    async def create_thread(self, name, auto_archive_duration):
+        thread = types.SimpleNamespace(id=77, name=name, sent=[])
+
+        async def send(content=None, **kw):
+            thread.sent.append((content, kw))
+            return types.SimpleNamespace(id=78, channel=thread)
+
+        thread.send = send
+        self.threads.append(thread)
+        return thread
+
+
+class Mention:
+    def __init__(self, content, channel=None, author_id=42, reference=None):
+        self.id = 1
+        self.content = content
+        self.channel = channel or MentionChannel()
+        self.author = types.SimpleNamespace(id=author_id, bot=False, display_name="chris")
+        self.reference = reference
+        self.replies: list[Sent] = []
+        self.reactions: list[str] = []
+
+    async def reply(self, content=None, **kw):
+        sent = Sent(content, kw, self.channel)
+        self.replies.append(sent)
+        return sent
+
+    async def add_reaction(self, emoji):
+        self.reactions.append(emoji)
+
+    async def remove_reaction(self, emoji, user):
+        self.reactions.remove(emoji)
+
+
+class RoutingDispatcher(FakeDispatcher):
+    def __init__(self, decision=None, error=None):
+        super().__init__()
+        self.decision = decision
+        self.error = error
+        self.routed = []
+
+    async def route(self, request):
+        self.routed.append(request)
+        if self.error:
+            raise self.error
+        return {"request": request, "reason": "", **self.decision}
+
+    async def run(self, run_id):
+        return {"id": run_id, "profile": "assistant", "session_id": "abcdef012345", "status": "queued",
+                "request": "why did it restart?"}
+
+
+def mention_bot(person, decision=None, error=None):
+    b = AgentsBot(CFG, RoutingDispatcher(decision, error), FakeIdentities(person))
+    b._connection.user = types.SimpleNamespace(id=BOT_ID)
+    spawned = []
+    b.spawn = lambda coro: (spawned.append(coro), coro.close())
+    return b, spawned
+
+
+CHRIS = Person("chris@acbc.house", is_admin=True)
+
+
+async def test_a_confident_mention_starts_the_agent_as_whoever_asked():
+    b, spawned = mention_bot(CHRIS, {"agent": "upgrade", "confident": True, "candidates": ["upgrade"]})
+    msg = Mention(f"<@{BOT_ID}> is the new immich safe?")
+    await b.on_message(msg)
+    assert b.dispatcher.routed == ["is the new immich safe?"]
+    assert b.dispatcher.started == [("upgrade", "is the new immich safe?", "chris@acbc.house", None)]
+    (reply,) = msg.replies
+    assert reply.content == "-# upgrade · ◌ *waiting for a slot*"  # replies to the question, so not quoted
+    ids = [c.custom_id for c in reply.kw["view"].children if c.custom_id]
+    assert ids[0] == f"{REROUTE_PREFIX}run1" and len(spawned) == 1
+    assert msg.reactions == []  # 👀 while routing, then taken off
+
+
+async def test_a_confident_mention_of_a_conversation_agent_opens_a_thread():
+    b, spawned = mention_bot(CHRIS, {"agent": "assistant", "confident": True, "candidates": ["assistant"]})
+    msg = Mention(f"<@!{BOT_ID}>  add a healthcheck to freshrss")
+    await b.on_message(msg)
+    (starter,) = msg.replies
+    assert starter.content.startswith("add a healthcheck to freshrss\n-# assistant")
+    (thread,) = starter.threads
+    assert b.threads[77] == Conversation("abcdef012345", "assistant") and len(spawned) == 1
+    assert [c.label for c in starter.kw["view"].children] == ["Wrong agent?", "Dashboard"]
+
+
+async def test_an_unsure_mention_asks_with_a_button_per_candidate():
+    b, spawned = mention_bot(CHRIS, {"agent": "ops", "confident": False, "candidates": ["ops", "assistant"],
+                                     "reason": "Could be <@123> either"})
+    msg = Mention(f"<@{BOT_ID}> what's using the disk?")
+    await b.on_message(msg)
+    assert b.dispatcher.started == [] and spawned == []
+    (reply,) = msg.replies
+    assert reply.content.startswith("Which agent should take this?")
+    assert [c.custom_id for c in reply.kw["view"].children] == [f"{ROUTE_PREFIX}ops", f"{ROUTE_PREFIX}assistant",
+                                                                f"{ROUTE_PREFIX}*"]
+    assert reply.kw["allowed_mentions"].to_dict() == discord.AllowedMentions.none().to_dict()
+
+
+async def test_no_fit_and_router_errors_offer_the_modal():
+    b, _ = mention_bot(CHRIS, {"agent": None, "confident": False, "candidates": []})
+    msg = Mention(f"<@{BOT_ID}> thanks!")
+    await b.on_message(msg)
+    assert "didn't look like a job" in msg.replies[0].content
+    assert [c.custom_id for c in msg.replies[0].kw["view"].children] == [f"{ROUTE_PREFIX}*"]
+    b, _ = mention_bot(CHRIS, error=DispatcherError(404, "routing is off"))
+    msg = Mention(f"<@{BOT_ID}> why?")
+    await b.on_message(msg)
+    assert "routing is off" in msg.replies[0].content and b.dispatcher.started == [] and msg.reactions == []
+
+
+async def test_strangers_and_passing_mentions_start_nothing():
+    b, _ = mention_bot(None, {"agent": "ops", "confident": True, "candidates": ["ops"]})
+    msg = Mention(f"<@{BOT_ID}> why?")
+    await b.on_message(msg)
+    assert b.dispatcher.routed == [] and "Link your Discord account" in msg.replies[0].content
+    b, _ = mention_bot(CHRIS, {"agent": "ops", "confident": True, "candidates": ["ops"]})
+    msg = Mention(f"ask <@{BOT_ID}> about it later")
+    await b.on_message(msg)
+    assert b.dispatcher.routed == [] and msg.replies == []
+
+
+async def test_a_mention_replying_to_a_message_quotes_it():
+    b, _ = mention_bot(CHRIS, {"agent": "ops", "confident": True, "candidates": ["ops"]})
+    replied = discord.Message.__new__(discord.Message)
+    replied.content = "immich is down again"
+    replied.author = types.SimpleNamespace(display_name="adam")
+    msg = Mention(f"<@{BOT_ID}> why?", reference=types.SimpleNamespace(resolved=replied, message_id=3))
+    await b.on_message(msg)
+    assert b.dispatcher.routed == ["From adam:\n> immich is down again\n\nwhy?"]
+
+
+async def test_route_buttons_start_the_picked_agent_with_the_question_read_again():
+    b, _ = mention_bot(CHRIS, {"agent": "ops", "confident": False, "candidates": ["upgrade"]})
+    original = Mention(f"<@{BOT_ID}> is the new immich safe?")
+    channel = MentionChannel({1: original})
+    i = interaction()
+    i.channel = channel
+    edits = []
+
+    async def edit(**kw):
+        edits.append(kw)
+
+    i.message = types.SimpleNamespace(reference=types.SimpleNamespace(message_id=1), edit=edit)
+    i.data = {"custom_id": f"{ROUTE_PREFIX}upgrade"}
+    i.type = discord.InteractionType.component
+    started = []
+
+    async def start_run(interaction, agent, request, model=None):
+        started.append((agent, request))
+
+    b.start_run = start_run
+    await b.on_interaction(i)
+    assert started == [("upgrade", "is the new immich safe?")] and edits == [{"content": "Sent to upgrade.", "view": None}]
+
+
+async def test_wrong_agent_opens_the_modal_with_the_question():
+    b, _ = mention_bot(CHRIS, {})
+    i = interaction()
+    i.data = {"custom_id": f"{REROUTE_PREFIX}abcdef012345"}
+    i.type = discord.InteractionType.component
+    await b.on_interaction(i)
+    assert isinstance(i.response.modal, RunModal)
+    assert i.response.modal.prompt.default == "why did it restart?"
