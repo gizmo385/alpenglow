@@ -184,19 +184,20 @@ Once, in this order:
    stores goes under `/var/lib/proving`. To cap it, make that a filesystem of
    its own before the next step. On ZFS, a zvol formatted as ext4 is the
    safe choice, because Docker's layered storage works on ext4 in every
-   setup (`zpool list` names your pool):
+   setup. It goes on `rpool`, the non-RAID drive, since nothing in a proving
+   stack is worth keeping:
 
    ```sh
-   sudo zfs create -V 50G <pool>/proving
-   sudo mkfs.ext4 /dev/zvol/<pool>/proving
+   sudo zfs create -V 50G rpool/proving
+   sudo mkfs.ext4 /dev/zvol/rpool/proving
    sudo mkdir -p /var/lib/proving
-   echo '/dev/zvol/<pool>/proving /var/lib/proving ext4 defaults,nofail,x-systemd.requires=zfs-volumes.target 0 2' | sudo tee -a /etc/fstab
+   echo '/dev/zvol/rpool/proving /var/lib/proving ext4 defaults,nofail,x-systemd.requires=zfs-volumes.target 0 2' | sudo tee -a /etc/fstab
    sudo systemctl daemon-reload && sudo mount /var/lib/proving
    ```
 
-   To grow it later: `sudo zfs set volsize=100G <pool>/proving`, then
-   `sudo resize2fs /dev/zvol/<pool>/proving`. A plain dataset
-   (`sudo zfs create -o quota=50G -o mountpoint=/var/lib/proving <pool>/proving`)
+   To grow it later: `sudo zfs set volsize=100G rpool/proving`, then
+   `sudo resize2fs /dev/zvol/rpool/proving`. A plain dataset
+   (`sudo zfs create -o quota=50G -o mountpoint=/var/lib/proving rpool/proving`)
    is simpler but untested here with rootless Docker. Either way, after
    setup `sudo proving/docker info` should name `overlay2` or `overlayfs`
    as the storage driver; `vfs` means the filesystem doesn't support
