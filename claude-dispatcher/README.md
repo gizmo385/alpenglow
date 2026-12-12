@@ -202,7 +202,7 @@ How a job reaches them, and what stops it doing more:
   or match on the shapes redaction hides (`password=`, `token:`, `Bearer …`, a
   URL's password), so a run can't easily guess a hidden value one character at
   a time. Each call is logged by the brokers with its run and arguments.
-- The dispatcher refuses to load an agent with brokers that has egress hosts,
+- The dispatcher refuses to load an agent with the read-only brokers that has egress hosts,
   a tool that writes or fetches (WebFetch, WebSearch, Bash, Write, Edit), or a
   Vikunja trigger, and its jobs can't start subagents. Their answers show links
   as plain text, so a reply can't carry data out in a link.
@@ -212,6 +212,19 @@ a run can still guess a bare hidden value with `CONTAINS` if it knows the text
 around it (slowly, within its 60 calls), and a job can forge telemetry under another service's name, which an agent with
 the SigNoz broker could later read as that service's logs. Treat ops answers as
 leads to check, not facts.
+
+### The proving broker
+
+The same service also serves the proving broker
+(`app/dispatcher/brokers/proving.py`): agents granted it can start, check on
+and take down proving stacks, throwaway trials at
+`https://<name>.proving.acbc.house`, and it reaps expired ones every ten
+minutes. Proving stacks don't run on the main daemon. They run on a rootless
+Docker daemon of their own, which the brokers reach through the `proving-api`
+service in `compose.yaml`, a filtered proxy in front of that daemon's socket.
+The brokers' access to the main daemon stays as it was: list, inspect and
+logs. See [../proving/README.md](../proving/README.md) for what a stack may
+do and the host setup it needs first.
 
 ### Setup
 
@@ -227,7 +240,9 @@ cp .brokers_env.example .brokers_env && chmod 600 .brokers_env
 Then set `BROKER_SECRET` (`openssl rand -hex 32`) to the same value in `.env`
 and `.brokers_env`, `BROKERS_UID` (`id -u claude-brokers`) in `.env`, and the
 role's password as `PGPASSWORD` in `.brokers_env`, and run
-`sudo docker compose up -d --build`.
+`sudo docker compose up -d --build`. For the proving broker, also set
+`PROVING_DNS` in `.brokers_env` and do the host setup in
+[../proving/README.md](../proving/README.md) first.
 
 ## Models
 

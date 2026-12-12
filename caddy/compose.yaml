@@ -27,6 +27,10 @@ services:
       - caddy_config:/config
       # Access log for CrowdSec (see the access_file logger in conf/Caddyfile).
       - /var/log/caddy:/var/log/caddy
+      # The proving ingress's unix socket (../proving/README.md). The ingress
+      # runs on another Docker daemon, so there's no network to it. The
+      # folder is made by proving/setup-host.sh, which has to run first.
+      - /var/lib/proving/ingress:/run/proving-ingress:ro
 
   caddy-edge:
     build: .

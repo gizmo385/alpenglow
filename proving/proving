@@ -1,0 +1,15 @@
+#!/bin/sh
+# The proving command, for a person on the server: the same checks and runner
+# the agents' proving broker uses (claude-dispatcher/app/dispatcher/proving),
+# run in the brokers image with the folder you're in mounted read-only.
+#
+#   sudo proving/proving check            in a folder with a compose.yaml
+#   sudo proving/proving up [--ttl-days 7]
+#   sudo proving/proving ls | logs NAME SERVICE | restart NAME | down NAME
+#
+# A stack's name is its folder's name unless you pass --name.
+set -eu
+REPO=$(cd "$(dirname "$0")/.." && pwd)
+exec docker compose -f "$REPO/claude-dispatcher/compose.yaml" run --rm --no-deps -T \
+  -v "$PWD:/stack/$(basename "$PWD"):ro" -w "/stack/$(basename "$PWD")" \
+  --entrypoint /app/.venv/bin/python brokers -m dispatcher.proving "$@"

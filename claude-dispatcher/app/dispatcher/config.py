@@ -40,13 +40,15 @@ OUTPUT_KEYS = {"vikunja"}
 VIKUNJA_OUTPUT_KEYS = {"buckets", "verdicts"}
 BUCKET_KEYS = {"working", "replied"}
 INPUTS_KEYS = {"repo"}
-BROKER_KEYS = {"signoz", "docker"}
+BROKER_KEYS = {"signoz", "docker", "proving"}
 SIGNOZ_KEYS = {"allow", "services", "metrics", "max_hours"}
 DOCKER_KEYS = {"allow", "containers", "log_lines"}
+PROVING_KEYS = {"allow", "max_stacks", "ttl_days"}
 # The tools each broker has; a grant's `allow` picks from these.
 SIGNOZ_TOOLS = ("services", "logs", "traces", "metric_names", "metrics")
 SIGNOZ_METRIC_TOOLS = {"metric_names", "metrics"}
 DOCKER_TOOLS = ("containers", "inspect", "logs")
+PROVING_TOOLS = ("up", "ps", "logs", "restart", "down")
 REPO_KEYS = {"name", "ref", "paths"}
 
 # Names its containers, networks and run tokens.
@@ -95,13 +97,36 @@ class DockerGrant:
 
 
 @dataclass(frozen=True)
+class ProvingGrant:
+    """Start, look at and take down proving stacks (brokers/proving.py): a
+    compose file run as https://<name>.proving.acbc.house. Only its own
+    stacks, and only within the proving rules (dispatcher/proving)."""
+
+    # Which of the broker's tools it may call: up, ps, logs, restart, down.
+    allow: tuple[str, ...] = ()
+    max_stacks: int = 3  # how many it may have at once
+    ttl_days: int = 7  # how long a stack lives after its last up
+
+
+# The brokers that only read what's on the server. An agent with any of them
+# is assumed prompt-injected and kept from sending anything out
+# (_check_broker_agent).
+READ_BROKERS = ("signoz", "docker")
+
+
+@dataclass(frozen=True)
 class Brokers:
     signoz: SignozGrant | None = None
     docker: DockerGrant | None = None
+    proving: ProvingGrant | None = None
 
     @property
     def names(self) -> tuple[str, ...]:
-        return tuple(n for n in ("signoz", "docker") if getattr(self, n) is not None)
+        return tuple(n for n in ("signoz", "docker", "proving") if getattr(self, n) is not None)
+
+    @property
+    def read_names(self) -> tuple[str, ...]:
+        return tuple(n for n in self.names if n in READ_BROKERS)
 
     def allows(self, broker: str, tool: str) -> bool:
         grant = getattr(self, broker, None)
@@ -162,10 +187,10 @@ class Profile:
     @property
     def approvals(self) -> bool:
         """Whether sites it was refused can be approved from a run's page, for
-        that conversation. Not for agents with brokers: a site would be a way
-        to send out what they read. And only one run at a time, since every
+        that conversation. Not for agents with the read-only brokers: a site
+        would be a way to send out what they read. And only one run at a time, since every
         run of an agent shares its egress proxy, and with it the approvals."""
-        return self.sessions and not self.brokers.names and self.max_concurrent == 1
+        return self.sessions and not self.brokers.read_names and self.max_concurrent == 1
 
     @property
     def all_egress(self) -> tuple[str, ...]:
@@ -251,7 +276,7 @@ def _brokers(raw) -> Brokers:
     if raw is None or raw == []:  # `brokers: []`, as every agent had before brokers existed
         return Brokers()
     raw = _mapping(raw, "brokers", BROKER_KEYS)
-    signoz = docker = None
+    signoz = docker = proving = None
     if "signoz" in raw:
         s = _mapping(raw["signoz"], "brokers.signoz", SIGNOZ_KEYS)
         services = _tuple(s.get("services"))
@@ -278,7 +303,14 @@ def _brokers(raw) -> Brokers:
             allow=_allow(d.get("allow"), "brokers.docker", DOCKER_TOOLS),
             containers=containers, log_lines=_int(d.get("log_lines", 300), "brokers.docker.log_lines", 1, 2000)
         )
-    return Brokers(signoz=signoz, docker=docker)
+    if "proving" in raw:
+        p = _mapping(raw["proving"], "brokers.proving", PROVING_KEYS)
+        proving = ProvingGrant(
+            allow=_allow(p.get("allow"), "brokers.proving", PROVING_TOOLS),
+            max_stacks=_int(p.get("max_stacks", 3), "brokers.proving.max_stacks", 1, 10),
+            ttl_days=_int(p.get("ttl_days", 7), "brokers.proving.ttl_days", 1, 30),
+        )
+    return Brokers(signoz=signoz, docker=docker, proving=proving)
 
 
 def _read_yaml(path: Path) -> dict:
@@ -292,16 +324,27 @@ BROKER_AGENT_REFUSED_TOOLS = {"WebFetch", "WebSearch", "Bash", "Write", "Edit", 
 
 
 def _check_broker_agent(profile: Profile, projects: tuple[int, ...]) -> None:
-    """An agent with brokers reads text anyone can write, so it's assumed to
-    be prompt-injected: it must have no way to send what it reads anywhere
-    but its answer on the run page."""
+    """An agent with the read-only brokers reads text anyone can write, so
+    it's assumed to be prompt-injected: it must have no way to send what it
+    reads anywhere but its answer on the run page.
+
+    The proving broker is the other way round: what it returns is only about
+    the agent's own throwaway stacks, so it may sit with web access and write
+    tools, but never with a read-only broker, since starting a stack is
+    itself a way to send data out. No agent with a broker may have a Vikunja
+    trigger: card comments would steer it."""
+    if projects or profile.allowed_users:
+        raise ValueError("an agent with brokers can't have a Vikunja trigger: card comments would steer it, "
+                         "and its reply would land on a card")
+    if not profile.brokers.read_names:
+        return
+    if profile.brokers.proving:
+        raise ValueError("the proving broker can't be combined with the signoz or docker brokers: starting a "
+                         "stack would be a way to send out what they read")
     if profile.egress:
         raise ValueError("an agent with brokers can't have egress hosts: they'd be a way to send out what it reads")
     if bad := sorted(BROKER_AGENT_REFUSED_TOOLS & set(profile.allowed_tools)):
         raise ValueError(f"an agent with brokers can't have {', '.join(bad)}")
-    if projects or profile.allowed_users:
-        raise ValueError("an agent with brokers can't have a Vikunja trigger: card comments would steer it, "
-                         "and its reply would land on a card")
 
 
 _MODEL = re.compile(r"[a-z0-9][a-z0-9.\-\[\]]{0,63}")
@@ -374,9 +417,10 @@ def load_agent(folder: Path, defaults: dict) -> tuple[Profile, tuple[int, ...]]:
             raise ValueError("sessions: needs triggers.manual, since sessions start from the dashboard")
         if projects:
             raise ValueError("sessions: can't be combined with a Vikunja trigger yet")
-        # Brokers are fine: a broker agent already has no egress, no write
-        # tools and no cards (_check_broker_agent), so what it read riding
-        # along into later replies can only reach its answers, same as before.
+        # Brokers are fine: an agent with a read-only broker already has no
+        # egress, no write tools and no cards (_check_broker_agent), so what
+        # it read riding along into later replies can only reach its
+        # answers, same as before. The proving broker reads nothing private.
     if profile.direct_apply and not (profile.sessions and profile.repo):
         raise ValueError("direct_apply: needs sessions: true and inputs.repo, since it applies a conversation's repo copy")
     return profile, projects

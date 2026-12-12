@@ -704,6 +704,12 @@ def agent_json(profile: Profile) -> dict:
                 if profile.brokers.docker
                 else None
             ),
+            "proving": (
+                {"allow": list(profile.brokers.proving.allow), "max_stacks": profile.brokers.proving.max_stacks,
+                 "ttl_days": profile.brokers.proving.ttl_days}
+                if profile.brokers.proving
+                else None
+            ),
         },
         "inputs": {
             "repo": (

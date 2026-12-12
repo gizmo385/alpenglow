@@ -1,0 +1,93 @@
+# The proving ingress. This project runs on the PROVING daemon (the rootless
+# Docker the proving user runs), not the main one:
+#
+#   sudo proving/docker compose -f proving/ingress.compose.yaml up -d --build
+#
+# It isn't called compose.yaml so that a plain `docker compose up` in this
+# folder finds nothing, rather than starting it on the main daemon.
+#
+# proving-ingress is a second caddy-docker-proxy that reads only `proving`
+# labels, so trials never touch the main Caddy. It listens on a unix socket
+# in /var/lib/proving/ingress and nowhere else; the main Caddy mounts that
+# folder and forwards *.proving.acbc.house to the socket
+# (caddy/conf/Caddyfile). The proving broker attaches it to the network of
+# each stack that has a routed service. See README.md.
+services:
+  proving-ingress:
+    build: ../caddy
+    container_name: proving-ingress
+    restart: unless-stopped
+    environment:
+      # Lists and events only, through ingress-docker below.
+      DOCKER_HOST: tcp://ingress-docker:2375
+      CADDY_DOCKER_LABEL_PREFIX: proving
+      # Routes name their upstream outright, so this only stops it asking
+      # Docker about itself (an inspect, which ingress-docker refuses).
+      CADDY_INGRESS_NETWORKS: proving-ingress-api
+    command: ["caddy", "docker-proxy", "--caddyfile-path", "/etc/caddy/Caddyfile"]
+    configs:
+      - source: caddyfile
+        target: /etc/caddy/Caddyfile
+    volumes:
+      - /var/lib/proving/ingress:/sock
+      - ingress_data:/data
+      - ingress_config:/config
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges]
+    mem_limit: 256m
+    networks:
+      - ingress-api
+
+  # What the ingress may ask the proving daemon: which containers and
+  # networks there are, and what changes. No inspect and nothing that writes,
+  # so an ingress that went wrong can't start containers.
+  ingress-docker:
+    image: wollomatic/socket-proxy:1.14.0@sha256:fead157c4de4092461267092be49c993c2e6dd296a54c89ed04b8c870016b045
+    container_name: ingress-docker
+    restart: unless-stopped
+    # Root in here is the proving user outside, who owns the socket.
+    user: "0:0"
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges]
+    mem_limit: 64M
+    command:
+      - -loglevel=info
+      - -listenip=0.0.0.0
+      # Only the ingress is on this network.
+      - -allowfrom=0.0.0.0/0
+      - -socketpath=/run/user/7300/docker.sock
+      - -allowHEAD=(/v[0-9.]+)?/_ping
+      - -allowGET=(/v[0-9.]+)?/(_ping|version|info|events|containers/json|networks)
+    volumes:
+      # The folder, not the socket: the socket is a new file each time the
+      # daemon restarts.
+      - /run/user/7300:/run/user/7300:ro
+    networks:
+      - ingress-api
+
+configs:
+  caddyfile:
+    content: |
+      # Sites come from proving stacks' `proving` labels. The main Caddy
+      # terminates TLS and forwards *.proving.acbc.house here, to a unix
+      # socket: nothing listens on the network, so a stack has nothing of
+      # the ingress to connect to.
+      {
+      	auto_https off
+      	admin localhost:2019
+      	default_bind unix//sock/http.sock|0666
+      }
+
+      :80 {
+      	respond "There's no proving stack at this address." 404
+      }
+
+volumes:
+  ingress_data:
+  ingress_config:
+
+networks:
+  ingress-api:
+    name: proving-ingress-api
+    internal: true

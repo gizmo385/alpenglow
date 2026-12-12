@@ -48,3 +48,13 @@ direct_apply: true
 inputs:
   repo:
     name: gizmo385/alpenglow
+
+# Proving stacks: it can start throwaway trials of a service at
+# https://<name>.proving.acbc.house, check on them and take them down
+# (brokers/proving.py, ../../proving/README.md). Only its own stacks, only
+# within the proving rules, and the proving firewall keeps them off the LAN.
+brokers:
+  proving:
+    allow: [up, ps, logs, restart, down]
+    max_stacks: 3
+    ttl_days: 7

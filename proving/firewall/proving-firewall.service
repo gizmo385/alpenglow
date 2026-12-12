@@ -1,0 +1,19 @@
+# Installed by ../setup-host.sh. See proving-firewall.sh.
+#
+# The proving user's services (its rootless Docker daemon) are ordered after
+# this unit and require it, through a drop-in the setup script installs for
+# user@<uid>.service: if the rules can't be added, the proving daemon doesn't
+# start, and nothing else on the server is affected.
+[Unit]
+Description=Firewall rules for the proving daemon
+After=network-pre.target
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+EnvironmentFile=-/etc/default/proving-firewall
+ExecStart=/usr/local/sbin/proving-firewall start
+ExecStop=/usr/local/sbin/proving-firewall stop
+
+[Install]
+WantedBy=multi-user.target

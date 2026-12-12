@@ -198,7 +198,8 @@ def test_repo_agents_load_unchanged():
     assert "docs.tandoor.dev" in cfg.profiles["upgrade"].egress and "nvd.nist.gov" in cfg.profiles["security"].egress
     # The assistant is a session agent: dashboard only, no brokers, no cards.
     a = cfg.profiles["assistant"]
-    assert a.sessions and a.manual and a.brokers.names == () and "assistant" not in cfg.projects.values()
+    assert a.sessions and a.manual and a.brokers.names == ("proving",) and a.brokers.read_names == ()
+    assert "assistant" not in cfg.projects.values()
     assert a.repo == config.RepoInput(repo="gizmo385/alpenglow")
 
 
