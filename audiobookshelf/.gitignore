@@ -1,0 +1,4 @@
+config/
+metadata/
+podcasts/
+.env
