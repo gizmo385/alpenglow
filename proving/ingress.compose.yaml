@@ -1,7 +1,10 @@
 # The proving ingress. This project runs on the PROVING daemon (the rootless
 # Docker the proving user runs), not the main one:
 #
-#   sudo proving/docker compose -f proving/compose.yaml up -d --build
+#   sudo proving/docker compose -f proving/ingress.compose.yaml up -d --build
+#
+# It isn't called compose.yaml so that a plain `docker compose up` in this
+# folder finds nothing, rather than starting it on the main daemon.
 #
 # proving-ingress is a second caddy-docker-proxy that reads only `proving`
 # labels, so trials never touch the main Caddy. It listens on a unix socket

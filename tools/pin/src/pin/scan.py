@@ -25,7 +25,12 @@ from pathlib import Path
 
 from .refs import ImageRef, parse_ref
 
-COMPOSE_GLOBS = ("compose.yaml", "compose.yml", "docker-compose.yaml", "docker-compose.yml")
+COMPOSE_GLOBS = (
+    "compose.yaml", "compose.yml", "docker-compose.yaml", "docker-compose.yml",
+    # Named so a plain `docker compose` in the folder doesn't pick them up,
+    # such as proving/ingress.compose.yaml (it runs on the proving daemon).
+    "*.compose.yaml", "*.compose.yml",
+)
 DOCKERFILE_GLOBS = ("Dockerfile", "Dockerfile.*", "*.Dockerfile")
 
 IMAGE_LINE_RE = re.compile(

@@ -28,7 +28,7 @@
 # Pi-hole) is taken from the environment, or from PROVING_DNS in
 # claude-dispatcher/.brokers_env; without either, DNS to anywhere is allowed.
 #
-# Undo: sudo proving/docker compose -f proving/compose.yaml down; then
+# Undo: sudo proving/docker compose -f proving/ingress.compose.yaml down; then
 #   sudo loginctl disable-linger proving && sudo systemctl stop user@7300
 #   sudo systemctl disable --now proving-firewall
 #   sudo rm -r /etc/systemd/system/user@7300.service.d /etc/systemd/system/docker.service.d/proving.conf \

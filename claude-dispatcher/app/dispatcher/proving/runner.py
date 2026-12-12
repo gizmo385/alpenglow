@@ -89,7 +89,7 @@ class Settings:
     dns: tuple[str, ...] = ()
     # Stack networks are <prefix>.<1-254>.0/24, inside the proving daemon.
     subnet_prefix: str = "172.30"
-    # The proving ingress's container (proving/compose.yaml).
+    # The proving ingress's container (proving/ingress.compose.yaml).
     ingress: str = "proving-ingress"
 
     @classmethod

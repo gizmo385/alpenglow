@@ -635,3 +635,14 @@ async def test_build_inventory_survives_enrichment_failure(live_root, monkeypatc
 )
 def test_image_version(image, version):
     assert inventory.image_version(image) == version
+
+
+def test_proving_ingress_is_not_a_dashboard_service():
+    """proving/ingress.compose.yaml runs on the proving daemon, not the main
+    one, so the dashboard must never list, restart or update it. It's left out
+    by being named something other than compose.yaml."""
+    repo = Path(__file__).resolve().parents[4]
+    assert (repo / "proving" / "ingress.compose.yaml").is_file()
+    assert not (repo / "proving" / "compose.yaml").exists()
+    assert "proving" not in inventory.scan_repo(repo)
+    assert "caddy" in inventory.scan_repo(repo)

@@ -159,7 +159,11 @@ including the assistant's.
 `sudo proving/docker ...` is plain `docker` pointed at the proving daemon,
 for looking around: `sudo proving/docker ps`, `sudo proving/docker stats`.
 The main daemon's `docker ps`, the dashboard and the ops agent don't show
-proving stacks.
+proving stacks or the proving ingress. The ingress's compose file is
+`ingress.compose.yaml`, not `compose.yaml`, so the dashboard doesn't list it
+as a service, never offers to restart or update it, and a plain
+`docker compose up` in this folder can't start it on the main daemon. Manage
+it with `sudo proving/docker compose -f proving/ingress.compose.yaml ...`.
 
 For something that needs your real services (joining `postgres`, mounting a
 folder), use plain `docker compose` the way you would for any new service.
@@ -219,7 +223,7 @@ Once, in this order:
    ```
 
    `sudo journalctl -k -g proving-drop` shows what it refused.
-5. **Ingress:** `sudo proving/docker compose -f proving/compose.yaml up -d --build`
+5. **Ingress:** `sudo proving/docker compose -f proving/ingress.compose.yaml up -d --build`
    (on the proving daemon; it builds the same Caddy image as `caddy/`).
    `/var/lib/proving/ingress/http.sock` should appear.
 6. **Main Caddy:** `sudo docker compose up -d` in `caddy/`, which mounts that
@@ -254,7 +258,7 @@ refused):
 - `up` refusing the main (rootful) daemon, and refusing a rootless daemon
   that can't enforce limits.
 - An image built with `LABEL proving=...` is refused and removed.
-- This `compose.yaml` on the rootless daemon (with the upstream
+- `ingress.compose.yaml` on the rootless daemon (with the upstream
   caddy-docker-proxy 2.9 image): the socket appears, two stacks are routed
   and anything else gets 404, through a Caddy on the main daemon that mounts
   the socket's folder. Nothing the ingress asks of `ingress-docker` is

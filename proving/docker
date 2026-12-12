@@ -3,6 +3,6 @@
 # runs) and not the main one. For looking around and for the proving ingress:
 #
 #   sudo proving/docker ps
-#   sudo proving/docker compose -f proving/compose.yaml up -d --build
+#   sudo proving/docker compose -f proving/ingress.compose.yaml up -d --build
 set -eu
 exec env DOCKER_HOST="unix:///run/user/$(id -u proving)/docker.sock" docker "$@"
