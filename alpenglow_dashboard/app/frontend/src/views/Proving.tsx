@@ -35,6 +35,8 @@ import {
 } from "@phosphor-icons/react";
 
 import { Button, Card, Meter } from "../components";
+import { highlight, languageOf } from "../lib/highlight";
+import hl from "../lib/highlight.module.css";
 import css from "./proving/proving.module.css";
 import views from "./views.module.css";
 
@@ -384,6 +386,53 @@ volumes:
   media:
   pgdata:`;
 
+const DOCKERFILE = `# Paperless with the extra OCR languages baked in
+FROM ghcr.io/paperless-ngx/paperless-ngx:2.17.1
+
+RUN apt-get update \\
+ && apt-get install -y --no-install-recommends tesseract-ocr-deu \\
+ && rm -rf /var/lib/apt/lists/*
+
+COPY config/paperless.conf /usr/src/paperless/paperless.conf
+COPY scripts/ /usr/src/paperless/scripts/
+
+ENV PAPERLESS_CONFIGURATION_PATH=/usr/src/paperless/paperless.conf
+EXPOSE 8000`;
+
+const SEED = `"""Load the sample receipts so the OCR has something to chew on."""
+
+import pathlib
+import time
+
+import requests
+
+API = "http://localhost:8000/api"
+RECEIPTS = pathlib.Path(__file__).parent / "receipts"
+
+
+def upload(path: pathlib.Path, token: str) -> int:
+    with path.open("rb") as f:
+        r = requests.post(f"{API}/documents/post_document/",
+                          headers={"Authorization": f"Token {token}"},
+                          files={"document": f}, timeout=30)
+    r.raise_for_status()
+    return len(r.content)
+
+
+if __name__ == "__main__":
+    for receipt in sorted(RECEIPTS.glob("*.txt")):
+        print(receipt.name, upload(receipt, "dev-token"))
+        time.sleep(0.5)`;
+
+const SOURCES: Record<string, string> = {
+  "compose.yaml": COMPOSE,
+  Dockerfile: DOCKERFILE,
+  "scripts/seed-receipts.py": SEED,
+  "README.md": "# paperless-trial\n\nA quick look at **Paperless-ngx** OCR on a few receipts.\n\n- Open https://paperless-trial.proving.acbc.house\n- Run \`scripts/seed-receipts.py\` to load the samples\n",
+  "config/paperless.conf": "# Paperless settings for the trial\n[paperless]\nPAPERLESS_OCR_MODE = skip\nPAPERLESS_OCR_LANGUAGES = deu\nPAPERLESS_TIME_ZONE = America/Denver\n",
+  "scripts/receipts/sample-01.txt": "COFFEE SHOP\n1x Latte      4.50\nTOTAL         4.50\n",
+};
+
 const TONE: Record<Control["tone"], string> = { ok: css.tOk, open: css.tOpen, ask: css.tAsk, fixed: css.tFixed };
 
 export function ProvingStack() {
@@ -391,6 +440,9 @@ export function ProvingStack() {
   const [params, setParams] = useSearchParams();
   const tab = (params.get("tab") as (typeof TABS)[number]) ?? "services";
   const [confirm, setConfirm] = useState(params.get("confirm") === "down");
+  const [file, setFile] = useState(params.get("file") ?? "compose.yaml");
+  const text = SOURCES[file] ?? SOURCES["compose.yaml"];
+  const lines = text.split("\n");
   const s = STACKS.find((x) => x.name === name) ?? STACKS[2];
   const h = health(s);
   return (
@@ -488,13 +540,19 @@ export function ProvingStack() {
             <div className={css.filesBody}>
               <ul className={css.tree}>
                 {FILES.map((f) => (
-                  <li key={f.path} className={f.path === "compose.yaml" ? css.treeOn : undefined}>
+                  <li key={f.path} className={f.path === file ? css.treeOn : undefined} onClick={() => setFile(f.path)}>
                     <span className={css.mono}>{f.path}</span>
                     <span className={css.dim}>{f.size}</span>
                   </li>
                 ))}
               </ul>
-              <pre className={css.code}>{COMPOSE}</pre>
+              <div className={css.codePane}>
+                <div className={css.codeName}>{file} <span className={css.dim}>{languageOf(file) ?? "text"}</span></div>
+                <pre className={`${css.code} ${hl.hl}`}>
+                  <span className={css.gutter} aria-hidden>{lines.map((_, i) => i + 1).join("\n")}</span>
+                  <code className={css.codeText} dangerouslySetInnerHTML={{ __html: highlight(text, languageOf(file)) }} />
+                </pre>
+              </div>
             </div>
           </Card>
           <p className={css.dim}>

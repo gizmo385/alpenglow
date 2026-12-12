@@ -133,3 +133,10 @@ code { font-family: var(--font-mono); font-size: .92em; background: color-mix(in
 .treeOn { background: color-mix(in srgb, var(--color-accent-400) 16%, transparent); }
 .code { margin: 0; padding: 12px 16px; font-family: var(--font-mono); font-size: 12px; line-height: 1.55; color: var(--color-neutral-300); overflow: auto; }
 @media (max-width: 760px) { .filesBody { grid-template-columns: 1fr; } .tree { border-right: 0; border-bottom: 1px solid var(--color-divider); } .goneRow { grid-template-columns: 1fr !important; } }
+.tree li { cursor: pointer; }
+.tree li:hover { background: rgba(255,255,255,.03); }
+.codePane { min-width: 0; display: grid; align-content: start; }
+.codeName { display: flex; gap: 10px; align-items: baseline; padding: 8px 16px; font-family: var(--font-mono); font-size: 12px; color: var(--color-neutral-200); border-bottom: 1px solid var(--color-divider); }
+.code { display: flex; gap: 16px; }
+.gutter { flex: none; text-align: right; color: var(--color-neutral-600); user-select: none; white-space: pre; }
+.codeText { background: none !important; padding: 0 !important; font-size: inherit !important; white-space: pre; color: var(--color-neutral-200); }
