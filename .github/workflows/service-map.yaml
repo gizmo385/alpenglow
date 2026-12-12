@@ -1,0 +1,22 @@
+# Fails when docs/ (the README diagram and the GitHub Pages map) is out of date
+# with the repo. Fix by running `uv run docs/diagram/generate.py` and
+# `uv run docs/diagram/agents.py`, then committing what changed in docs/.
+name: service-map
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v6
+      - name: Regenerate the diagrams
+        run: |
+          uv run docs/diagram/generate.py
+          uv run docs/diagram/agents.py
+      - name: docs/ matches the repo
+        run: git diff --exit-code --stat -- docs/

@@ -22,8 +22,12 @@ Where each part of the drawing comes from:
   display names    `name` in metadata.yaml, else the title-cased directory
   shared services  a directory that defines a network others join (or joins one
                    named after itself, like postgres), or that shares a socket
-                   under /run with its users (beszel's docker-proxy socket)
+                   under /run with its users (beszel's docker-proxy socket),
+                   and that some other service actually uses. `shared: false`
+                   in metadata.yaml keeps one as a card (its users show on hover)
   Keycloak SSO     an oauth2-proxy container, or `sso: true` in metadata.yaml
+  SigNoz users     an OTLP endpoint at signoz-alloy, a prometheus.io/scrape label,
+                   the host's `otel` network, or `telemetry: true` in metadata.yaml
   /data paths      bind mounts under /data, plus HOST_DATA below
   backup service   whichever service mounts all of /data (Kopia)
 
@@ -48,7 +52,10 @@ DEVICE_BACKUPS = {"Windows": "/data/windows", "MacOS": "/data/timemachine"}
 PHONE_BACKUP = ("iPhone", "MacOS")
 OTHER_DEVICES = ["TV", "Photo Frame", "Speakers", "Cameras", "Zigbee / Z-Wave"]  # LAN only
 OFFSITE = "Wasabi Offsite"
-HOST_LOGIN = "PAM OIDC"  # host accounts provisioned from Keycloak
+HOST_LOGIN = "PAM OIDC"
+NETWORK_OWNERS = {"otel": "signoz"}
+PRIVATE_NETWORKS = {"agents-bot"}  # a service's private side door, not a shared service
+TELEMETRY_HOST = "signoz-alloy"  # an OTLP endpoint pointing here means the service reports to SigNoz  # external networks created on the host  # host accounts provisioned from Keycloak
 
 # ── How the repo is laid out ──────────────────────────────────────────────
 INGRESS = "caddy"  # drawn as the Caddy box; its network is ingress, not a shared service
@@ -74,7 +81,7 @@ PROVIDER_STYLE = {  # line colour and filter label per shared service
 SPARE_COLORS = ["#6fb7f0", "#e07ad6", "#d9a066", "#7fd1e8"]  # for shared services added later
 
 CARD_W, CARD_H, PITCH = 150, 30, 39
-DX0 = 270  # left edge of the Docker Compose box
+DX0 = 70  # left edge of the Docker Compose box
 Y0 = 362  # top of the first service card
 LANE_GAP = 16
 JOG_GAP = 12
@@ -91,6 +98,9 @@ class Service:
     defines: set[str]
     mounts: set[str]
     sso: bool
+    telemetry: bool = False
+    shared: bool = True
+    peers: list[str] = field(default_factory=list)
     uses: list[str] = field(default_factory=list)
 
     @property
@@ -137,21 +147,23 @@ def load_services():
         sid = compose.parent.name
         doc = yaml.safe_load(compose.read_text()) or {}
         m = meta.get(sid) or {}
-        sites, mounts, oauth2_proxy = [], set(), False
+        sites, mounts, oauth2_proxy, telemetry = [], set(), False, False
         for container in (doc.get("services") or {}).values():
             container = container or {}
             sites += [str(v) for k, v in _labels(container).items() if re.fullmatch(r"caddy(_\d+)?", k)]
             mounts |= {s for s in map(_bind_source, container.get("volumes") or []) if s}
             oauth2_proxy |= "oauth2-proxy" in str(container.get("image", ""))
+            telemetry |= TELEMETRY_HOST in str(container.get("environment") or "")
+            telemetry |= str(_labels(container).get("prometheus.io/scrape")) == "true"
         joins, defines = set(), set()
         for key, net in (doc.get("networks") or {}).items():
             net = net or {}
             if net.get("external"):
                 joins.add(net.get("name", key))
-            elif "name" in net:
+            elif "name" in net and net["name"] not in PRIVATE_NETWORKS:
                 defines.add(net["name"])
         services[sid] = Service(sid, m.get("name") or _title(sid), m.get("category") or DEFAULT_CATEGORY,
-                                sites, joins, defines, mounts, bool(m.get("sso")) or oauth2_proxy)
+                                sites, joins, defines, mounts, bool(m.get("sso")) or oauth2_proxy, telemetry or bool(m.get("telemetry")), m.get("shared", True))
     return services
 
 
@@ -161,6 +173,7 @@ def resolve_shared(services):
     for s in services.values():
         if s.id in s.joins:
             provider_of.setdefault(s.id, s.id)
+    provider_of.update(NETWORK_OWNERS)
     provider_of.pop(INGRESS, None)
     providers = set(provider_of.values()) | {SSO_PROVIDER}
     sockets = {p: {m for m in services[p].mounts if m.startswith("/run/")} for p in providers}
@@ -169,9 +182,20 @@ def resolve_shared(services):
         uses |= {p for p in providers if sockets[p] & s.mounts}
         if s.sso:
             uses.add(SSO_PROVIDER)
+        if s.telemetry and "signoz" in providers:
+            uses.add("signoz")
         uses.discard(s.id)
         s.uses = sorted(uses)
-    return providers
+    # Services that others reach but that aren't foundational stay cards; the link shows on hover
+    peers = {p for p in providers if not services[p].shared}
+    for s in services.values():
+        for p in peers & set(s.uses):
+            s.peers.append(p)
+            services[p].peers.append(s.id)
+        s.uses = [u for u in s.uses if u not in peers]
+    # A network nobody else joins (one service's own internal network) doesn't make it a shared service
+    used = {u for s in services.values() for u in s.uses}
+    return {p for p in providers - peers if p in used}
 
 
 # ── SVG helpers ───────────────────────────────────────────────────────────
@@ -205,12 +229,13 @@ def box(x, y, w, h, label, stroke=C["card_line"], size=13, fill=C["card"], dash=
 
 
 @contextmanager
-def el(*tags, svc=None, deps=(), users=(), label=None, cls=""):
+def el(*tags, svc=None, deps=(), users=(), peers=(), label=None, cls=""):
     """Wraps what's drawn inside in a tagged group; the interactive page filters on these."""
     classes = " ".join(["el", cls, *[f"t-{t}" for t in dict.fromkeys(tags)]]).split()
     attrs = f' data-svc="{svc}"' if svc else ""
     attrs += f' data-label="{label}"' if label else ""
     attrs += f' data-deps="{" ".join(deps)}"' if deps else ""
+    attrs += f' data-peers="{" ".join(peers)}"' if peers else ""
     attrs += f' data-users="{" ".join(users)}"' if users else ""
     a(f'<g class="{" ".join(classes)}"{attrs}>')
     yield
@@ -255,7 +280,8 @@ def draw(services, providers):
         return ch_x, col_x, cur
 
     # Shared services that use each other (Keycloak keeps its realm in Postgres)
-    chained = [(p, q) for p in order for q in services[p].uses if q in providers]
+    # (Everything reports to SigNoz, so arrows into it from the bottom row would only add noise)
+    chained = [(p, q) for p in order for q in services[p].uses if q in providers and q != "signoz"]
     linked = {frozenset(pq) for pq in chained}
     widths_b = [len(services[p].label) * 8.4 + 32 for p in order]
     # Neighbours joined by an arrow need room for it; the rest just need a gap
@@ -313,7 +339,7 @@ def draw(services, providers):
     caddy_y = 300
     caddy_stubs = []
     for u in caddy.uses if caddy else []:
-        options = [l for l in lanes.values() if l["provider"] == u]
+        options = [l for l in lanes.values() if l["provider"] == u and abs(l["x"] - cx) > 104]
         if not options:
             continue
         lane = min(options, key=lambda l: abs(l["x"] - cx))
@@ -336,24 +362,38 @@ def draw(services, providers):
         lane["jog"] = cards_bottom + 20 + level * JOG_GAP
     BY = cards_bottom + 20 + len(rightward + leftward) * JOG_GAP + 16
 
-    docker_b = BY + 40 + 24 + (14 * sum(1 for p, q in chained if abs(rank[p] - rank[q]) > 1))
+    # Arrows between non-neighbours run under the row: shorter ones nest inside longer ones
+    arcs = sorted((pq for pq in chained if abs(rank[pq[0]] - rank[pq[1]]) > 1),
+                  key=lambda pq: abs(rank[pq[0]] - rank[pq[1]]))
+    arc_level = {}
+    for pq in arcs:
+        lo, hi = sorted(rank[x] for x in pq)
+        under = [arc_level[o] for o in arc_level if not (max(rank[x] for x in o) <= lo or min(rank[x] for x in o) >= hi)]
+        arc_level[pq] = 1 + max(under, default=-1)
+    n_levels = 1 + max(arc_level.values(), default=-1)
+    ARC_TOP, ARC_GAP = 24, 12  # the first level leaves room for an arrowhead plus a visible tail
+    docker_b = BY + 40 + ARC_TOP + n_levels * ARC_GAP + 14
 
     # Storage, sized by what's mounted
     data_users = {}
     for s in services.values():
         for d in s.data:
             data_users.setdefault(d, []).append(s.id)
-    data_paths = sorted(set(data_users) | set(HOST_DATA))
+    tail = list(DEVICE_BACKUPS.values())  # device backups last, in device order, so their arrows don't cross
+    data_paths = sorted((set(data_users) | set(HOST_DATA)) - set(tail)) + tail
     pool_y = 300
     pool_h = 42 + len(data_paths) * 38 + 5
     root_y = pool_y + pool_h + 25
     root_h = 42 + len(ROOT_POOL) * 38 + 8
 
     sso_box = boxes.get(SSO_PROVIDER)
-    pam_y = docker_b + 28
-    route_y = max(pam_y + 36 + 36, root_y + root_h + 30)
-    server_r = docker_r + 20
-    server_b = route_y + 40
+    # Host logins sit with the other host-level parts (the pools), fed by a line just under the Docker box
+    pam_y = max(docker_b - 4, root_y + root_h + 24)
+    pam_line = max(docker_b + 14, pam_y + 18)
+    route_y = max(pam_y + 36, pam_line)
+    PX = docker_r + 24
+    server_r = PX + 190 + 16
+    server_b = max(route_y, pam_line + 20) + 44  # room for the server's name along the bottom
     dev_x = server_r + 30
     tail_r = dev_x + 180 + 20
     other_x = tail_r + 50
@@ -372,11 +412,11 @@ def draw(services, providers):
 
     # Boundaries
     rect(20, 110, tail_r - 20, server_b + 25 - 110, C["tail"], C["tail_fill"], rx=14)
-    text(240, 142, "Tailnet", 26, C["tail"])
+    text(tail_r - 20, 142, "Tailnet", 26, C["tail"], anchor="end")
     rect(32, 150, W - 44, server_b + 20 - 150, C["home"], rx=14)
     text(W - 34, server_b - 2, "Home Network", 34, C["home"], anchor="end")
     rect(44, 170, server_r - 44, server_b - 170, C["server"], rx=14)
-    text(64, 210, "Alpenglow Server", 30, C["server"], anchor="start")
+    text(64, server_b - 14, "Alpenglow Server", 30, C["server"], anchor="start")
     rect(DX0, 250, docker_r - DX0, docker_b - 250, C["docker"], C["docker_fill"], rx=12)
     text(docker_r - 18, docker_b - 10, "Docker Compose", 15, C["muted"], anchor="end")
 
@@ -391,19 +431,19 @@ def draw(services, providers):
     # Storage
     backup_targets = set(DEVICE_BACKUPS.values())
     with el("backup"):
-        rect(60, pool_y, 190, pool_h, "#3a3346", "#1c1a26", rx=10)
-        text(155, pool_y + 28, "ZFS Data Pool", 17, C["store"])
+        rect(PX, pool_y, 190, pool_h, "#3a3346", "#1c1a26", rx=10)
+        text(PX + 95, pool_y + 28, "ZFS Data Pool", 17, C["store"])
     data_y = {}
     for i, p in enumerate(data_paths):
         y = pool_y + 42 + i * 38
         data_y[p] = y + 15
         with el(*(["backup"] if p in backup_targets else []), users=data_users.get(p, [])):
-            box(76, y, 158, 30, p, C["store"], 12.5, "#1c1a26", color=C["store"], weight=400)
+            box(PX + 16, y, 158, 30, p, C["store"], 12.5, "#1c1a26", color=C["store"], weight=400)
     with el():
-        rect(60, root_y, 190, root_h, "#3a3346", "#1c1a26", rx=10)
-        text(155, root_y + 28, "ZFS Root Pool", 17, C["store"])
+        rect(PX, root_y, 190, root_h, "#3a3346", "#1c1a26", rx=10)
+        text(PX + 95, root_y + 28, "ZFS Root Pool", 17, C["store"])
         for i, p in enumerate(ROOT_POOL):
-            box(76, root_y + 42 + i * 38, 158, 30, p, C["store"], 12.5, "#1c1a26", color=C["store"], weight=400)
+            box(PX + 16, root_y + 42 + i * 38, 158, 30, p, C["store"], 12.5, "#1c1a26", color=C["store"], weight=400)
 
     # Ingress: the public edge and the tailnet both reach Caddy
     with el("public"):
@@ -413,7 +453,7 @@ def draw(services, providers):
         text(cx + 8, 268, ":10443", 12, C["pub"], anchor="start")
     with el():
         path([(cx - 170, 70), (cx - 170, 258), (cx - 55, 258), (cx - 55, 278)], C["caddy"], 2, arrow=True)
-        text(cx - 162, 200, ":443", 12, C["caddy"], anchor="start")
+        text(cx - 162, 244, ":443", 12, C["caddy"], anchor="start")
     if DNS in services:
         dns_x = cx - 250
         px = max(DX0 + 12, dns_x - 60)  # sit under the DNS line when there's room
@@ -424,7 +464,7 @@ def draw(services, providers):
                 path([(dns_x, 74), (dns_x, 278)], C["muted"], arrow=True)
             else:
                 path([(dns_x, 74), (dns_x, 300), (px + 124, 300)], C["muted"], arrow=True)
-            text(dns_x + 8, 200, "DNS", 12, C["muted"], anchor="start")
+            text(dns_x + 8, 244, "DNS", 12, C["muted"], anchor="start")
     with el("public", *(caddy.uses if caddy else []), svc=INGRESS, deps=caddy.uses if caddy else (), label="Caddy"):
         box(cx - 100, 282, 200, 36, "Caddy", C["caddy"], 16, weight=600)
     centers = [x + CARD_W / 2 for x in col_x]
@@ -435,12 +475,23 @@ def draw(services, providers):
             path([(x, 334), (x, Y0 - 6)], C["caddy"], arrow=True)
 
     # Lanes down to the shared services
+    # Each stretch between two stubs is tagged with the services above it, so tracing one service
+    # lights its own path down and not the stretch that only serves the cards above it
+    caddy_lanes = {id(lane) for _, lane in caddy_stubs}
     for lane in lanes.values():
         p, x = lane["provider"], lane["x"]
-        pts = [(x, lane["top"]), (x, BY)]
+        joins = [(stub_y[(s.id, p)], s.id) for s, _ in lane["users"]]
+        if id(lane) in caddy_lanes:
+            joins.append((caddy_y, INGRESS))
+        joins.sort()
+        ys = sorted({y for y, _ in joins})
+        for a_, b_ in zip(ys, ys[1:]):
+            with el(p, cls="lane", users=[sid for y, sid in joins if y <= a_]):
+                path([(x, a_), (x, b_)], colour[p])
+        pts = [(x, ys[-1]), (x, BY)]
         if "jog" in lane:
-            pts = [(x, lane["top"]), (x, lane["jog"]), (lane["attach"], lane["jog"]), (lane["attach"], BY)]
-        with el(p, cls="lane"):
+            pts = [(x, ys[-1]), (x, lane["jog"]), (lane["attach"], lane["jog"]), (lane["attach"], BY)]
+        with el(p, cls="lane", users=[sid for _, sid in joins]):
             path(pts, colour[p], arrow=True)
 
     # Stubs from each card (and Caddy) to its lanes
@@ -462,7 +513,7 @@ def draw(services, providers):
         for i, s in enumerate(col):
             stroke = C["pub"] if s.public else C["home"] if s.lan_only else C["card_line"]
             extra = (["public"] if s.public else []) + (["backup"] if s.backs_up_data else [])
-            with el(*s.uses, *extra, svc=s.id, deps=s.uses, label=s.label, cls="svc"):
+            with el(*s.uses, *extra, svc=s.id, deps=s.uses, peers=sorted(set(s.peers)), label=s.label, cls="svc"):
                 box(col_x[ci], Y0 + i * PITCH, CARD_W, CARD_H, s.label, stroke, 13.5,
                     dash="4 3" if s.headless else None)
             if s.backs_up_data:
@@ -474,7 +525,23 @@ def draw(services, providers):
         extra = (["public"] if s.public else []) + [q for q in s.uses if q in providers]
         with el(p, *extra, deps=[p], label=PROVIDER_STYLE.get(p, ("", s.label))[1], cls="backend"):
             box(bx, BY, bw, 40, s.label, C["pub"] if s.public else colour[p], 14.5, color=colour[p], weight=600)
-    below = BY + 40 + 14
+    # Ports along each box's bottom edge, ordered by where the other end lies, so lines don't cross
+    ends = {p: [] for p in order}  # p → [(sort key, port key)]
+    for pq in arcs:
+        p, q = pq
+        for a_, b_ in ((p, q), (q, p)):
+            ox = boxes[b_][0]
+            # Left-going ends nearest-first, then right-going ends farthest-first: a longer arc runs lower,
+            # so its port has to sit outside the shorter ones'
+            ends[a_].append(((ox > boxes[a_][0], -ox), (pq, a_)))
+    if sso_box:
+        ends[SSO_PROVIDER].append(((-1, 0), "pam"))  # leftmost, nothing to cross on its way down
+    port = {}
+    for p, items in ends.items():
+        bx, bw = boxes[p]
+        items.sort(key=lambda t: t[0])
+        for k, (_, key) in enumerate(items):
+            port[key] = bx + bw * (k + 1) / (len(items) + 1)
     for p, q in chained:
         (px, pw), (qx, qw) = boxes[p], boxes[q]
         with el(p, q):
@@ -482,24 +549,27 @@ def draw(services, providers):
                 x1, x2 = (px + pw, qx) if px < qx else (px, qx + qw)
                 path([(x1, BY + 20), (x2 + (-4 if x2 > x1 else 4), BY + 20)], colour[q], arrow=True)
             else:
-                path([(px + pw / 2, BY + 40), (px + pw / 2, below), (qx + qw / 2, below), (qx + qw / 2, BY + 44)],
-                     colour[q], arrow=True)
-                below += 14
+                y = BY + 40 + ARC_TOP + arc_level[(p, q)] * ARC_GAP
+                x1, x2 = port[((p, q), p)], port[((p, q), q)]
+                path([(x1, BY + 40), (x1, y), (x2, y), (x2, BY + 44)], colour[q], arrow=True)
 
     # Keycloak → host logins
     if sso_box:
-        bx, bw = sso_box
+        x = port["pam"]
+        mid = pam_y + 18
         with el(SSO_PROVIDER):
-            box(bx + bw / 2 - 70, pam_y, 140, 36, HOST_LOGIN, size=14)
-            path([(bx + bw / 2, BY + 40), (bx + bw / 2, pam_y - 4)], colour[SSO_PROVIDER], arrow=True)
+            box(PX + 25, pam_y, 140, 36, HOST_LOGIN, size=14)
+            pts = [(x, BY + 40), (x, pam_line)]
+            pts += [(PX - 12, pam_line), (PX - 12, mid)] if mid < pam_line else []
+            path(pts + [(PX + 21, mid)], colour[SSO_PROVIDER], arrow=True)
 
     # Backups: /data → the backup service → offsite
     if backup_svc:
         kx, ky = backup_svc
         with el("backup"):
-            path([(155, pool_y), (155, 234), (kx + CARD_W - 40, 234), (kx + CARD_W - 40, ky - 4)],
+            path([(PX + 95, pool_y), (PX + 95, 234), (kx + CARD_W - 40, 234), (kx + CARD_W - 40, ky - 4)],
                  C["pub"], 1.6, "6 4", arrow=True)
-            path([(kx + CARD_W - 15, ky), (kx + CARD_W - 15, 54), (W - 224, 54)], C["pub"], 1.6, "6 4", arrow=True)
+            path([(kx + CARD_W - 15, ky), (kx + CARD_W - 15, 96), (W - 120, 96), (W - 120, 88)], C["pub"], 1.6, "6 4", arrow=True)
 
     # Personal devices (tailnet) and their backups
     dev_y = {name: 380 + i * 110 for i, name in enumerate(PERSONAL_DEVICES)}
@@ -509,19 +579,10 @@ def draw(services, providers):
         src, dst = PHONE_BACKUP
         path([(dev_x + 90, dev_y[src]), (dev_x + 90, dev_y[dst] + 60)], C["pub"], 1.4, "5 4", arrow=True)
         text(dev_x + 98, (dev_y[src] + dev_y[dst] + 56) / 2 + 4, "Backup", 12, C["pub"], anchor="start")
-        rx = dev_x + 192
-        first = True
-        for name, target in DEVICE_BACKUPS.items():
-            y = dev_y[name] + 28
-            if first:
-                path([(dev_x + 180, y), (rx, y), (rx, route_y), (54, route_y), (54, data_y[target]), (72, data_y[target])],
-                     C["pub"], 1.6, "6 4", arrow=True)
-                dot(54, data_y[target], C["pub"])
-                first = False
-            else:
-                path([(dev_x + 180, y), (rx, y)], C["pub"], 1.6, "6 4")
-                path([(54, data_y[target]), (72, data_y[target])], C["pub"], 1.6, "6 4", arrow=True)
-        text(dev_x + 84, route_y - 10, "Device Backups", 14, C["pub"])
+        for k, (name, target) in enumerate(DEVICE_BACKUPS.items()):
+            y, ty = dev_y[name] + 28, data_y[target]
+            mx = server_r + 8 + (len(DEVICE_BACKUPS) - 1 - k) * 10
+            path([(dev_x, y), (mx, y), (mx, ty), (PX + 178, ty)], C["pub"], 1.6, "6 4", arrow=True)
 
     # Other devices (home network only) and the key
     for i, name in enumerate(OTHER_DEVICES):
@@ -535,6 +596,9 @@ def draw(services, providers):
         text(LX + 44, LY + 28 + j * 30, label, 13, C["ink"], anchor="start")
     path([(LX, LY + 113), (LX + 34, LY + 113)], C["pub"], 1.6, "6 4")
     text(LX + 44, LY + 118, "Backup", 13, C["ink"], anchor="start")
+    if "signoz" in colour:
+        for j, line in enumerate(["SigNoz also collects logs,", "container stats and traces", "from every service."]):
+            text(LX, LY + 150 + j * 17, line, 12, C["muted"], anchor="start")
     a("</svg>")
 
     chips = [("public", "Public", C["pub"])]

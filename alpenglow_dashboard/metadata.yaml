@@ -21,6 +21,7 @@ services:
     icon: ph-mountains
     description: This dashboard — at-a-glance health, updates and actions for every Alpenglow service.
     primary_container: alpenglow_dashboard
+    telemetry: true  # OTLP endpoint set in its .env
 
   amniotic:
     category: Home
@@ -136,6 +137,7 @@ services:
 
   mosquitto:
     category: Home
+    shared: false  # drawn as a card; its users show on hover
     icon: ph-broadcast
     description: MQTT broker bridging Zigbee/Z-Wave devices to Home Assistant. No web UI.
 
@@ -215,6 +217,7 @@ services:
 
   vikunja:
     sso: true
+    shared: false  # drawn as a card; its users show on hover
     category: Productivity
     icon: ph-kanban
     description: Kanban board at board.acbc.house; cards in mapped projects start sandboxed Claude jobs.
