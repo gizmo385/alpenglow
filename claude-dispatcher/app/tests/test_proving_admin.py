@@ -285,3 +285,18 @@ def test_the_log_in_postgres_as_the_brokers_role(pglog):
     assert [e["action"] for e in pglog.events("one")] == ["expired", "restart", "up", "up"]
     pglog.prune(set())  # within the time kept: nothing goes
     assert len(pglog.ups("one")) == 2
+
+
+def test_the_reaper_runs_at_once_and_reports_a_failed_pass(setup):
+    docker, r, plog, admin = setup
+    proving.reaped_at = proving.reap_error = None
+    proving.start_reaper(get_runner=lambda: r, every=3600, get_log=lambda: plog)
+    wait_for(lambda: proving.reaped_at is not None)
+    assert proving.reap_error is None and admin.overview()["reap_error"] is None
+
+    def broken():
+        raise RuntimeError("proving-api unreachable")
+
+    proving.start_reaper(get_runner=broken, every=3600, get_log=lambda: plog)
+    wait_for(lambda: proving.reap_error is not None)
+    assert "unreachable" in admin.overview()["reap_error"]
