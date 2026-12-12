@@ -17,9 +17,12 @@ sudo docker compose up -d
 
 The container runs as that user (987:981 in `compose.yaml`; change it if the ids differ).
 
-Open the site and create the root user. Then add a library of type **Podcast**
-with the folder `/podcasts`: the folder has to be one of the mounted ones, or
-downloads fail with `ENOENT`.
+Open the site and create the root user. Then add one library of type
+**Podcast** per person, each with its own folder under the mount, such as
+`/podcasts/chris` (Audiobookshelf creates it). Don't also keep a library on
+`/podcasts` itself: it would scan the per-person folders as podcasts. A folder
+outside `/podcasts` fails with `ENOENT` on download. Limit each user to their
+own library (Settings → Users → untick "Can access all libraries").
 
 ### Keycloak
 
@@ -40,8 +43,9 @@ and a Keycloak mapper, or are set by hand in Audiobookshelf.
 
 `SSRF_REQUEST_FILTER_WHITELIST` in `compose.yaml` lets Audiobookshelf fetch
 feeds from `youtube-rss.acbc.house`; without it, it refuses private addresses.
-Progress sync and the "Add to Audiobookshelf" buttons need a youtube-rss-manager
-build with Audiobookshelf support, which isn't the image `youtube_rss_manager/`
-runs yet. Once it is, in that app's Settings use the URL
-`http://audiobookshelf:80` (both are on the `caddy` network) and an API key
-from Audiobookshelf's Settings → API Keys, for an admin user.
+In youtube-rss-manager's Settings, each person enters the URL
+`https://podcasts.acbc.house` and an API key from Audiobookshelf's Settings →
+API Keys made for the user they listen as (progress is per user), then picks
+their podcast library. "Add to Audiobookshelf" needs that user to be an admin:
+Audiobookshelf lets only admins add podcasts, whatever the upload permission
+says. Progress syncs every 2 minutes.

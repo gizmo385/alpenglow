@@ -228,8 +228,8 @@ images:
     policy: float
     reason: Not pinned yet
   ghcr.io/gizmo385/youtube-rss-manager:
-    tag: sha-696ce36
-    digest: sha256:cc43bad1b85c7ba4cf2dd586a50467651512730c9a1963b5dc5e343f0abe2642
+    tag: sha-1f1a337
+    digest: sha256:107ba2515be398c294a32240f95d66e1285ef29b509834af3fa0e61f47ca3d2b
     policy: auto-eligible
     reason: Publishes only latest and sha-* tags; updates by following latest
     auto:
@@ -295,8 +295,8 @@ images:
     policy: approve
     reason: Copied into cve-scanner's image; matches package lists against vulnerabilities
   ghcr.io/gizmo385/youtube-rss-manager-downloader:
-    tag: sha-696ce36
-    digest: sha256:e744b3a3cc34635c798a691f1a34f7601a049eb1d4698dd2cafa415bd8d4df0c
+    tag: sha-1f1a337
+    digest: sha256:99126e63c16eb6ebfdb6c8d4ffc32fa879bec0e02b1232146b10635d38180e23
     policy: auto-eligible
     # Same commit as the web image. Not a group (follow can't be grouped): both
     # follow latest on the same schedule, so they're due, and go out, together.
