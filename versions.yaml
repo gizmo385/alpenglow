@@ -103,8 +103,8 @@ images:
     tag: 0.44.0
     digest: sha256:7da31d62e6c46ee8b61280f872801e429ec6f3db81bb23aca11c83863939cade
   ghcr.io/music-assistant/server:
-    tag: 2.10.15
-    digest: sha256:cb79972cb4b0ee5bc34430fdfc068d0b28cf839922a5999cb8e22166c9a56cb8
+    tag: 2.10.16
+    digest: sha256:438e425a7490754c6319e7fbacbbd409680922e22a10a991c6b4425101f9c3f6
     policy: auto-eligible
     auto:
       max_bump: minor
@@ -231,8 +231,8 @@ images:
     policy: float
     reason: Not pinned yet
   ghcr.io/gizmo385/youtube-rss-manager:
-    tag: sha-bf84a1a
-    digest: sha256:b01a885e96d2618e8f91b045679ca1d662067bf0da85e899d5df7d89623c50d5
+    tag: sha-696ce36
+    digest: sha256:cc43bad1b85c7ba4cf2dd586a50467651512730c9a1963b5dc5e343f0abe2642
     policy: auto-eligible
     reason: Publishes only latest and sha-* tags; updates by following latest
     auto:
@@ -298,8 +298,8 @@ images:
     policy: approve
     reason: Copied into cve-scanner's image; matches package lists against vulnerabilities
   ghcr.io/gizmo385/youtube-rss-manager-downloader:
-    tag: sha-bf84a1a
-    digest: sha256:7b6038d47f3d9e3f58f798529b2cf069e62924250ea7a116e2c830278a30ee98
+    tag: sha-696ce36
+    digest: sha256:e744b3a3cc34635c798a691f1a34f7601a049eb1d4698dd2cafa415bd8d4df0c
     policy: auto-eligible
     # Same commit as the web image. Not a group (follow can't be grouped): both
     # follow latest on the same schedule, so they're due, and go out, together.
