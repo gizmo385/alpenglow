@@ -7,9 +7,11 @@ services:
     user: "987:981"
     environment:
       TZ: America/Denver
-      # Serve from the root rather than the image's default /audiobookshelf, so
-      # the Keycloak redirect URIs and the app URL have no path prefix.
-      ROUTER_BASE_PATH: ""
+      # Leave ROUTER_BASE_PATH unset. The web client inside the image is built
+      # for /audiobookshelf, so setting it to "" serves the page from / while
+      # its scripts are still asked for under /audiobookshelf/_nuxt, which then
+      # 404, leaving a blank page with a spinner. With the default, the server
+      # still answers on the root URL (it adds the prefix to bare paths).
       # Audiobookshelf refuses to fetch from private addresses, and
       # youtube-rss.acbc.house resolves to one. Only this host is allowed.
       SSRF_REQUEST_FILTER_WHITELIST: youtube-rss.acbc.house
