@@ -28,7 +28,10 @@ services:
       - ollama
     environment:
       - OLLAMA_HOST=http://ollama:11434
-    entrypoint: ["/bin/sh", "-c", "until ollama list; do sleep 2; done && ollama pull qwen2.5:1.5b"]
+    # qwen2.5:1.5b was the first model here. The rest are candidates for routing
+    # mentions of the agents' Discord bot (claude-dispatcher/app/dispatcher/router.py);
+    # once router_eval.py has picked one, drop the others (`ollama rm`).
+    entrypoint: ["/bin/sh", "-c", "until ollama list; do sleep 2; done && for m in qwen2.5:1.5b qwen3:4b gemma3:4b phi4-mini nomic-embed-text; do ollama pull $$m; done"]
     restart: no
 
 volumes:

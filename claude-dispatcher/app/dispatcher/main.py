@@ -32,6 +32,7 @@ from .images import Images
 from .github_app import GitHubApp, GitHubError
 from .holds import KIND as SITE_KIND
 from .holds import SiteHolds
+from .router import Router, RouterBusy, RouterError
 from .permissions import Kind, Permissions, request as permission_request
 from .jobs import CHANGES_MAX_BYTES, SITE, JobResult, Runner, SessionIO, new_run_id
 from .sessions import SESSION_ID, SessionFiles
@@ -751,6 +752,9 @@ def agent_json(profile: Profile) -> dict:
         "sessions": profile.sessions,
         "approvals": profile.approvals,
         "direct_apply": profile.direct_apply,
+        "routing": (
+            {"when": profile.routing.when, "examples": list(profile.routing.examples)} if profile.routing else None
+        ),
         "output": {
             "vikunja": {
                 "buckets": {"working": profile.working_bucket, "replied": profile.replied_bucket},
@@ -792,10 +796,11 @@ LINK_CONTINUE_REPLY = "{subject} is allowed now: connect to {address}. Carry on 
 def create_app(
     dispatcher: Dispatcher | None = None, secret: str | None = None, runs_token: str | None = None,
     discord_token: str | None = None, brokers_transport: httpx.AsyncBaseTransport | None = None,
-    broker_secret: str | None = None,
+    broker_secret: str | None = None, router: Router | None = None,
 ) -> FastAPI:
     state: dict = {"dispatcher": dispatcher, "secret": secret, "runs_token": runs_token, "discord_token": discord_token,
-                   "tasks": set(), "brokers_transport": brokers_transport, "broker_secret": broker_secret}
+                   "tasks": set(), "brokers_transport": brokers_transport, "broker_secret": broker_secret,
+                   "router": router}
 
     @contextlib.asynccontextmanager
     async def lifespan(_app: FastAPI):
@@ -838,6 +843,9 @@ def create_app(
             state["secret"] = os.environ["WEBHOOK_SECRET"]
             state["runs_token"] = os.environ.get("RUNS_API_TOKEN") or None
             state["discord_token"] = os.environ.get("DISCORD_API_TOKEN") or None
+            state["router"] = Router.from_env()
+            if state["router"] is not None:
+                log.info("routing mentions with %s", state["router"].backend)
             log.info("agents: %s; projects: %s", ", ".join(cfg.profiles), cfg.projects)
             # Build missing images now rather than on the first run. A failure
             # here is only logged: the run that needs the image tries again
@@ -949,6 +957,30 @@ def create_app(
         state["tasks"].add(task)
         task.add_done_callback(state["tasks"].discard)
         return {"id": run.id}
+
+    @app.post("/route")
+    async def route(request: Request) -> dict:
+        """Which agent should answer a question (router.py), for a mention of
+        the Discord bot. It only picks: the caller then starts the run with
+        POST /runs, as the person who asked."""
+        d = check_runs_auth(request)
+        r: Router | None = state["router"]
+        if r is None:
+            raise HTTPException(status_code=404, detail="routing is off (no ROUTER_OLLAMA_URL)")
+        try:
+            body = await request.json()
+        except ValueError:
+            raise HTTPException(status_code=400, detail="expected JSON") from None
+        if not isinstance(body, dict) or not isinstance(body.get("request"), str) or not body["request"].strip():
+            raise HTTPException(status_code=422, detail="expected {request}")
+        try:
+            decision = await r.route(d.cfg, body["request"])
+        except RouterBusy as err:
+            raise HTTPException(status_code=429, detail=str(err)) from None
+        except RouterError as err:
+            log.warning("routing failed: %s", err)
+            raise HTTPException(status_code=503, detail=str(err)) from None
+        return decision.to_json()
 
     @app.get("/runs/{run_id}/steps")
     async def run_steps(run_id: str, request: Request, after: int = -1) -> dict:

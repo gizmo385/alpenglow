@@ -30,6 +30,13 @@ services:
       BROKERS_SOCKET: /run/brokers/broker.sock
       # Session agents' workspaces between replies (app/dispatcher/sessions.py).
       SESSIONS_PATH: /data/sessions
+      # Which agent a mention of the Discord bot goes to, picked by a small
+      # model on the server's Ollama (app/dispatcher/router.py has the
+      # settings; router_eval.py scores models). Empty turns routing off.
+      ROUTER_OLLAMA_URL: http://ollama:11434
+      ROUTER_MODE: ${ROUTER_MODE:-chat}
+      ROUTER_MODEL: ${ROUTER_MODEL:-qwen3:4b}
+      ROUTER_EMBED_MODEL: ${ROUTER_EMBED_MODEL:-nomic-embed-text}
     volumes:
       - ./agents:/config/agents:ro
       - ./job:/build/job:ro
@@ -56,6 +63,9 @@ services:
       # the runs API with DISCORD_API_TOKEN.
       agents-bot:
         aliases: [claude-dispatcher]
+      # Ollama (../ollama), for routing mentions. Only the dispatcher calls it;
+      # jobs never get this network.
+      ai:
 
   # Credential brokers (app/dispatcher/brokers/): read-only SigNoz and Docker,
   # and proving stacks (on their own daemon, through proving-api below), for
@@ -195,6 +205,8 @@ networks:
   board:
     external: true
   agents-bot:
+    external: true
+  ai:
     external: true
   postgres:
     external: true
