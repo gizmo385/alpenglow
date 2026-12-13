@@ -569,6 +569,10 @@ class Mention:
         self.reference = reference
         self.replies: list[Sent] = []
         self.reactions: list[str] = []
+        self.threads = []
+
+    async def create_thread(self, name, auto_archive_duration):
+        return await Sent.create_thread(self, name, auto_archive_duration)
 
     async def reply(self, content=None, **kw):
         sent = Sent(content, kw, self.channel)
@@ -624,15 +628,40 @@ async def test_a_confident_mention_starts_the_agent_as_whoever_asked():
     assert msg.reactions == []  # 👀 while routing, then taken off
 
 
-async def test_a_confident_mention_of_a_conversation_agent_opens_a_thread():
+async def test_a_confident_mention_of_a_conversation_agent_opens_a_thread_off_the_question():
     b, spawned = mention_bot(CHRIS, {"agent": "assistant", "confident": True, "candidates": ["assistant"]})
     msg = Mention(f"<@!{BOT_ID}>  add a healthcheck to freshrss")
     await b.on_message(msg)
-    (starter,) = msg.replies
-    assert starter.content.startswith("add a healthcheck to freshrss\n-# assistant")
-    (thread,) = starter.threads
+    assert msg.replies == []  # nothing in the channel: the thread hangs off the question
+    (thread,) = msg.threads
+    assert thread.name == "add a healthcheck to freshrss"
     assert b.threads[77] == Conversation("abcdef012345", "assistant") and len(spawned) == 1
-    assert [c.label for c in starter.kw["view"].children] == ["Wrong agent?", "Dashboard"]
+    ((first, kw),) = thread.sent
+    assert first == "-# assistant · ◌ *waiting for a slot*"
+    assert [c.label for c in kw["view"].children] == ["Wrong agent?", "Steps", "Dashboard"]
+    assert kw["view"].children[2].url.endswith("/agents/runs/run1")
+
+
+async def test_a_thread_off_a_mention_is_found_again_from_the_bots_first_message():
+    b, _ = mention_bot(CHRIS, {})
+    question = types.SimpleNamespace(author=types.SimpleNamespace(id=42), content=f"<@{BOT_ID}> add a healthcheck",
+                                     components=[])
+    dashboard = types.SimpleNamespace(url="https://acbc.house/agents/runs/0123456789ab")
+    answer = types.SimpleNamespace(author=types.SimpleNamespace(id=BOT_ID), components=[
+        types.SimpleNamespace(children=[types.SimpleNamespace(url=None), dashboard])])
+    thread = FakeThread(7, starter=question)
+
+    async def history(limit, oldest_first):
+        assert oldest_first
+        for m in (question, answer):
+            yield m
+
+    thread.__dict__["history"] = history
+    assert await b.conversation(thread) == Conversation("abcdef012345", "assistant")
+    # A thread someone opened off a message that didn't mention the bot isn't one.
+    b.threads.clear()
+    question.content = "just chatting"
+    assert await b.conversation(thread) is None
 
 
 async def test_an_unsure_mention_asks_with_a_button_per_candidate():

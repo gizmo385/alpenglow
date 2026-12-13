@@ -490,10 +490,18 @@ class AgentsBot(discord.Client):
 
     # ── conversations ───────────────────────────────────────────────────
 
+    def _run_link(self, message) -> str | None:
+        """The run id in a Dashboard link on one of the bot's own messages."""
+        if message is None or self.user is None or message.author.id != self.user.id:
+            return None
+        return next((m.group(1) for row in message.components for c in getattr(row, "children", [])
+                     if (m := RUN_LINK.search(getattr(c, "url", None) or ""))), None)
+
     async def conversation(self, thread: discord.Thread) -> Conversation | None:
         """The conversation a thread belongs to, or None if it isn't one of
         the bot's. Remembered, and otherwise read from the Dashboard link on
-        the message the thread was opened from."""
+        the message the thread was opened from, or, for a thread opened off
+        someone's mention, on the bot's first message in it."""
         if thread.id in self.threads:
             return self.threads[thread.id]
         found = None
@@ -501,17 +509,25 @@ class AgentsBot(discord.Client):
             starter = thread.starter_message or await thread.parent.fetch_message(thread.id)
         except (discord.HTTPException, AttributeError):
             starter = None
-        if starter is not None and self.user is not None and starter.author.id == self.user.id:
-            run_id = next((m.group(1) for row in starter.components for c in getattr(row, "children", [])
-                           if (m := RUN_LINK.search(getattr(c, "url", None) or ""))), None)
-            if run_id:
-                try:
-                    run = await self.dispatcher.run(run_id)
-                    if run.get("session_id"):
-                        found = Conversation(str(run["session_id"]), str(run["profile"]))
-                except DispatcherError as err:
-                    log.warning("thread %s: couldn't look up run %s: %s", thread.id, run_id, err.detail)
-                    return None  # don't remember: it may work next time
+        run_id = self._run_link(starter)
+        if run_id is None and starter is not None and self.user is not None and starter.author.id != self.user.id \
+                and self.mentions_me(starter):
+            try:
+                async for first in thread.history(limit=5, oldest_first=True):
+                    if self.user is not None and first.author.id == self.user.id:
+                        run_id = self._run_link(first)
+                        break
+            except discord.HTTPException as err:
+                log.warning("thread %s: couldn't read its first messages: %s", thread.id, err)
+                return None  # don't remember: it may work next time
+        if run_id:
+            try:
+                run = await self.dispatcher.run(run_id)
+                if run.get("session_id"):
+                    found = Conversation(str(run["session_id"]), str(run["profile"]))
+            except DispatcherError as err:
+                log.warning("thread %s: couldn't look up run %s: %s", thread.id, run_id, err.detail)
+                return None  # don't remember: it may work next time
         self.threads[thread.id] = found
         return found
 
@@ -570,7 +586,7 @@ class AgentsBot(discord.Client):
 
     def mentions_me(self, message) -> bool:
         pattern = self._mention()
-        return bool(pattern and pattern.match(message.content or ""))
+        return bool(pattern and pattern.match(getattr(message, "content", None) or ""))
 
     def without_mention(self, text: str) -> str:
         pattern = self._mention()
@@ -634,7 +650,7 @@ class AgentsBot(discord.Client):
     async def start_from_message(self, message, person: Person, agent: str, request: str) -> None:
         """start_run, for a mention: the same run, started as the person who
         asked, answering as a reply to their message (there's no interaction
-        to answer). A conversation's thread opens off that reply."""
+        to answer). A conversation's thread opens off their message itself."""
         try:
             info = next((a for a in await self.dispatcher.agents() if a.get("name") == agent), None)
             run_id = await self.dispatcher.start(agent, request, person.user)
@@ -649,21 +665,24 @@ class AgentsBot(discord.Client):
                                        suppress_embeds=True, allowed_mentions=NO_MENTIONS)
             self.spawn(self.follow_run(sent, run_id, agent, request, quote=False, reroute=True))
             return
-        starter = await message.reply(render.starter(agent, request), view=conversation_view(self.cfg, run_id, True),
-                                      mention_author=False, suppress_embeds=True, allowed_mentions=NO_MENTIONS)
+        # The thread opens off the question itself. Its first message carries
+        # the Dashboard link, which is how the thread is found again after a
+        # restart (conversation()).
         try:
             run = await self.dispatcher.run(run_id)
-            thread = await starter.create_thread(name=render.thread_name(request), auto_archive_duration=1440)
+            thread = await message.create_thread(name=render.thread_name(request), auto_archive_duration=1440)
         except (DispatcherError, discord.HTTPException) as err:
             log.warning("run %s: couldn't open its thread: %s", run_id, err)
             await message.reply("Couldn't open a thread for this conversation. It's still running on the dashboard.",
-                                mention_author=False, allowed_mentions=NO_MENTIONS)
+                                view=conversation_view(self.cfg, run_id), mention_author=False,
+                                allowed_mentions=NO_MENTIONS)
             return
         self.threads[thread.id] = Conversation(str(run.get("session_id")), agent)
         live, _ = render.run_messages(agent, request, {"status": "queued"}, [], quote=False)
-        first = await thread.send(live[0], suppress_embeds=True, allowed_mentions=NO_MENTIONS)
+        first = await thread.send(live[0], view=run_view(self.cfg, run_id, reroute=True), suppress_embeds=True,
+                                  allowed_mentions=NO_MENTIONS)
         self.spawn(self.follow_run(first, run_id, agent, request, session_id=run.get("session_id"),
-                                   asker=message.author))
+                                   asker=message.author, reroute=True))
 
     async def routed_question(self, interaction: discord.Interaction) -> str | None:
         """The question behind a route button: the mention its message
