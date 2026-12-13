@@ -786,9 +786,9 @@ def github_app() -> GitHubApp | None:
 
 # The dashboard's Proving page, passed through to the brokers, who hold the
 # proving daemon and the stacks' history (brokers/server.py, /proving).
-PROVING_PATH = re.compile(r"(stacks/[a-z][a-z0-9-]{0,29}(/(logs|files|restart|down|extend|run-again))?"
+PROVING_PATH = re.compile(r"(stacks/[a-z][a-z0-9-]{0,29}(/(logs|files|restart|down|extend|run-again|delete))?"
                           r"|links/\d{1,12}/answer)?")
-PROVING_POSTS = ("restart", "down", "extend", "run-again", "answer")
+PROVING_POSTS = ("restart", "down", "extend", "run-again", "delete", "answer")
 LINK_KIND = "link"
 LINK_CONTINUE_REPLY = "{subject} is allowed now: connect to {address}. Carry on from where you stopped."
 

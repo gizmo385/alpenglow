@@ -56,7 +56,7 @@ import { useToast } from "../store/toast";
 import css from "./proving/proving.module.css";
 import views from "./views.module.css";
 
-type Action = "restart" | "extend" | "down" | "run-again";
+type Action = "restart" | "extend" | "down" | "run-again" | "delete";
 
 // ── words ────────────────────────────────────────────────────────────────
 
@@ -153,9 +153,11 @@ function useActions(refresh: () => void) {
           ? `${name} now expires ${dateText(res.expires)}`
           : action === "down"
             ? `${name} is gone; its files are kept`
-            : action === "run-again"
-              ? `Starting ${name} again`
-              : `Restarted ${name}`,
+            : action === "delete"
+              ? `Deleted what was kept of ${name}`
+              : action === "run-again"
+                ? `Starting ${name} again`
+                : `Restarted ${name}`,
       );
       refresh();
       return true;
@@ -371,7 +373,17 @@ function StackCard({ s, onAct, busy, onDown }: {
   );
 }
 
-function PastRow({ p, onAgain, busy }: { p: ProvingPast; onAgain: () => void; busy: boolean }) {
+function PastRow({
+  p,
+  onAgain,
+  onDelete,
+  busy,
+}: {
+  p: ProvingPast;
+  onAgain: () => void;
+  onDelete: () => void;
+  busy: boolean;
+}) {
   const toast = useToast();
   const how = p.how === "expired" ? "expired" : p.how === "down" ? `taken down by ${whoName(p.who)}` : "gone";
   return (
@@ -397,6 +409,9 @@ function PastRow({ p, onAgain, busy }: { p: ProvingPast; onAgain: () => void; bu
         </Button>
         <Button variant="ghost" className={css.actBtn} disabled={busy} onClick={onAgain}>
           <PlayIcon size={13} /> Run again
+        </Button>
+        <Button variant="ghost" className={css.actBtn} disabled={busy} onClick={onDelete}>
+          <TrashIcon size={13} /> Delete
         </Button>
       </span>
     </div>
@@ -464,7 +479,16 @@ export function Proving() {
         <section className={css.gone}>
           <h2 className={css.goneHead}>Recently taken down</h2>
           {data.past.map((p) => (
-            <PastRow key={p.stack} p={p} busy={busy !== null} onAgain={() => void act(p.stack, "run-again")} />
+            <PastRow
+              key={p.stack}
+              p={p}
+              busy={busy !== null}
+              onAgain={() => void act(p.stack, "run-again")}
+              onDelete={() => {
+                if (window.confirm(`Delete everything kept of ${p.stack}: its files, history and links? This can't be undone.`))
+                  void act(p.stack, "delete");
+              }}
+            />
           ))}
         </section>
       )}

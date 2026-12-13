@@ -341,6 +341,11 @@ def create_app(state: State | None = None) -> FastAPI:
         by, _ = await who(request)
         return {"detail": await call(a.down, name, by)}
 
+    @app.post("/proving/stacks/{name}/delete")
+    async def proving_delete(name: str, request: Request) -> dict:
+        a = admin(request, name)
+        return {"detail": await call(a.delete, name)}
+
     @app.post("/proving/stacks/{name}/extend")
     async def proving_extend(name: str, request: Request) -> dict:
         a = admin(request, name)

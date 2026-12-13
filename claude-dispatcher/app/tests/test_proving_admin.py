@@ -43,6 +43,11 @@ class MemLog:
     def extend(self, stack, until, who):
         self.expiries[stack] = until
 
+    def forget(self, stack):
+        self.snaps = [s for s in self.snaps if s["stack"] != stack]
+        self.events_ = [e for e in self.events_ if e["stack"] != stack]
+        self.expiries.pop(stack, None)
+
     def prune(self, live):
         pass
 
@@ -148,6 +153,19 @@ def test_down_from_the_dashboard_keeps_the_files_and_records_who(setup):
     assert plog.events("one")[0] == {"stack": "one", "who": "Chris (dashboard)", "action": "down",
                                      "detail": plog.events("one")[0]["detail"], "run_id": None}
     assert "compose.yaml" in [f["path"] for f in admin.files("one", None)["files"]]
+
+
+def test_delete_clears_what_is_kept_of_a_stack_that_is_down(setup):
+    docker, r, plog, admin = setup
+    plog.up("one", "agent:assistant", "agent:assistant", "run1", files(ONE), "one is up")
+    r.up(spec.parse("one", files(ONE), DOMAIN), files(ONE), "agent:assistant", 3600)
+    with pytest.raises(ProvingError, match="take it down first"):
+        admin.delete("one")
+    admin.down("one", "Chris (dashboard)")
+    assert "Deleted" in admin.delete("one")
+    assert plog.ups("one") == [] and plog.events("one") == []
+    with pytest.raises(ProvingError, match="nothing is kept"):
+        admin.delete("one")
 
 
 def test_run_again_restarts_from_the_files_for_its_owner(setup):

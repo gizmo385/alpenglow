@@ -116,6 +116,12 @@ class ProvingLog:
                   "ON CONFLICT (stack) DO UPDATE SET expires = EXCLUDED.expires, set_by = EXCLUDED.set_by, "
                   "set_at = EXCLUDED.set_at", (stack, until, who))
 
+    def forget(self, stack: str) -> None:
+        """Delete everything kept about a stack that's gone: files, history,
+        moved expiry and links. Unlike the writes above, a failure is an error."""
+        for table in ("proving_snapshots", "proving_events", "proving_expiry", "proving_links"):
+            self._run(f"DELETE FROM {table} WHERE stack = %s", (stack,))
+
     def prune(self, live: set[str]) -> None:
         """Drop the files of stacks gone for KEEP_DAYS, and all but the last
         KEEP_UPS ups of any stack."""

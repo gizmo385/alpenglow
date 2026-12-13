@@ -16,7 +16,7 @@ and answers in camelCase:
 - ``GET /api/proving/stacks/{name}/logs?service=&lines=``: a service's log.
 - ``GET /api/proving/stacks/{name}/files?snapshot=``: the files of the last
   up (or of one up), by path.
-- ``POST /api/proving/stacks/{name}/restart|extend|down|run-again`` (admins,
+- ``POST /api/proving/stacks/{name}/restart|extend|down|run-again|delete`` (admins,
   like every mutating route): the signed-in user is sent as who did it.
 - ``POST /api/proving/links/{id}/answer`` (admins): allow a link from a stack
   to a real service's port, or keep it blocked (which also takes an allowed
@@ -139,7 +139,7 @@ class Action(BaseModel):
 @router.post("/stacks/{name}/{action}")
 async def act(name: str, action: str, request: Request, body: Action | None = None) -> dict:
     _name(name)
-    if action not in ("restart", "extend", "down", "run-again"):
+    if action not in ("restart", "extend", "down", "run-again", "delete"):
         raise HTTPException(status_code=404, detail="No such action.")
     if mock.mock_enabled():
         return {"detail": f"{action} {name} (mock)", "expires": None}

@@ -385,6 +385,18 @@ class Admin:
         self.get_links().sync_quietly()
         return text
 
+    def delete(self, name: str) -> str:
+        """Clear out what's kept of a stack that's already down."""
+        r, plog = self.get_runner(), self.get_log()
+        if name in r.stacks() or name in r.busy or self.starting.get(name, "") is None:
+            raise ProvingError(f"{name} is still running; take it down first")
+        if not plog.ups(name) and not plog.events(name):
+            raise ProvingError(f"nothing is kept for {name}")
+        plog.forget(name)
+        self.starting.pop(name, None)
+        self.get_links().sync_quietly()
+        return f"Deleted what was kept of {name}."
+
     def extend(self, name: str, who: str, days: int = EXTEND_DAYS) -> int:
         r, plog = self.get_runner(), self.get_log()
         stack = r.stacks().get(name)

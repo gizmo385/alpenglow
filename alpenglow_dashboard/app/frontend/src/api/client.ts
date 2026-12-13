@@ -191,7 +191,7 @@ export const api = {
     request<ProvingFiles>(
       `/api/proving/stacks/${encodeURIComponent(name)}/files${snapshot != null ? `?snapshot=${snapshot}` : ""}`,
     ),
-  provingAction: (name: string, action: "restart" | "extend" | "down" | "run-again", snapshot?: number | null) =>
+  provingAction: (name: string, action: "restart" | "extend" | "down" | "run-again" | "delete", snapshot?: number | null) =>
     mutate<{ detail?: string; expires?: number | null }>(
       `/api/proving/stacks/${encodeURIComponent(name)}/${action}`,
       "POST",
