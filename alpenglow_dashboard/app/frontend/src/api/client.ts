@@ -10,6 +10,8 @@ import type {
   AutoUpdates,
   CustomBuilds,
   RebuildRequest,
+  RepoPullPlan,
+  RepoPullResult,
   ActionResponse,
   BeszelContainer,
   CategoryIconRequest,
@@ -118,6 +120,9 @@ export const api = {
   builds: () => request<CustomBuilds>("/api/builds"),
   rebuild: (id: string, body: RebuildRequest) =>
     mutate<ActionResponse>(`/api/builds/${id}/rebuild`, "POST", body),
+  repoCheck: () => mutate<RepoPullPlan>("/api/repo/check", "POST"),
+  repoPull: (body: { head: string; upstream: string }) =>
+    mutate<RepoPullResult>("/api/repo/pull", "POST", body),
   runAutoUpdates: (unit?: string) =>
     mutate<{ started: boolean }>("/api/autoupdate/run", "POST", unit ? { unit } : {}),
   resumeAutoUpdate: (unit: string) =>

@@ -640,6 +640,55 @@ export interface ApplyResult {
   services: string[];
 }
 
+/** A commit in Pull from GitHub's plan. */
+export interface RepoCommit {
+  sha: string;
+  subject: string;
+  author: string;
+  date: string;
+  /** A server commit GitHub already has (same change): the rebase drops it. */
+  upstreamed: boolean;
+}
+
+/** POST /api/repo/check: what Pull from GitHub would do to the server's checkout. */
+export interface RepoPullPlan {
+  remote: string;
+  branch: string;
+  /** The checkout's HEAD and GitHub's branch as read: both go back with Pull. */
+  head: string;
+  upstream: string;
+  base?: string;
+  /** fast-forward: nothing local to replay. rebase: the server's own commits
+   *  are replayed on top. local-only: the server is ahead, nothing to pull. */
+  mode: "up-to-date" | "local-only" | "fast-forward" | "rebase";
+  incoming: RepoCommit[];
+  incomingTotal: number;
+  /** The server's own commits, oldest first. */
+  local: RepoCommit[];
+  files: { path: string; status: "added" | "deleted" | "modified"; added: number; removed: number }[];
+  services: string[];
+  /** The dashboard's own files change: it needs a Rebuild to run them. */
+  selfUpdate: boolean;
+  /** Uncommitted edits on the server, left as they are. */
+  uncommitted: string[];
+  patch: string;
+  patchTruncated: boolean;
+  problems: string[];
+  canPull: boolean;
+}
+
+export interface RepoPullResult {
+  mode: RepoPullPlan["mode"];
+  from: string;
+  now: string;
+  incoming: number;
+  /** Server commits replayed on top; new is null when GitHub already had it. */
+  rebased: { old: string; new: string | null; subject: string }[];
+  files: RepoPullPlan["files"];
+  services: string[];
+  selfUpdate: boolean;
+}
+
 export interface AgentInfo {
   name: string;
   description: string;
