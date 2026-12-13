@@ -60,8 +60,9 @@ routing:
     Something happened or is happening on the running server and you want to
     know why: a container restarting or down, errors in a service's logs,
     slowness, high CPU, memory or disk, failed requests, what a service did
-    at some time. It only looks at logs, traces, metrics and containers; it
-    changes nothing.
+    at some time. It only looks at logs, traces, metrics and containers. It
+    can't change anything: a request to change a service, its compose file,
+    limits, restart policy or config is never for this agent.
   examples:
     - why did immich restart last night?
     - is anything throwing errors since this morning?

@@ -52,7 +52,7 @@ PROVING_TOOLS = ("up", "ps", "logs", "restart", "down")
 REPO_KEYS = {"name", "ref", "paths"}
 ROUTING_KEYS = {"when", "examples"}
 ROUTING_MAX_EXAMPLES = 20
-ROUTING_MAX_CHARS = 500
+ROUTING_MAX_CHARS = 800
 
 # Names its containers, networks and run tokens.
 _AGENT_NAME = re.compile(r"[a-z0-9][a-z0-9_-]{0,63}")

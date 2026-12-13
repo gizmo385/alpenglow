@@ -68,8 +68,10 @@ routing:
     files, config, which services exist and how they connect), and changes
     to that repo: adding or changing a service, fixing config, pinning a
     version, writing a script. Also trying a new service out in a throwaway
-    proving stack. Not for what happened on the running server (logs,
-    restarts, errors) or for rating an upgrade or a CVE.
+    proving stack. Every request to change something goes here, including a
+    container's limits, restart policy, networks or exposure. Not for what
+    happened on the running server (logs, restarts, errors) or for rating an
+    upgrade or a CVE.
   examples:
     - add a healthcheck to the freshrss compose file
     - how is authentication set up for immich?
@@ -77,3 +79,7 @@ routing:
     - set up audiobookshelf behind caddy
     - try out the latest linkwarden in a proving stack
     - change the kopia backup schedule to 3am
+    - give the immich server a 4g memory limit
+    - stop restarting the youtube rss manager when it exits
+    - is vikunja exposed to the internet or only on the tailnet?
+    - how does pihole get its upstream DNS servers in our config?
