@@ -65,9 +65,10 @@ night?`. The bot puts 👀 on it while the dispatcher's router picks
 Ollama, choosing only among agents with a `routing` block). Then:
 
 - **It's sure:** the run starts as you, exactly as if you'd picked that agent
-  in `/agents run`, and answers as a reply to your message (a conversation
-  agent opens its thread off that reply). **Wrong agent?** on it opens the
-  Run modal with the same question; the first run carries on.
+  in `/agents run`, and answers as a reply to your message. A conversation
+  agent opens its thread off your message itself, and answers there.
+  **Wrong agent?** on the answer opens the Run modal with the same question;
+  the first run carries on.
 - **It isn't:** a button for each likely agent and **Other…** (the Run modal,
   with your question in it). Nothing runs until someone linked presses one.
 - **Nothing fits** (or the router is off or down): just **Other…**.
@@ -91,7 +92,8 @@ again once it's done), and someone who isn't linked gets a note that
 disappears after a minute.
 
 Which session a thread belongs to is read from the Dashboard link on the
-thread's first message, so threads keep working after the bot restarts.
+thread's first message (for a thread opened off a mention, the bot's first
+message in it), so threads keep working after the bot restarts.
 Conversations need a text channel: they can't start inside a thread or a DM.
 
 ### Pull requests
