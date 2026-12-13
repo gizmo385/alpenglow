@@ -10,6 +10,7 @@
    stored → known-five → ph-stack, all resolved by the backend). */
 
 import { useMemo, useState } from "react";
+import type { Ref } from "react";
 import {
   ArrowsClockwiseIcon,
   CaretDownIcon,
@@ -40,9 +41,11 @@ type SidebarProps = {
   open?: boolean;
   /** Called when a nav target is chosen, so the shell can close the drawer. */
   onNavigate?: () => void;
+  /** The drawer element, so the shell's swipe gesture can move it. */
+  ref?: Ref<HTMLElement>;
 };
 
-export function Sidebar({ services, meta, open = false, onNavigate }: SidebarProps) {
+export function Sidebar({ services, meta, open = false, onNavigate, ref }: SidebarProps) {
   const { category, setCategory } = useUiState();
   const { categories: catInfos, overview, refreshCategories, refreshServices } = useData();
   // Services with an Act now security verdict: the only ones worth a badge.
@@ -129,7 +132,7 @@ export function Sidebar({ services, meta, open = false, onNavigate }: SidebarPro
   }
 
   return (
-    <aside className={`${styles.sidebar} ${open ? styles.open : ""}`}>
+    <aside ref={ref} className={`${styles.sidebar} ${open ? styles.open : ""}`}>
       <div className={styles.brand}>
         <span className={styles.brandTile}>
           <MountainsIcon size={17} weight="fill" color="var(--color-sidebar-top)" />
