@@ -4,6 +4,11 @@
  *    drawer out under the finger. Let go past halfway (or flick) to open it.
  *  • Open: a leftward swipe anywhere on the drawer or backdrop pushes it back.
  *
+ * The opening swipe is only offered where `edgeSwipe` is true (the shell passes
+ * the home page). Elsewhere a swipe from the left edge belongs to the browser:
+ * once there is history, iOS (also in an installed web app) runs its own
+ * back-swipe from that edge, and the two would fire together.
+ *
  * Only active at the drawer breakpoint. A gesture is only claimed once it is
  * clearly horizontal, so vertical scrolling is untouched, and a touch that
  * starts inside sideways-scrolling content (tables, code, diffs) is left to
@@ -22,6 +27,8 @@ const MQ = "(max-width: 820px)";
 type Options = {
   open: boolean;
   setOpen: (open: boolean) => void;
+  /** Whether a swipe from the left edge may open the drawer here. */
+  edgeSwipe: boolean;
   drawerRef: RefObject<HTMLElement | null>;
   backdropRef: RefObject<HTMLElement | null>;
 };
@@ -48,11 +55,13 @@ function inHorizontalScroller(el: Element | null): boolean {
   return false;
 }
 
-export function useDrawerSwipe({ open, setOpen, drawerRef, backdropRef }: Options) {
+export function useDrawerSwipe({ open, setOpen, edgeSwipe, drawerRef, backdropRef }: Options) {
   const openRef = useRef(open);
   openRef.current = open;
   const setOpenRef = useRef(setOpen);
   setOpenRef.current = setOpen;
+  const edgeRef = useRef(edgeSwipe);
+  edgeRef.current = edgeSwipe;
 
   useEffect(() => {
     const mq = window.matchMedia(MQ);
@@ -89,7 +98,7 @@ export function useDrawerSwipe({ open, setOpen, drawerRef, backdropRef }: Option
       if (!mq.matches || e.touches.length !== 1) return;
       const t = e.touches[0];
       const fromOpen = openRef.current;
-      if (!fromOpen && t.clientX > EDGE) return;
+      if (!fromOpen && (!edgeRef.current || t.clientX > EDGE)) return;
       if (!fromOpen && inHorizontalScroller(e.target as Element)) return;
       const width = drawerRef.current?.offsetWidth ?? 0;
       if (!width) return;

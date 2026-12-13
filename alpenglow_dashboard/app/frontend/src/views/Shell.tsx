@@ -6,7 +6,8 @@
    A slim top bar with a hamburger toggles it; a backdrop + route changes +
    Escape all dismiss it. On wider screens the top bar/backdrop are hidden and
    the sidebar is the usual fixed rail. On touch screens the drawer also
-   follows a swipe in from the left edge, and a swipe left closes it
+   follows a swipe in from the left edge on the home page (other pages leave
+   that edge to the browser's back-swipe), and a swipe left closes it
    (useDrawerSwipe). */
 
 import { useEffect, useRef, useState } from "react";
@@ -30,7 +31,13 @@ export function Shell() {
   const location = useLocation();
   const drawerRef = useRef<HTMLElement>(null);
   const backdropRef = useRef<HTMLDivElement>(null);
-  useDrawerSwipe({ open: navOpen, setOpen: setNavOpen, drawerRef, backdropRef });
+  useDrawerSwipe({
+    open: navOpen,
+    setOpen: setNavOpen,
+    edgeSwipe: location.pathname === "/",
+    drawerRef,
+    backdropRef,
+  });
 
   // Dismiss the drawer whenever the route changes (nav link / service open).
   useEffect(() => {
