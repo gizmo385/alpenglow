@@ -345,3 +345,74 @@ a.verdict:hover {
   font-size: 11px;
   color: var(--color-neutral-500);
 }
+
+/* Pull from GitHub dialog (PullDialog.tsx). */
+.pullSummary {
+  margin: 0;
+  font-size: 13.5px;
+  color: var(--color-text);
+}
+.commits {
+  list-style: none;
+  margin: 6px 0 2px;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.commits li {
+  display: flex;
+  align-items: baseline;
+  gap: 10px;
+  padding: 5px 8px;
+  border-radius: var(--radius-sm, 6px);
+  font-size: 13px;
+  min-width: 0;
+}
+.commits li:nth-child(odd) {
+  background: color-mix(in srgb, var(--color-neutral-500) 7%, transparent);
+}
+.sha {
+  font-family: var(--font-mono, ui-monospace, monospace);
+  font-size: 12px;
+  color: var(--color-neutral-300);
+  flex-shrink: 0;
+}
+a.sha:hover {
+  color: var(--color-text);
+}
+.subject {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--color-text);
+}
+.commitMeta {
+  flex-shrink: 0;
+  font-size: 12px;
+  color: var(--color-neutral-500);
+}
+.dropped .subject {
+  color: var(--color-neutral-500);
+  text-decoration: line-through;
+}
+.droppedTag {
+  flex-shrink: 0;
+  font-size: 11.5px;
+  color: var(--color-neutral-500);
+}
+.arrow {
+  color: var(--color-neutral-500);
+}
+@media (max-width: 720px) {
+  .commits li {
+    flex-wrap: wrap;
+    row-gap: 2px;
+  }
+  .commitMeta {
+    width: 100%;
+    padding-left: 0;
+  }
+}

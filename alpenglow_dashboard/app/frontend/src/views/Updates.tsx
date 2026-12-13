@@ -45,6 +45,7 @@ import { useToast } from "../store/toast";
 import viewStyles from "./views.module.css";
 import { AutoNote, AutoUpdates, unitFor } from "./updates/AutoUpdates";
 import { CustomBuilds } from "./updates/CustomBuilds";
+import { PullDialog } from "./updates/PullDialog";
 import styles from "./updates/updates.module.css";
 import { ShieldLabel } from "./security/Shield";
 
@@ -137,6 +138,7 @@ export function Updates() {
   const auto = useAutoUpdates();
   const { services, refreshServices } = useData();
   const toast = useToast();
+  const [pulling, setPulling] = useState(false);
   const [checking, setChecking] = useState(false);
   const [selected, setSelected] = useState<Set<string>>(() => new Set());
 
@@ -323,6 +325,13 @@ export function Updates() {
           <p className={viewStyles.pageSub}>{line}</p>
         </div>
         <div className={styles.headActions}>
+          <Button
+            variant="secondary"
+            onClick={() => setPulling(true)}
+            title="Pull main into /services"
+          >
+            <Icon name="git-branch" size={15} /> Pull from GitHub
+          </Button>
           {/* Always offered — including when the tracker is down or everything
               is current, which is exactly when you want to re-check. */}
           <Button variant="secondary" onClick={checkForUpdates} disabled={checking}>
@@ -505,6 +514,7 @@ export function Updates() {
       )}
       <CustomBuilds />
       <AutoUpdates data={auto.data} refresh={auto.refresh} />
+      {pulling && <PullDialog onClose={() => setPulling(false)} />}
     </div>
   );
 }

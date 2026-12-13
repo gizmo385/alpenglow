@@ -947,3 +947,137 @@ def agent_run(run_id: str) -> dict | None:
     return {"enabled": True, "run": _mock_run(row, with_result=True), "agent": agent, "session": session,
             "steps": _mock_steps(row),
             "cardUrl": None if row[0] in _MOCK_MANUAL else f"https://board.example/tasks/{row[0][:3]}", "logsUrl": "https://monitoring.example/logs"}
+
+
+# ── Pull from GitHub (repo_pull.py) ───────────────────────────────────────────
+# MOCK_REPO_PULL picks what the check finds: rebase (default), fast-forward,
+# conflict, blocked (an Update's uncommitted pin in the way), up-to-date.
+
+_MOCK_PULL_PATCH = """\
+diff --git a/alpenglow_dashboard/compose.yaml b/alpenglow_dashboard/compose.yaml
+index 3c1d2e4..8f0a9b1 100644
+--- a/alpenglow_dashboard/compose.yaml
++++ b/alpenglow_dashboard/compose.yaml
+@@ -26,6 +26,8 @@ services:
+     environment:
+       TZ: America/Denver
++      # Pull from GitHub fetches anonymously from here (repo_pull.py).
++      REPO_PULL_URL: https://github.com/gizmo385/alpenglow.git
+     env_file:
+       - path: .env
+         required: true
+diff --git a/freshrss/compose.yaml b/freshrss/compose.yaml
+index 51be2a0..c4d77e9 100644
+--- a/freshrss/compose.yaml
++++ b/freshrss/compose.yaml
+@@ -1,6 +1,6 @@
+ ---
+ services:
+   freshrss:
+-    image: freshrss/freshrss:1.31.0@sha256:31b0acfcb8e11600aa6ce697ff8d9d7ea620c85d766e5e764f487b433d20d066
++    image: freshrss/freshrss:1.31.1@sha256:9a0c5e1f7b3d2c4e6a8b0d1f3e5c7a9b2d4f6e8a0c1b3d5f7e9a2c4b6d8f0e1a
+     container_name: freshrss
+     env_file:
+       - path: ./.env
+diff --git a/uptime_kuma/compose.yaml b/uptime_kuma/compose.yaml
+index 7d2e1a0..e3b9c41 100644
+--- a/uptime_kuma/compose.yaml
++++ b/uptime_kuma/compose.yaml
+@@ -5,6 +5,12 @@ services:
+     volumes:
+       - ./data:/app/data
+     restart: unless-stopped
++    healthcheck:
++      test: ["CMD", "extra/healthcheck"]
++      interval: 30s
++      timeout: 10s
++      retries: 3
++      start_period: 60s
+     labels:
+       caddy_0: "*.alpenglow.acbc.house"
+       caddy_0.@uptime.host: "uptime.alpenglow.acbc.house"
+diff --git a/versions.yaml b/versions.yaml
+index 0b1f2c3..6d7e8f9 100644
+--- a/versions.yaml
++++ b/versions.yaml
+@@ -88,7 +88,7 @@ images:
+   freshrss:
+     image: freshrss/freshrss
+-    tag: 1.31.0
+-    digest: sha256:31b0acfcb8e11600aa6ce697ff8d9d7ea620c85d766e5e764f487b433d20d066
++    tag: 1.31.1
++    digest: sha256:9a0c5e1f7b3d2c4e6a8b0d1f3e5c7a9b2d4f6e8a0c1b3d5f7e9a2c4b6d8f0e1a
+   uptime-kuma:
+     image: louislam/uptime-kuma
+"""
+
+_MOCK_PULL_INCOMING = [
+    ("6c1f0e2a9b8d7c6e5f4a3b2c1d0e9f8a7b6c5d4e", "Give Uptime Kuma a healthcheck (#103)", "Chris", 1.2),
+    ("d4e5f6a7b8c9d0e1f2a3b4c5d6e7f8a9b0c1d2e3", "Bump FreshRSS to 1.31.1 (#102)", "Chris", 3.5),
+    ("a1b2c3d4e5f6a7b8c9d0e1f2a3b4c5d6e7f8a9b0", "Dashboard: document where Pull from GitHub fetches from", "gizmo385", 5.0),
+]
+
+_MOCK_PULL_LOCAL = [
+    ("4b825dc642cb6eb9a060e54bf8d69288fbee4904", "Slow Linkwarden's healthcheck to 60s", "Claude (assistant agent)", 20.0, False),
+    ("9e8d7c6b5a4f3e2d1c0b9a8f7e6d5c4b3a2f1e0d", "Pin freshrss to 1.31.1", "Alpenglow auto-update", 26.0, True),
+]
+
+_MOCK_PULL_HEAD = "2f6a1c9e0b7d4a8c3e5f1b2d6a9c0e7f4b8d1a3c"
+_MOCK_PULL_UPSTREAM = _MOCK_PULL_INCOMING[0][0]
+
+
+def _mock_pull_files() -> list[dict]:
+    return [
+        {"path": "alpenglow_dashboard/compose.yaml", "status": "modified", "added": 2, "removed": 0},
+        {"path": "freshrss/compose.yaml", "status": "modified", "added": 1, "removed": 1},
+        {"path": "uptime_kuma/compose.yaml", "status": "modified", "added": 6, "removed": 0},
+        {"path": "versions.yaml", "status": "modified", "added": 2, "removed": 2},
+    ]
+
+
+def _mock_commit(sha: str, subject: str, author: str, hours: float, upstreamed: bool = False) -> dict:
+    when = (datetime.now(timezone.utc) - timedelta(hours=hours)).isoformat()
+    return {"sha": sha, "subject": subject, "author": author, "date": when, "upstreamed": upstreamed}
+
+
+def mock_repo_check() -> dict:
+    scenario = os.environ.get("MOCK_REPO_PULL", "rebase")
+    base = {"remote": "https://github.com/gizmo385/alpenglow.git", "branch": "main",
+            "head": _MOCK_PULL_HEAD, "upstream": _MOCK_PULL_UPSTREAM, "incoming": [], "incomingTotal": 0,
+            "local": [], "files": [], "services": [], "selfUpdate": False, "uncommitted": [], "patch": "",
+            "patchTruncated": False, "problems": [], "canPull": False}
+    if scenario == "up-to-date":
+        return {**base, "upstream": _MOCK_PULL_HEAD, "mode": "up-to-date"}
+    rebase = scenario in ("rebase", "conflict")
+    problems = []
+    if scenario == "conflict":
+        problems = ["4b825dc Slow Linkwarden's healthcheck to 60s conflicts in linkwarden/compose.yaml"]
+    elif scenario == "blocked":
+        problems = ["versions.yaml has conflicting uncommitted edits"]
+    return {
+        **base,
+        "mode": "rebase" if rebase else "fast-forward",
+        "base": "7a3c9e1f0b2d4a6c8e0f1a3b5c7d9e1f3a5b7c9d",
+        "incoming": [_mock_commit(*c) for c in _MOCK_PULL_INCOMING],
+        "incomingTotal": len(_MOCK_PULL_INCOMING),
+        "local": [_mock_commit(*c) for c in _MOCK_PULL_LOCAL] if rebase else [],
+        "files": _mock_pull_files(),
+        "services": ["alpenglow_dashboard", "freshrss", "uptime_kuma"],
+        "selfUpdate": True,
+        "uncommitted": ["versions.yaml"] if scenario == "blocked" else ["caddy/Caddyfile"],
+        "patch": _MOCK_PULL_PATCH,
+        "problems": problems,
+        "canPull": not problems,
+    }
+
+
+def mock_repo_pull() -> dict:
+    check = mock_repo_check()
+    rebase = check["mode"] == "rebase"
+    return {
+        "mode": check["mode"], "from": _MOCK_PULL_HEAD, "now": "c0ffee1234567890abcdef1234567890abcdef12" if rebase else _MOCK_PULL_UPSTREAM,
+        "incoming": check["incomingTotal"],
+        "rebased": [{"old": c[0], "new": None if c[4] else "c0ffee1234567890abcdef1234567890abcdef12", "subject": c[1]}
+                    for c in _MOCK_PULL_LOCAL] if rebase else [],
+        "files": check["files"], "services": check["services"], "selfUpdate": True,
+    }

@@ -236,6 +236,42 @@ dashboard, or a compose file's mounts and privileges. What it does check:
   the id is linked to an admin itself.
 - Each apply goes in the audit log (`agent-apply`, with the commit).
 
+### Pull from GitHub
+
+**Pull from GitHub** on the Updates page does what `git pull` on the server
+did by hand, for the checkout in `/services`, without a merge commit and
+without ever leaving it half-changed (`backend/alpenglow_dashboard/repo_pull.py`).
+The dialog fetches `REPO_PULL_BRANCH` (default `main`) from `REPO_PULL_URL`
+(default this repo on GitHub, read anonymously: no key or token) and shows
+the commits coming in, the server's own commits, the files and services that
+change, and the diff. Nothing in the checkout changes until you click.
+
+- **Fast-forward** when the server has no commits of its own: `git merge
+  --ff-only`, which moves `main` forward or refuses.
+- **Rebase** when it does (Commit to server, `AUTO_UPDATE_COMMIT`): they're
+  replayed onto GitHub's `main` in a scratch worktree, so the real checkout
+  never holds a half-done rebase. Commits GitHub already has as the same
+  change are dropped. If any commit conflicts, the scratch copy is thrown
+  away, nothing changes, and the dialog names the commit; rebase it by hand.
+  Otherwise `main` moves to the result with `git reset --keep`. The rebased
+  commits get new ids: the audit log has a `repo-pull-rebased` line for
+  each, old -> new.
+- **Uncommitted edits** (an Update button's pins) are left alone. If GitHub
+  changed the same file, or adds a file that exists untracked, it refuses
+  instead; git's own `--ff-only` and `reset --keep` refuse too if anything
+  slips past the check.
+- It refuses off `main`, or with a merge, rebase or cherry-pick in progress.
+- **Exactly what you read.** Pull sends back the HEAD and GitHub commit the
+  dialog showed; if either moved, nothing happens.
+- Hooks are off for every git command, nothing is pushed, and nothing
+  restarts: afterwards the dialog offers **Recreate** (`up -d`) or, for a
+  service built here, **Rebuild** for each service whose files changed. The
+  dashboard's own Rebuild runs in its helper container.
+- **Admins only**; each pull goes in the audit log (`repo-pull`, old..new).
+
+Whoever can push to `main` decides what lands here, as with a pull by hand:
+protect the branch on GitHub.
+
 ### Discord links
 
 The agents bot (`alpenglow_dashboard/discord/`) only answers people whose
