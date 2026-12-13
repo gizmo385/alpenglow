@@ -277,7 +277,35 @@ th.num { text-align: right; }
 .detailsToggle { margin-left: auto; display: inline-flex; align-items: center; gap: 4px; font: inherit; font-size: 12px; color: var(--color-neutral-400); background: none; border: 0; padding: 2px 4px; border-radius: 5px; cursor: pointer; }
 .detailsToggle:hover { color: var(--color-neutral-200); background: rgba(255, 255, 255, 0.05); }
 .agentCard .capRows { padding-top: 10px; }
-.agentGrid { align-items: start; }
+
+/* Cards in a row are the same height, and their parts line up: each card
+ * spans four rows of the grid (head, chips, latest run, stats) and shares
+ * them with its neighbours through a subgrid, so the tallest card's head or
+ * chips set that row for all of them. Long text is clamped on wider screens,
+ * with the whole of it in a tooltip. Details unfold below the stats. */
+.agentGrid > .agentCard {
+  display: grid;
+  grid-row: span 4;
+  grid-template-rows: subgrid;
+  row-gap: 10px;
+  align-content: start;
+}
+.agentGrid { row-gap: 14px; }
+.agentCard .agentFoot { align-self: end; }
+.agentCard .summary { align-content: flex-start; align-items: flex-start; }
+/* Clamp only where cards sit side by side; a phone shows them in full. */
+@media (min-width: 720px) {
+  .agentCard .agentDesc, .agentCard .lastSummary {
+    display: -webkit-box; -webkit-box-orient: vertical; overflow: hidden;
+  }
+  .agentCard .agentDesc { -webkit-line-clamp: 3; line-clamp: 3; }
+  .agentCard .lastSummary { -webkit-line-clamp: 2; line-clamp: 2; }
+}
+.agentCard .lastSummary { overflow-wrap: anywhere; }
+.agentCard .lastAgo { white-space: nowrap; }
+.agentCard .lastRun { flex: 1; }
+.cardBottom { display: flex; flex-direction: column; gap: 10px; }
+.agentCard .cardStats { margin-top: 0; }
 
 /* Sites refused in a conversation, with Allow buttons. */
 .sites { display: flex; flex-direction: column; gap: 8px; margin-top: 14px; padding: 12px 14px; border-radius: 8px; background: color-mix(in srgb, var(--color-down) 6%, transparent); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--color-down) 22%, transparent); }
