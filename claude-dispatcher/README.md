@@ -273,6 +273,38 @@ another (`/agents model` in its Discord thread). Switching mid-conversation
 works, but the prompt cache is per model, so the first turn after a switch
 re-reads the whole conversation at full price.
 
+## Routing
+
+`POST /route` with `{"request"}` (the runs API's tokens) says which agent
+should answer a question, for mentions of the Discord bot: `{agent,
+confident, candidates, reason, request}`. It picks among agents with a
+`routing` block in agent.yaml (agents/README.md "Routing") using a small
+model on the server's Ollama (`../ollama`), so nothing leaves the server and
+nothing is billed; it never starts a run itself. `agent: question` names an
+agent and skips the model. Settings are at the top of
+`app/dispatcher/router.py`: `ROUTER_MODE` is `chat` (an instruct model whose
+answer a JSON schema limits to the routable agents' names or `none`) or
+`embed` (nearest of each agent's examples, by embedding); `ROUTER_MODEL`
+picks the chat model. Unset `ROUTER_OLLAMA_URL` in compose.yaml turns it off.
+The dispatcher joins Ollama's `ai` network for it; jobs don't.
+
+`qwen3:4b` in chat mode (the default) got all 36 labelled questions in
+`agents/routing-eval.yaml` right, with no confident misroutes, at about 4.5
+seconds each on a laptop. Embeddings (`nomic-embed-text`) couldn't tell the
+agents apart: every question scored 0.6 to 0.8 against every agent. To try
+another model, pull it into Ollama and score it against the same questions:
+
+```sh
+sudo docker compose exec dispatcher /app/.venv/bin/python -m dispatcher.router_eval \
+    --chat qwen3:4b,gemma3:4b,phi4-mini,qwen2.5:1.5b --embed nomic-embed-text
+```
+
+"Confident wrong" is the number to keep at zero: those start the wrong
+agent, where an unsure pick only costs a tap. Then set `ROUTER_MODE` and
+`ROUTER_MODEL` (or `ROUTER_EMBED_MODEL`) in `.env` and `sudo docker compose
+up -d dispatcher`. In embed mode, the eval's misses also say where to set
+`ROUTER_EMBED_CONFIDENT`, `ROUTER_EMBED_MARGIN` and `ROUTER_EMBED_FLOOR`.
+
 ## Sessions
 
 Agents with `sessions: true` (agents/README.md) keep their workspace between

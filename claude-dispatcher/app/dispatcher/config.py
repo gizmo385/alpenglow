@@ -30,7 +30,7 @@ IMAGE_DIR = "image"
 
 AGENT_KEYS = {
     "description", "tools", "egress", "model", "models", "limits", "runtime", "triggers", "output", "brokers", "inputs", "sessions",
-    "direct_apply",
+    "direct_apply", "routing",
 }
 DEFAULTS_KEYS = {"limits", "runtime"}
 LIMIT_KEYS = {"max_turns", "timeout_minutes", "memory", "cpus", "runs_per_day", "max_concurrent"}
@@ -50,6 +50,9 @@ SIGNOZ_METRIC_TOOLS = {"metric_names", "metrics"}
 DOCKER_TOOLS = ("containers", "inspect", "logs")
 PROVING_TOOLS = ("up", "ps", "logs", "restart", "down")
 REPO_KEYS = {"name", "ref", "paths"}
+ROUTING_KEYS = {"when", "examples"}
+ROUTING_MAX_EXAMPLES = 20
+ROUTING_MAX_CHARS = 800
 
 # Names its containers, networks and run tokens.
 _AGENT_NAME = re.compile(r"[a-z0-9][a-z0-9_-]{0,63}")
@@ -106,6 +109,16 @@ class ProvingGrant:
     allow: tuple[str, ...] = ()
     max_stacks: int = 3  # how many it may have at once
     ttl_days: int = 7  # how long a stack lives after its last up
+
+
+@dataclass(frozen=True)
+class Routing:
+    """How the router (router.py) tells this agent apart from the others,
+    when someone mentions the Discord bot with a question instead of picking
+    an agent."""
+
+    when: str  # what kind of request it's for, in a sentence or two
+    examples: tuple[str, ...] = ()  # requests it should get
 
 
 # The brokers that only read what's on the server. An agent with any of them
@@ -183,6 +196,9 @@ class Profile:
     # checkout of the repo (the dashboard's Apply to server, which commits it
     # there locally and never pushes). Needs sessions and inputs.repo.
     direct_apply: bool = False
+    # Whether a mention of the Discord bot may be routed to it, and how the
+    # router tells it apart (router.py). None: only picked by name.
+    routing: Routing | None = None
 
     @property
     def approvals(self) -> bool:
@@ -313,6 +329,23 @@ def _brokers(raw) -> Brokers:
     return Brokers(signoz=signoz, docker=docker, proving=proving)
 
 
+def _routing(raw) -> Routing | None:
+    if raw is None:
+        return None
+    r = _mapping(raw, "routing", ROUTING_KEYS)
+    when = " ".join(str(r.get("when") or "").split())
+    if not when:
+        raise ValueError("routing.when: say in a sentence or two what requests it's for")
+    if len(when) > ROUTING_MAX_CHARS:
+        raise ValueError(f"routing.when: keep it under {ROUTING_MAX_CHARS} characters")
+    examples = tuple(" ".join(e.split()) for e in _tuple(r.get("examples")))
+    if len(examples) > ROUTING_MAX_EXAMPLES:
+        raise ValueError(f"routing.examples: at most {ROUTING_MAX_EXAMPLES}")
+    if any(not e or len(e) > ROUTING_MAX_CHARS for e in examples):
+        raise ValueError(f"routing.examples: each one a request of up to {ROUTING_MAX_CHARS} characters")
+    return Routing(when=when, examples=examples)
+
+
 def _read_yaml(path: Path) -> dict:
     raw = yaml.safe_load(path.read_text()) if path.exists() else None
     return raw or {}
@@ -408,6 +441,7 @@ def load_agent(folder: Path, defaults: dict) -> tuple[Profile, tuple[int, ...]]:
         brokers=_brokers(raw.get("brokers")),
         sessions=_bool(raw.get("sessions", False), "sessions"),
         direct_apply=_bool(raw.get("direct_apply", False), "direct_apply"),
+        routing=_routing(raw.get("routing")),
     )
     projects = tuple(int(p) for p in _tuple(vikunja_in.get("projects")))
     if profile.brokers.names:
@@ -421,6 +455,8 @@ def load_agent(folder: Path, defaults: dict) -> tuple[Profile, tuple[int, ...]]:
         # egress, no write tools and no cards (_check_broker_agent), so what
         # it read riding along into later replies can only reach its
         # answers, same as before. The proving broker reads nothing private.
+    if profile.routing and not profile.manual:
+        raise ValueError("routing: needs triggers.manual, since a routed run is started like the dashboard's Run button")
     if profile.direct_apply and not (profile.sessions and profile.repo):
         raise ValueError("direct_apply: needs sessions: true and inputs.repo, since it applies a conversation's repo copy")
     return profile, projects

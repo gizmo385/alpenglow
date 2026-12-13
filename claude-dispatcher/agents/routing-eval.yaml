@@ -1,0 +1,46 @@
+# Questions with the agent that should get each one, for scoring router
+# models (app/dispatcher/router_eval.py). None of these are copied from an
+# agent's routing examples, so a model can't score well just by matching them.
+# `none`: nothing should run. Add the ones it gets wrong in real use.
+cases:
+  # ops: what happened on the running server
+  - {q: "why is nextcloud so slow today?", agent: ops}
+  - {q: "did anything crash overnight?", agent: ops}
+  - {q: "pihole stopped answering DNS for a few minutes around 7, why?", agent: ops}
+  - {q: "what's eating the CPU?", agent: ops}
+  - {q: "is the disk filling up?", agent: ops}
+  - {q: "check the logs for vikunja, someone said it's throwing 500s", agent: ops}
+  - {q: "how many times has home assistant restarted this week?", agent: ops}
+  - {q: "is the immich machine learning container healthy?", agent: ops}
+  - {q: "what was going on with tandoor at 3am", agent: ops}
+  - {q: "any failed logins on keycloak recently?", agent: ops}
+  # assistant: the repo, and changes to it
+  - {q: "add a new service for paperless-ngx", agent: assistant}
+  - {q: "what port does uptime kuma listen on in our setup?", agent: assistant}
+  - {q: "make the dawarich container restart unless-stopped", agent: assistant}
+  - {q: "explain how caddy gets its certificates here", agent: assistant}
+  - {q: "write a script that lists every image we pin", agent: assistant}
+  - {q: "can you bump the memory limit on music assistant to 2g", agent: assistant}
+  - {q: "which of our services are only reachable on the tailnet?", agent: assistant}
+  - {q: "spin up a test copy of the new trek release so I can poke at it", agent: assistant}
+  - {q: "move the freshrss database to the shared postgres", agent: assistant}
+  - {q: "what does create_service.sh do?", agent: assistant}
+  # upgrade: is a version bump safe
+  - {q: "can we go to nextcloud 32?", agent: upgrade}
+  - {q: "is the new vikunja version a safe upgrade?", agent: upgrade}
+  - {q: "what changed between immich 2.2 and 2.5, anything breaking?", agent: upgrade}
+  - {q: "should I hold off on the latest jellyfin?", agent: upgrade}
+  - {q: "tandoor 2.0 is out, how risky is moving to it?", agent: upgrade}
+  - {q: "read the release notes for the new caddy and tell me if we need to change anything", agent: upgrade}
+  # security: CVEs and advisories
+  - {q: "is CVE-2026-31337 a problem for our pihole?", agent: security}
+  - {q: "there's a critical vuln in libxml2, are we affected?", agent: security}
+  - {q: "which of the open security findings actually matter?", agent: security}
+  - {q: "is immich vulnerable to the new auth bypass?", agent: security}
+  - {q: "how urgent is the jellyfin advisory?", agent: security}
+  - {q: "does the glibc CVE reach anything we expose publicly?", agent: security}
+  # nothing should run
+  - {q: "thanks!", agent: none}
+  - {q: "good morning", agent: none}
+  - {q: "what's the weather like?", agent: none}
+  - {q: "lol", agent: none}

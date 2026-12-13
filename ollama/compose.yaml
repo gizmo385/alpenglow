@@ -28,7 +28,7 @@ services:
       - ollama
     environment:
       - OLLAMA_HOST=http://ollama:11434
-    entrypoint: ["/bin/sh", "-c", "until ollama list; do sleep 2; done && ollama pull qwen2.5:1.5b"]
+    entrypoint: ["/bin/sh", "-c", "until ollama list; do sleep 2; done && for m in qwen2.5:1.5b qwen3:4b; do ollama pull $$m; done"]
     restart: no
 
 volumes:

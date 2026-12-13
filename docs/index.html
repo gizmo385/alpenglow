@@ -218,10 +218,10 @@ svg.dim .el.on { opacity: 1; }
 <path d="M546,460 L546,728" fill="none" stroke="#6fb7f0" stroke-width="1.6" stroke-linejoin="round"/>
 </g>
 <g class="el lane t-signoz" data-users="caddy youtube_rss_manager alpenglow_dashboard updates-tracker servo_bot">
-<path d="M546,728 L546,733" fill="none" stroke="#6fb7f0" stroke-width="1.6" stroke-linejoin="round"/>
+<path d="M546,728 L546,736" fill="none" stroke="#6fb7f0" stroke-width="1.6" stroke-linejoin="round"/>
 </g>
 <g class="el lane t-signoz" data-users="caddy youtube_rss_manager alpenglow_dashboard updates-tracker servo_bot claude-dispatcher">
-<path d="M546,733 L546,767" fill="none" stroke="#6fb7f0" stroke-width="1.6" stroke-linejoin="round"/>
+<path d="M546,736 L546,767" fill="none" stroke="#6fb7f0" stroke-width="1.6" stroke-linejoin="round"/>
 </g>
 <g class="el lane t-signoz" data-users="caddy youtube_rss_manager alpenglow_dashboard updates-tracker servo_bot claude-dispatcher crowdsec">
 <path d="M546,767 L546,1015 L540,1015 L540,1055" fill="none" stroke="#6fb7f0" stroke-width="1.6" marker-end="url(#ah-6fb7f0)" stroke-linejoin="round"/>
@@ -236,7 +236,10 @@ svg.dim .el.on { opacity: 1; }
 <path d="M530,494 L530,533" fill="none" stroke="#9fd36a" stroke-width="1.6" stroke-linejoin="round"/>
 </g>
 <g class="el lane t-ollama" data-users="updates-tracker linkwarden tandoor twenty">
-<path d="M530,533 L530,1003 L441.6,1003 L441.6,1055" fill="none" stroke="#9fd36a" stroke-width="1.6" marker-end="url(#ah-9fd36a)" stroke-linejoin="round"/>
+<path d="M530,533 L530,728" fill="none" stroke="#9fd36a" stroke-width="1.6" stroke-linejoin="round"/>
+</g>
+<g class="el lane t-ollama" data-users="updates-tracker linkwarden tandoor twenty claude-dispatcher">
+<path d="M530,728 L530,1003 L441.6,1003 L441.6,1055" fill="none" stroke="#9fd36a" stroke-width="1.6" marker-end="url(#ah-9fd36a)" stroke-linejoin="round"/>
 </g>
 <g class="el lane t-docker-proxy" data-users="caddy">
 <path d="M728,300 L728,416" fill="none" stroke="#9aa3b5" stroke-width="1.6" stroke-linejoin="round"/>
@@ -269,10 +272,10 @@ svg.dim .el.on { opacity: 1; }
 <path d="M498,499 L498,979 L244.533,979 L244.533,1055" fill="none" stroke="#e3c44c" stroke-width="1.6" marker-end="url(#ah-e3c44c)" stroke-linejoin="round"/>
 </g>
 <g class="el lane t-postgres" data-users="airtrail">
-<path d="M514,533 L514,723" fill="none" stroke="#a68cf2" stroke-width="1.6" stroke-linejoin="round"/>
+<path d="M514,533 L514,720" fill="none" stroke="#a68cf2" stroke-width="1.6" stroke-linejoin="round"/>
 </g>
 <g class="el lane t-postgres" data-users="airtrail claude-dispatcher">
-<path d="M514,723 L514,991 L351.333,991 L351.333,1055" fill="none" stroke="#a68cf2" stroke-width="1.6" marker-end="url(#ah-a68cf2)" stroke-linejoin="round"/>
+<path d="M514,720 L514,991 L351.333,991 L351.333,1055" fill="none" stroke="#a68cf2" stroke-width="1.6" marker-end="url(#ah-a68cf2)" stroke-linejoin="round"/>
 </g>
 <g class="el t-keycloak" data-svc="immich">
 <path d="M102,377 L86,377" fill="none" stroke="#e8923a" stroke-width="1.6" stroke-linejoin="round"/>
@@ -422,13 +425,17 @@ svg.dim .el.on { opacity: 1; }
 <path d="M712,728 L728,728" fill="none" stroke="#9aa3b5" stroke-width="1.6" stroke-linejoin="round"/>
 <circle cx="728" cy="728" r="3" fill="#9aa3b5"/>
 </g>
+<g class="el t-ollama" data-svc="claude-dispatcher">
+<path d="M562,728 L530,728" fill="none" stroke="#9fd36a" stroke-width="1.6" stroke-linejoin="round"/>
+<circle cx="530" cy="728" r="3" fill="#9fd36a"/>
+</g>
 <g class="el t-postgres" data-svc="claude-dispatcher">
-<path d="M562,723 L514,723" fill="none" stroke="#a68cf2" stroke-width="1.6" stroke-linejoin="round"/>
-<circle cx="514" cy="723" r="3" fill="#a68cf2"/>
+<path d="M562,720 L514,720" fill="none" stroke="#a68cf2" stroke-width="1.6" stroke-linejoin="round"/>
+<circle cx="514" cy="720" r="3" fill="#a68cf2"/>
 </g>
 <g class="el t-signoz" data-svc="claude-dispatcher">
-<path d="M562,733 L546,733" fill="none" stroke="#6fb7f0" stroke-width="1.6" stroke-linejoin="round"/>
-<circle cx="546" cy="733" r="3" fill="#6fb7f0"/>
+<path d="M562,736 L546,736" fill="none" stroke="#6fb7f0" stroke-width="1.6" stroke-linejoin="round"/>
+<circle cx="546" cy="736" r="3" fill="#6fb7f0"/>
 </g>
 <g class="el t-signoz" data-svc="crowdsec">
 <path d="M562,767 L546,767" fill="none" stroke="#6fb7f0" stroke-width="1.6" stroke-linejoin="round"/>
@@ -558,7 +565,7 @@ svg.dim .el.on { opacity: 1; }
 <rect x="562" y="674" width="150" height="30" rx="5" fill="#1a1f26" stroke="#f27a9b" stroke-width="1.4"/>
 <text x="637" y="693.86" font-size="13.5" fill="#e9e6ee" text-anchor="middle" font-weight="500">Uptime Kuma</text>
 </g>
-<g class="el svc t-docker-proxy t-postgres t-signoz" data-svc="claude-dispatcher" data-label="Claude Dispatcher" data-deps="docker-proxy postgres signoz" data-peers="vikunja">
+<g class="el svc t-docker-proxy t-ollama t-postgres t-signoz" data-svc="claude-dispatcher" data-label="Claude Dispatcher" data-deps="docker-proxy ollama postgres signoz" data-peers="vikunja">
 <rect x="562" y="713" width="150" height="30" rx="5" fill="#1a1f26" stroke="#4a5563" stroke-width="1.4" stroke-dasharray="4 3"/>
 <text x="637" y="732.86" font-size="13.5" fill="#e9e6ee" text-anchor="middle" font-weight="500">Claude Dispatcher</text>
 </g>

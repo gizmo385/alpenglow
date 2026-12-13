@@ -69,6 +69,10 @@ brokers:                             # credential brokers (../README.md#brokers)
 
 sessions: true                       # dashboard runs can be replied to (needs triggers.manual)
 direct_apply: true                   # Commit to server on its diff (needs sessions and inputs.repo)
+
+routing:                             # mentions of the Discord bot may go to it (needs triggers.manual)
+  when: What kind of request it's for, in a sentence or two.
+  examples: ["why did immich restart?"]  # up to 20 requests it should get
 ```
 
 Unknown keys are an error, so a typo can't silently drop a limit.
@@ -80,6 +84,19 @@ The Vikunja trigger turns a card (title, description, recent comments and the
 `@claude` request) into the prompt. The Vikunja output posts the reply as a
 comment, moves the card between `buckets`, and labels its verdict: green, amber,
 red in list order for three verdicts, or green, blue, amber, red for four.
+
+## Routing
+
+With a `routing` block, a question someone asks by mentioning the Discord bot
+can go to this agent: the dispatcher's router (`app/dispatcher/router.py`)
+picks among the agents that have one, with a small model on the server's
+Ollama. `when` and `examples` are all it knows about each agent, so write
+them to tell this one apart from the others ("only looks; changes nothing",
+"not for upgrades"). The router only picks; the run starts like a Run button
+press, as whoever asked, with every limit. `routing-eval.yaml` holds labelled
+questions for scoring router models against these blocks
+(`python -m dispatcher.router_eval`, ../README.md "Routing"): run it again
+after changing a block.
 
 ## Brokers
 

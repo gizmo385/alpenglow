@@ -51,3 +51,22 @@ brokers:
     allow: [containers, inspect, logs]   # list, inspect (no environment), read logs
     containers: ["*"]
     log_lines: 300
+
+# Mentions of the Discord bot (`@bot why did ...`) come here when the router
+# picks this agent (app/dispatcher/router.py). `when` and `examples` are how it
+# tells the agents apart, so keep them about what this one is for.
+routing:
+  when: >-
+    Something happened or is happening on the running server and you want to
+    know why: a container restarting or down, errors in a service's logs,
+    slowness, high CPU, memory or disk, failed requests, what a service did
+    at some time. It only looks at logs, traces, metrics and containers. It
+    can't change anything: a request to change a service, its compose file,
+    limits, restart policy or config is never for this agent.
+  examples:
+    - why did immich restart last night?
+    - is anything throwing errors since this morning?
+    - what's using all the memory on the server?
+    - jellyfin was really slow around 9pm, what happened?
+    - is caddy returning a lot of 502s?
+    - which containers are unhealthy right now?

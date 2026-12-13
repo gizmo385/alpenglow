@@ -269,6 +269,19 @@ def starter(agent: str, request: str) -> str:
     return text + sub
 
 
+def route_question(candidates: list[str], reason: str | None) -> str:
+    """The reply to a mention the router wasn't sure about: which agent
+    should take it, with a button for each likely one. ``reason`` is the
+    router model's own words, so it's escaped and cut."""
+    if candidates:
+        text = "Which agent should take this?"
+    else:
+        text = "That didn't look like a job for any of the agents. If it was, pick one:"
+    if reason and reason.strip():
+        text += f"\n-# {activity.escape(activity.cut(' '.join(reason.split()), 200))}"
+    return text
+
+
 def thread_name(request: str) -> str:
     first = request.strip().splitlines()[0] if request.strip() else "Conversation"
     return activity.cut(first, 90)

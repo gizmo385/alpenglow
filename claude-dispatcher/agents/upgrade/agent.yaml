@@ -42,3 +42,18 @@ inputs:
     name: gizmo385/alpenglow
 
 brokers: []
+
+# Mentions of the Discord bot (`@bot why did ...`) come here when the router
+# picks this agent (app/dispatcher/router.py). `when` and `examples` are how it
+# tells the agents apart, so keep them about what this one is for.
+routing:
+  when: >-
+    Whether it's safe to upgrade a service to a newer version: reads the
+    release notes and breaking changes between the version we run and the
+    new one, and rates the upgrade Easy, Needs care or Hold. It doesn't
+    make the change.
+  examples:
+    - is it safe to upgrade immich to 2.4?
+    - what breaks if we move jellyfin to 10.11?
+    - should we take the new home assistant release?
+    - anything to watch out for upgrading postgres from 16 to 17?

@@ -46,3 +46,17 @@ inputs:
     name: gizmo385/alpenglow
 
 brokers: []
+
+# Mentions of the Discord bot (`@bot why did ...`) come here when the router
+# picks this agent (app/dispatcher/router.py). `when` and `examples` are how it
+# tells the agents apart, so keep them about what this one is for.
+routing:
+  when: >-
+    Security vulnerabilities and CVEs in the services we run: whether a CVE
+    or advisory affects us as the service is deployed and exposed, how
+    urgent it is, and what would fix it. It doesn't make the change.
+  examples:
+    - does CVE-2025-1234 affect our caddy?
+    - are we exposed to the new openssl vulnerability?
+    - how bad are the open findings on vaultwarden?
+    - is the nextcloud advisory from this week something we need to act on?

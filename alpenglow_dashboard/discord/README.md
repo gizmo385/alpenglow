@@ -56,6 +56,29 @@ to you by someone else, tying their Discord account to your login.
 - The bot edits the message with its own token, so a run longer than the 15
   minutes Discord gives an interaction still gets its answer.
 
+### Mentions
+
+Start a message in a text channel with a mention of the bot and the rest is
+a question for whichever agent fits: `@bot why did immich restart last
+night?`. The bot puts 👀 on it while the dispatcher's router picks
+(`claude-dispatcher/app/dispatcher/router.py`: a small model on the server's
+Ollama, choosing only among agents with a `routing` block). Then:
+
+- **It's sure:** the run starts as you, exactly as if you'd picked that agent
+  in `/agents run`, and answers as a reply to your message (a conversation
+  agent opens its thread off that reply). **Wrong agent?** on it opens the
+  Run modal with the same question; the first run carries on.
+- **It isn't:** a button for each likely agent and **Other…** (the Run modal,
+  with your question in it). Nothing runs until someone linked presses one.
+- **Nothing fits** (or the router is off or down): just **Other…**.
+
+`@bot ops: …` names the agent and skips the router. A mention that replies to
+another message quotes that message in, like **Ask an agent**. A mention
+that isn't the first thing in a message starts nothing, and the bot checks
+who you are before it asks the router, so people who aren't linked can't
+spend it either. The router's reason, when shown, is escaped like any agent
+text.
+
 ### Conversations
 
 An agent with `sessions: true` answers in a thread. The channel gets the
@@ -137,8 +160,8 @@ the dispatcher are still on `board` as well, so the routes the bot calls stay
 behind its tokens. It holds the Discord bot token and the two (or three, with Apply to
 server) API tokens, nothing else: no
 Docker socket, no database, read-only root, no capabilities. It needs the
-Message Content intent to read replies in conversation threads. It ignores
-every message outside its own threads.
+Message Content intent to read replies in conversation threads and mentions.
+It ignores every other message outside its own threads.
 
 ## Setup
 
@@ -150,7 +173,8 @@ every message outside its own threads.
      add `https://acbc.house/api/discord/callback` under Redirects.
    - **OAuth2 → URL Generator**: scopes `bot` and `applications.commands`;
      permissions View Channels, Send Messages, Send Messages in Threads,
-     Create Public Threads, Attach Files, Read Message History. Open the URL
+     Create Public Threads, Attach Files, Read Message History, Add Reactions
+     (the 👀 on a mention while it's routed; without it, routing still works). Open the URL
      and add it to the server.
 2. **Tokens**: two random values (`openssl rand -hex 32`).
    - `DISCORD_API_TOKEN` in `claude-dispatcher/.env` and in `.discord_env`.
