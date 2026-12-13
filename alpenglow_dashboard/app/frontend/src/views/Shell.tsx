@@ -5,13 +5,16 @@
    Responsive: below 820px the sidebar collapses into an off-canvas drawer.
    A slim top bar with a hamburger toggles it; a backdrop + route changes +
    Escape all dismiss it. On wider screens the top bar/backdrop are hidden and
-   the sidebar is the usual fixed rail. */
+   the sidebar is the usual fixed rail. On touch screens the drawer also
+   follows a swipe in from the left edge, and a swipe left closes it
+   (useDrawerSwipe). */
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { ListIcon, MountainsIcon } from "@phosphor-icons/react";
 import { Outlet, useLocation } from "react-router-dom";
 
 import { useCategories, useOverview, useServices } from "../api/hooks";
+import { useDrawerSwipe } from "../lib/useDrawerSwipe";
 import { DataContext } from "../store/data";
 import type { DataContextValue } from "../store/data";
 import { CommandPalette } from "./CommandPalette";
@@ -25,6 +28,9 @@ export function Shell() {
 
   const [navOpen, setNavOpen] = useState(false);
   const location = useLocation();
+  const drawerRef = useRef<HTMLElement>(null);
+  const backdropRef = useRef<HTMLDivElement>(null);
+  useDrawerSwipe({ open: navOpen, setOpen: setNavOpen, drawerRef, backdropRef });
 
   // Dismiss the drawer whenever the route changes (nav link / service open).
   useEffect(() => {
@@ -80,14 +86,14 @@ export function Shell() {
           meta={value.overview?.meta ?? null}
           open={navOpen}
           onNavigate={() => setNavOpen(false)}
+          ref={drawerRef}
         />
-        {navOpen && (
-          <div
-            className={styles.backdrop}
-            onClick={() => setNavOpen(false)}
-            aria-hidden="true"
-          />
-        )}
+        <div
+          ref={backdropRef}
+          className={`${styles.backdrop} ${navOpen ? styles.backdropOpen : ""}`}
+          onClick={() => setNavOpen(false)}
+          aria-hidden="true"
+        />
 
         <main className={`${styles.main} ag-scroll`}>
           <Outlet />
