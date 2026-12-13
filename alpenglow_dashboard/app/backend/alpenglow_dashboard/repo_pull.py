@@ -117,16 +117,16 @@ async def _state_problems(root: Path) -> list[str]:
     rc, ref = await _run(root, "symbolic-ref", "-q", "HEAD")
     want = f"refs/heads/{branch()}"
     if rc != 0:
-        return [f"the server's checkout isn't on a branch (detached HEAD); check out {branch()} first"]
+        return [f"detached HEAD; check out {branch()}"]
     if ref.strip() != want:
-        return [f"the server's checkout is on {ref.strip().removeprefix('refs/heads/')}, not {branch()}"]
+        return [f"on {ref.strip().removeprefix('refs/heads/')}, not {branch()}"]
     out = []
     for marker, what in (("MERGE_HEAD", "a merge"), ("rebase-merge", "a rebase"), ("rebase-apply", "a rebase"),
                          ("CHERRY_PICK_HEAD", "a cherry-pick"), ("REVERT_HEAD", "a revert")):
         rc, path = await _run(root, "rev-parse", "--git-path", marker)
         p = Path(path.strip())
         if rc == 0 and (p if p.is_absolute() else root / p).exists():
-            out.append(f"the server's checkout is in the middle of {what}; finish or abort it first")
+            out.append(f"{what} is in progress")
     return list(dict.fromkeys(out))
 
 
@@ -141,7 +141,7 @@ async def _fetch(root: Path) -> str:
         spec, ref = f"refs/heads/{br}", "FETCH_HEAD"
     rc, out = await _run(root, "fetch", "--quiet", "--no-tags", url, spec, timeout=_TIMEOUT_FETCH)
     if rc != 0:
-        raise PullError(502, "couldn't fetch from GitHub: " + (out.strip().splitlines() or ["git fetch failed"])[-1][:300])
+        raise PullError(502, "fetch failed: " + (out.strip().splitlines() or ["git fetch failed"])[-1][:300])
     return (await _ok(root, "rev-parse", f"{ref}^{{commit}}")).strip()
 
 
@@ -191,11 +191,10 @@ def _blocked_by_local_files(files: list[dict], edited: list[str], untracked: lis
     edited_set = set(edited)
     for f in files:
         if f["path"] in edited_set:
-            out.append(f"{f['path']} has uncommitted edits on the server and GitHub changed it too: "
-                       "commit or discard them first")
+            out.append(f"{f['path']} has conflicting uncommitted edits")
         if f["status"] == "added" and any(f["path"] == u or (u.endswith("/") and f["path"].startswith(u))
                                           for u in untracked):
-            out.append(f"{f['path']} exists on the server but isn't tracked, and GitHub adds it: move it aside first")
+            out.append(f"{f['path']} is untracked here and would be overwritten")
     return out
 
 
@@ -250,9 +249,8 @@ async def _rebase(root: Path, upstream: str) -> tuple[str | None, str]:
         await _run(wt, "rebase", "--abort")
         if rc_head == 0 and stopped.strip():
             where = f" in {', '.join(conflicted[:5])}" if conflicted else ""
-            return None, (f"the server's commit {stopped.strip()[:120]} conflicts with GitHub's {branch()}{where}: "
-                          "rebase it by hand")
-        return None, "couldn't replay the server's commits: " + (out.strip().splitlines() or ["rebase failed"])[-1][:300]
+            return None, f"{stopped.strip()[:120]} conflicts{where}"
+        return None, "rebase failed: " + (out.strip().splitlines() or ["rebase failed"])[-1][:300]
 
 
 # ── the two steps ───────────────────────────────────────────────────────
@@ -279,8 +277,7 @@ async def _plan(root: Path) -> dict:
         local = _commits(await _ok(root, "log", "--reverse", "--cherry-mark", "--right-only", "--no-merges",
                                    f"--format=%m {_FMT}", f"{upstream}...{head}"))
         if (await _ok(root, "rev-list", "--merges", f"{base}..{head}")).strip():
-            found.append("the server's checkout has merge commits of its own; a rebase would flatten them, "
-                         "so pull by hand")
+            found.append("local merge commits; pull by hand")
     files = await _changed_files(root, base, upstream)
     edited, untracked = await _uncommitted(root)
     found += _blocked_by_local_files(files, edited, untracked)
@@ -317,11 +314,11 @@ async def pull(head: str, upstream: str, user: str) -> dict:
     async with repin.repo_lock():
         plan = await _plan(root)
         if plan["upstream"] != upstream:
-            raise PullError(409, f"GitHub's {branch()} moved since you checked: check again")
+            raise PullError(409, f"{branch()} moved on GitHub; check again")
         if plan["head"] != head:
-            raise PullError(409, "the server's checkout changed since you checked: check again")
+            raise PullError(409, "the checkout changed; check again")
         if plan["mode"] in ("up-to-date", "local-only"):
-            raise PullError(409, "there's nothing new on GitHub to pull")
+            raise PullError(409, "nothing to pull")
         if not plan["canPull"]:
             raise PullError(409, "; ".join(plan["problems"]))
         rebased: list[dict] = []

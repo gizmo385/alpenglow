@@ -1051,11 +1051,9 @@ def mock_repo_check() -> dict:
     rebase = scenario in ("rebase", "conflict")
     problems = []
     if scenario == "conflict":
-        problems = ["the server's commit 4b825dc Slow Linkwarden's healthcheck to 60s conflicts with GitHub's main "
-                    "in linkwarden/compose.yaml: rebase it by hand"]
+        problems = ["4b825dc Slow Linkwarden's healthcheck to 60s conflicts in linkwarden/compose.yaml"]
     elif scenario == "blocked":
-        problems = ["versions.yaml has uncommitted edits on the server and GitHub changed it too: "
-                    "commit or discard them first"]
+        problems = ["versions.yaml has conflicting uncommitted edits"]
     return {
         **base,
         "mode": "rebase" if rebase else "fast-forward",

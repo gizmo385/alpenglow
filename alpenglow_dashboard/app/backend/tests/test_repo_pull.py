@@ -106,7 +106,7 @@ def test_uncommitted_edit_in_the_way_refuses(client, repos):
     head = git(server, "rev-parse", "HEAD").strip()
     plan = post(client, "/api/repo/check").json()
     assert not plan["canPull"]
-    assert any("versions.yaml has uncommitted edits" in p for p in plan["problems"])
+    assert any("versions.yaml has conflicting uncommitted edits" in p for p in plan["problems"])
     got = post(client, "/api/repo/pull", {"head": plan["head"], "upstream": plan["upstream"]})
     assert got.status_code == 409
     assert git(server, "rev-parse", "HEAD").strip() == head
@@ -119,7 +119,7 @@ def test_untracked_file_in_the_way_refuses(client, repos):
     (server / "docs").mkdir()
     (server / "docs" / "new.md").write_text("mine\n")
     plan = post(client, "/api/repo/check").json()
-    assert any("docs/new.md exists on the server" in p for p in plan["problems"]), plan["problems"]
+    assert any("docs/new.md is untracked" in p for p in plan["problems"]), plan["problems"]
 
 
 def test_rebase_replays_local_commits_on_top(client, repos, tmp_path):
@@ -194,7 +194,7 @@ def test_refuses_off_main_and_mid_rebase(client, repos):
     git(server, "checkout", "-q", "main")
     (server / ".git" / "MERGE_HEAD").write_text(plan["head"] + "\n")
     plan = post(client, "/api/repo/check").json()
-    assert any("middle of a merge" in p for p in plan["problems"])
+    assert any("a merge is in progress" in p for p in plan["problems"])
 
 
 def test_bad_ids_rejected(client, repos):

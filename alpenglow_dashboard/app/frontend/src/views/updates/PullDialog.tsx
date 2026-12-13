@@ -56,7 +56,7 @@ function Commits({ commits, base, local }: { commits: RepoCommit[]; base: string
         <li key={c.sha} className={c.upstreamed ? styles.dropped : ""}>
           {local && c.upstreamed ? <code className={styles.sha}>{c.sha.slice(0, 7)}</code> : <Sha sha={c.sha} base={local ? null : base} />}
           <span className={styles.subject}>{c.subject}</span>
-          {c.upstreamed && <span className={styles.droppedTag}>already on GitHub, dropped</span>}
+          {c.upstreamed && <span className={styles.droppedTag}>already upstream</span>}
           <span className={styles.commitMeta}>
             {c.author} · {relativeAgo(c.date)}
           </span>
@@ -67,14 +67,12 @@ function Commits({ commits, base, local }: { commits: RepoCommit[]; base: string
 }
 
 function summary(plan: RepoPullPlan): string {
-  const n = plan.incomingTotal;
-  const incoming = `${n} new commit${n === 1 ? "" : "s"} on GitHub`;
-  if (plan.mode === "up-to-date") return `The server is up to date with ${plan.branch} on GitHub.`;
-  if (plan.mode === "local-only")
-    return `Nothing new on GitHub. The server has ${plan.local.length} commit${plan.local.length === 1 ? "" : "s"} of its own.`;
-  if (plan.mode === "fast-forward") return `${incoming}. The server has no commits of its own, so this is a fast-forward.`;
+  const plural = (n: number, w: string) => `${n} ${w}${n === 1 ? "" : "s"}`;
   const replay = plan.local.filter((c) => !c.upstreamed).length;
-  return `${incoming}. The server's ${replay} commit${replay === 1 ? "" : "s"} of its own will be replayed on top.`;
+  if (plan.mode === "up-to-date") return "Up to date.";
+  if (plan.mode === "local-only") return `Nothing new. ${plural(plan.local.length, "local commit")}.`;
+  if (plan.mode === "fast-forward") return `${plural(plan.incomingTotal, "new commit")}.`;
+  return `${plural(plan.incomingTotal, "new commit")}, ${plural(replay, "local commit")} to rebase.`;
 }
 
 type Step = { label: string; note?: string; confirm?: boolean };
@@ -128,7 +126,7 @@ export function PullDialog({ onClose }: { onClose: () => void }) {
     try {
       if (rebuild) await api.rebuild(svc, { confirm });
       else await api.action(svc, { action: "start", confirm });
-      setSteps((s) => ({ ...s, [svc]: { label: "Started", note: rebuild ? "Rebuild started" : "Recreate started" } }));
+      setSteps((s) => ({ ...s, [svc]: { label: "Started", note: undefined } }));
     } catch (e) {
       const detail = e instanceof ApiError ? e.detail : "Couldn't start it";
       // A guarded service asks once more, like Update does.
@@ -151,17 +149,14 @@ export function PullDialog({ onClose }: { onClose: () => void }) {
         <div className={agentStyles.dialogHead}>
           <div>
             <div className={agentStyles.agentName}>Pull from GitHub</div>
-            <div className={agentStyles.agentMeta}>
-              Brings the server's checkout up to date with {plan?.branch ?? "main"} on GitHub. Never a merge commit;
-              nothing restarts on its own.
-            </div>
+            <div className={agentStyles.agentMeta}>{plan ? `${plan.branch} → /services` : "main → /services"}</div>
           </div>
           <button className="btn btn-ghost" onClick={onClose} aria-label="Close">
             <XIcon size={16} />
           </button>
         </div>
         <div className={agentStyles.dialogBody}>
-          {!plan && !error && <span className={agentStyles.stepNote}>Checking GitHub…</span>}
+          {!plan && !error && <span className={agentStyles.stepNote}>Fetching…</span>}
           {done ? (
             <Done done={done} base={base} built={built} steps={steps} deploy={deploy} />
           ) : (
@@ -170,7 +165,7 @@ export function PullDialog({ onClose }: { onClose: () => void }) {
                 <p className={styles.pullSummary}>{summary(plan)}</p>
                 {plan.problems.length > 0 && (
                   <div className={`${agentStyles.dialogError} ${agentStyles.applyProblems}`}>
-                    <WarningIcon size={14} /> It can't pull, and nothing was changed:
+                    <WarningIcon size={14} /> Can't pull:
                     <ul>
                       {plan.problems.map((p) => (
                         <li key={p}>{p}</li>
@@ -180,7 +175,7 @@ export function PullDialog({ onClose }: { onClose: () => void }) {
                 )}
                 {plan.incoming.length > 0 && (
                   <section>
-                    <span className={agentStyles.fieldLabel}>From GitHub</span>
+                    <span className={agentStyles.fieldLabel}>Incoming</span>
                     <Commits commits={plan.incoming} base={base} />
                     {plan.incomingTotal > plan.incoming.length && (
                       <span className={agentStyles.stepNote}>
@@ -192,32 +187,26 @@ export function PullDialog({ onClose }: { onClose: () => void }) {
                 {plan.local.length > 0 && (
                   <section>
                     <span className={agentStyles.fieldLabel}>
-                      {plan.mode === "local-only" ? "Only on the server" : "Only on the server, replayed on top"}
+                      Local commits
                     </span>
                     <Commits commits={plan.local} base={base} local />
-                    {plan.mode === "rebase" && (
-                      <span className={agentStyles.stepNote}>
-                        They get new commit ids; the audit log records old → new.
-                      </span>
-                    )}
                   </section>
                 )}
                 {plan.services.length > 0 && (
                   <span className={agentStyles.stepNote}>
-                    Services whose files change: {plan.services.join(", ")}
-                    {plan.selfUpdate ? " (including the dashboard itself)" : ""}.
+                    Affects: {plan.services.join(", ")}
                   </span>
                 )}
                 {plan.uncommitted.length > 0 && plan.problems.length === 0 && (
                   <span className={agentStyles.stepNote}>
-                    Uncommitted edits stay as they are: {plan.uncommitted.slice(0, 4).join(", ")}
-                    {plan.uncommitted.length > 4 ? ` and ${plan.uncommitted.length - 4} more` : ""}.
+                    Uncommitted, left as is: {plan.uncommitted.slice(0, 4).join(", ")}
+                    {plan.uncommitted.length > 4 ? ` +${plan.uncommitted.length - 4}` : ""}
                   </span>
                 )}
                 {plan.patch && (
-                  <Diff diff={plan.patch} title="What changes on the server">
+                  <Diff diff={plan.patch} title="Changes">
                     {plan.patchTruncated && (
-                      <span className={agentStyles.stepNote}>It's long: only the start is shown.</span>
+                      <span className={agentStyles.stepNote}>Truncated.</span>
                     )}
                   </Diff>
                 )}
@@ -256,14 +245,11 @@ function Done({
   deploy: (svc: string) => void;
 }) {
   const replayed = done.rebased.filter((r) => r.new);
-  const dropped = done.rebased.filter((r) => !r.new);
   return (
     <>
       <p>
-        <CheckCircleIcon size={14} weight="fill" className={agentStyles.stepIconOk} /> The server's checkout is now at{" "}
-        <Sha sha={done.now} base={replayed.length ? null : base} /> (was <code className={styles.sha}>{done.from.slice(0, 7)}</code>
-        ), {done.incoming} commit{done.incoming === 1 ? "" : "s"} from GitHub
-        {done.mode === "rebase" ? ` with ${replayed.length} of its own replayed on top` : ""}.
+        <CheckCircleIcon size={14} weight="fill" className={agentStyles.stepIconOk} /> Now at{" "}
+        <Sha sha={done.now} base={replayed.length ? null : base} /> (was <code className={styles.sha}>{done.from.slice(0, 7)}</code>)
       </p>
       {done.rebased.length > 0 && (
         <ul className={styles.commits}>
@@ -277,12 +263,9 @@ function Done({
           ))}
         </ul>
       )}
-      {dropped.length > 0 && (
-        <span className={agentStyles.stepNote}>Dropped commits were already on GitHub as the same change.</span>
-      )}
       {done.services.length > 0 ? (
         <section>
-          <span className={agentStyles.fieldLabel}>Apply it to the running services</span>
+          <span className={agentStyles.fieldLabel}>Services</span>
           {done.services.map((svc) => {
             const rebuild = built.has(svc);
             const step = steps[svc];
@@ -290,9 +273,6 @@ function Done({
             return (
               <div key={svc} className={agentStyles.prRow}>
                 <Link to={`/services/${svc}`}>{svc}</Link>
-                {svc === "alpenglow_dashboard" && !step && (
-                  <span className={agentStyles.stepNote}>this page reconnects when it's back</span>
-                )}
                 <span className={agentStyles.stepNote}>{step?.note ?? ""}</span>
                 <button className="btn" onClick={() => deploy(svc)} disabled={busy}>
                   {rebuild ? <HammerIcon size={14} /> : <ArrowsClockwiseIcon size={14} />}{" "}
@@ -303,7 +283,7 @@ function Done({
           })}
         </section>
       ) : (
-        <span className={agentStyles.stepNote}>None of the files belong to a service, so there's nothing to restart.</span>
+        <span className={agentStyles.stepNote}>No services affected.</span>
       )}
     </>
   );

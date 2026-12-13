@@ -328,7 +328,7 @@ export function Updates() {
           <Button
             variant="secondary"
             onClick={() => setPulling(true)}
-            title="Bring the server's checkout up to date with main on GitHub"
+            title="Pull main into /services"
           >
             <Icon name="git-branch" size={15} /> Pull from GitHub
           </Button>
