@@ -398,17 +398,107 @@ def test_audit_ts_is_iso_z(real_env):
 # ── the dashboard recreating itself ───────────────────────────────────────────
 
 
-@pytest.mark.parametrize("action", ["build", "build-nocache", "pull", "start"])
-def test_dashboard_hands_its_own_recreate_to_a_one_off_container(action, monkeypatch):
+def _fake_docker(tmp_path: Path, fail_on: str = "") -> Path:
+    """A ``docker`` on PATH that logs its arguments and fails on ``fail_on``."""
+    bin_dir = tmp_path / "bin"
+    bin_dir.mkdir()
+    fake = bin_dir / "docker"
+    fake.write_text(
+        "#!/bin/sh\n"
+        f'echo "$*" >> {tmp_path / "docker-calls"}\n'
+        f'case "$*" in *"{fail_on or "@@never@@"}"*) echo "boom: $*" >&2; exit 3;; esac\n'
+    )
+    fake.chmod(0o755)
+    return bin_dir
+
+
+@pytest.mark.parametrize("fail_on,rc", [("", 0), ("build", 3)])
+def test_self_deploy_helper_runs_every_step_and_records_the_result(tmp_path, monkeypatch, fail_on, rc):
+    import os
+    import subprocess
+
+    from alpenglow_dashboard import selfdeploy
+
     monkeypatch.setenv("SERVICES_ROOT", "/services")
-    cmds = actions._compose_commands("alpenglow_dashboard", action, ["dashboard"] if action != "start" else [])
-    up = cmds[-1]
+    monkeypatch.setenv("SELF_DEPLOY_DIR", str(tmp_path / "sd"))
+    (tmp_path / "sd").mkdir()
+    cmds = actions._compose_commands("alpenglow_dashboard", "build", ["dashboard", "discord"])
+    run = selfdeploy.handoff_command(cmds, "job1", 60)
     project = ["--project-directory", "/services/alpenglow_dashboard"]
-    tail = ["up", "-d", "dashboard"] if action != "start" else ["up", "-d"]
-    assert up == ["docker", "compose", *project, "run", "--detach", "--rm", "--no-deps", "dashboard",
-                  "docker", "compose", *project, *tail]
-    # Anything before the recreate (pull, build) still runs in here.
-    assert all("run" not in c for c in cmds[:-1])
+    assert run[:9] == ["docker", "compose", *project, "run", "--detach", "--rm", "--no-deps", "dashboard"]
+    assert run[9:11] == ["sh", "-c"]
+
+    # What the helper container would run.
+    env = {**os.environ, "PATH": f"{_fake_docker(tmp_path, fail_on)}:{os.environ['PATH']}"}
+    subprocess.run(["sh", "-c", run[11]], env=env, check=True)
+    calls = (tmp_path / "docker-calls").read_text().splitlines()
+    build = "compose --project-directory /services/alpenglow_dashboard build dashboard discord"
+    up = "compose --project-directory /services/alpenglow_dashboard up -d dashboard discord"
+    assert calls == ([build, up] if not fail_on else [build])
+    assert (tmp_path / "sd" / "job1.result").read_text().strip() == str(rc)
+    if fail_on:
+        assert "boom" in (tmp_path / "sd" / "job1.log").read_text()
+
+
+async def test_dashboard_rebuild_hands_off_and_reports_a_failed_build(real_env, monkeypatch):
+    """The build fails, so the old dashboard is still here to report it."""
+    from alpenglow_dashboard import selfdeploy
+
+    sd = real_env / "sd"
+    monkeypatch.setenv("SELF_DEPLOY_DIR", str(sd))
+    monkeypatch.setattr(selfdeploy, "POLL", 0.01)
+    ran: list = []
+
+    async def fake_run(cmd, timeout):
+        ran.append(cmd)
+        # The helper: the build failed.
+        (sd / "j1.log").write_text("failed to solve: boom")
+        (sd / "j1.result").write_text("1\n")
+        return 0, ""
+
+    monkeypatch.setattr(actions, "_run", fake_run)
+    cmds = actions._compose_commands("alpenglow_dashboard", "build", ["dashboard"])
+    actions._current_job.set(("chris", "j1"))
+    ok, detail = await actions._execute("alpenglow_dashboard", "build", cmds)
+    assert not ok and "boom" in detail
+    assert len(ran) == 1 and "run" in ran[0]  # one handoff, nothing run in here
+    assert list(sd.iterdir()) == [sd / "j1.log"]  # the job is done with
+
+
+async def test_dashboard_without_a_recreate_runs_in_process(real_env, monkeypatch):
+    ran: list = []
+
+    async def fake_run(cmd, timeout):
+        ran.append(cmd)
+        return 0, ""
+
+    monkeypatch.setattr(actions, "_run", fake_run)
+    actions._current_job.set(("chris", "j"))
+    ok, _ = await actions._run_commands("alpenglow_dashboard", "restart")
+    assert ok and ran[0][-1] == "restart"
+
+
+async def test_new_dashboard_reports_the_job_the_old_one_handed_off(real_env, monkeypatch):
+    from alpenglow_dashboard import builds, selfdeploy
+
+    sd = real_env / "sd"
+    monkeypatch.setenv("SELF_DEPLOY_DIR", str(sd))
+    monkeypatch.setattr(selfdeploy, "POLL", 0.01)
+    selfdeploy.start("j2", "alpenglow_dashboard", "build", "chris")
+
+    task = asyncio.create_task(actions._finish_self_deploy(selfdeploy.pending()[0]))
+    await asyncio.sleep(0.05)
+    # Still waiting on the helper (``up`` restarted us before it finished).
+    assert builds._REBUILDING.get("alpenglow_dashboard") == "cache"
+    assert actions.is_busy("alpenglow_dashboard")
+    (sd / "j2.log").write_text("ok")
+    (sd / "j2.result").write_text("0\n")
+    await task
+    assert "alpenglow_dashboard" not in builds._REBUILDING
+    assert not actions.is_busy("alpenglow_dashboard")
+    assert selfdeploy.pending() == []
+    last = json.loads(audit.audit_path().read_text().splitlines()[-1])
+    assert (last["service"], last["outcome"], last["jobId"]) == ("alpenglow_dashboard", "succeeded", "j2")
 
 
 def test_other_services_recreate_directly(monkeypatch):

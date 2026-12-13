@@ -173,7 +173,8 @@ async def test_update_of_a_base_image_rebuilds_then_pulls(real_env, monkeypatch)
                           latest_version="v1.58.0")
     ok, _ = await actions._deploy("cve-scanner", {"cve-scanner": [(target, "v1.58.0")]})
     assert ok
-    assert calls == [["build", "scanner"], ["up", "-d", "scanner"], ["pull"], ["up", "-d"]]
+    # The pull's own ``up -d`` recreates the rebuilt container as well.
+    assert calls == [["build", "scanner"], ["pull"], ["up", "-d"]]
 
 
 async def test_update_of_a_pulled_image_only_pulls(real_env, monkeypatch):

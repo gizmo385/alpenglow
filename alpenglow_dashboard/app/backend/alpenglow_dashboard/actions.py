@@ -31,6 +31,8 @@ Mock mode (unchanged from A1)
 from __future__ import annotations
 
 import asyncio
+import contextlib
+import contextvars
 import logging
 import os
 import uuid
@@ -38,7 +40,7 @@ from typing import Optional, Sequence
 
 from fastapi import APIRouter, HTTPException, Request
 
-from . import audit, auth, inventory, mock, models, repin
+from . import audit, auth, inventory, mock, models, repin, selfdeploy
 
 log = logging.getLogger("alpenglow.actions")
 
@@ -116,33 +118,8 @@ def is_busy(service_id: str) -> bool:
 # ── compose command construction ──────────────────────────────────────────────
 
 
-# The dashboard's compose service. Its own one-off container (compose run)
-# carries the docker CLI, the proxy access and the /services mount.
-SELF_COMPOSE_SERVICE = "dashboard"
-
-
-def _handoff_self_recreate(cmd: list[str], base: list[str]) -> list[str]:
-    """Run the dashboard's own ``up -d`` from a detached one-off container.
-
-    ``up -d`` stops the running dashboard before it starts the new one. Run
-    from in here, that stop kills compose itself halfway, leaving the dashboard
-    down until someone starts it by hand. A ``compose run`` container isn't
-    the service's container, so ``up`` leaves it running to finish the job.
-    It removes itself (``--rm``), and this command returns as soon as it starts.
-    """
-    project = base[base.index("--project-directory") + 1]
-    return base + [
-        "run", "--detach", "--rm", "--no-deps", SELF_COMPOSE_SERVICE,
-        "docker", "compose", "--project-directory", project, *cmd[len(base):],
-    ]
-
-
 def _compose_commands(service_id: str, action: str, services: Sequence[str] = ()) -> list[list[str]]:
-    cmds = _compose_commands_for(service_id, action, services)
-    if service_id != SELF_SERVICE:
-        return cmds
-    base = cmds[0][:4]
-    return [_handoff_self_recreate(c, base) if c[4:6] == ["up", "-d"] else c for c in cmds]
+    return _compose_commands_for(service_id, action, services)
 
 
 def _compose_commands_for(service_id: str, action: str, services: Sequence[str] = ()) -> list[list[str]]:
@@ -152,9 +129,8 @@ def _compose_commands_for(service_id: str, action: str, services: Sequence[str] 
     ``up -d`` to recreate with the freshly pulled image; ``build`` and
     ``build-nocache`` likewise rebuild from the Dockerfile, then recreate. ``services`` limits a
     pull to those compose services (automatic updates pull only the images
-    they update, so a sidecar on a moving tag isn't swept along). For the
-    dashboard itself, :func:`_compose_commands` hands ``up -d`` off to a one-off
-    container (see :func:`_handoff_self_recreate`).
+    they update, so a sidecar on a moving tag isn't swept along). The
+    dashboard's own commands run in a one-off container (:mod:`selfdeploy`).
     """
     base = [
         "docker",
@@ -203,10 +179,46 @@ async def _run(cmd: list[str], timeout: float) -> tuple[int, str]:
     return proc.returncode or 0, (stderr or b"").decode("utf-8", "replace")
 
 
+def _timeout(action: str) -> float:
+    return _TIMEOUT_DEFAULT if action in ("restart", "stop", "start") else _TIMEOUT_PULL
+
+
+# (user, job id) of the background job running in this task, so a
+# self-deploy handed to a helper container can be reported by the next dashboard.
+_current_job: contextvars.ContextVar[Optional[tuple[str, str]]] = contextvars.ContextVar("job", default=None)
+
+
 async def _run_commands(service_id: str, action: str, services: Sequence[str] = ()) -> tuple[bool, str]:
     """Run an action's compose command(s); return (ok, stderr of the failure)."""
-    timeout = _TIMEOUT_DEFAULT if action in ("restart", "stop", "start") else _TIMEOUT_PULL
-    for cmd in _compose_commands(service_id, action, services):
+    return await _execute(service_id, action, _compose_commands(service_id, action, services))
+
+
+def _recreates_self(service_id: str, cmds: list[list[str]]) -> bool:
+    return service_id == SELF_SERVICE and any(c[4:6] == ["up", "-d"] for c in cmds)
+
+
+async def _execute(service_id: str, action: str, cmds: list[list[str]]) -> tuple[bool, str]:
+    """Run compose commands in order, stopping at the first failure.
+
+    When they recreate the dashboard itself and the job is known
+    (:data:`_current_job`), the whole sequence runs in a detached helper container instead
+    (:mod:`selfdeploy`), so recreating this process can't cut it short. This
+    then waits for the helper's result, which it only sees when the
+    dashboard survived (the build failed, say); otherwise the new dashboard
+    reports it.
+    """
+    timeout = _timeout(action)
+    job = _current_job.get()
+    if job is not None and _recreates_self(service_id, cmds):
+        user, job_id = job
+        selfdeploy.start(job_id, service_id, action, user)
+        rc, stderr = await _run(selfdeploy.handoff_command(cmds, job_id, timeout), _TIMEOUT_DEFAULT)
+        if rc != 0:
+            selfdeploy.abandon(job_id)
+            return False, stderr
+        log.info("%s of %s handed to a helper container (job %s)", action, service_id, job_id)
+        return await selfdeploy.wait(job_id, timeout)
+    for cmd in cmds:
         rc, stderr = await _run(cmd, timeout)
         if rc != 0:
             return False, stderr
@@ -229,6 +241,7 @@ async def _run_job(service_id: str, action: str, user: str, job_id: str) -> None
     ok, detail = False, ""
     try:
         async with _get_semaphore(), _service_lock(service_id):
+            _current_job.set((user, job_id))
             ok, detail = await _run_commands(service_id, action)
     except Exception as exc:  # never let the background task die unaudited
         detail = f"{type(exc).__name__}: {exc}"
@@ -334,9 +347,12 @@ async def _deploy(service_id: str, repinned: Repinned) -> tuple[bool, str]:
     # A repinned Dockerfile base image only takes effect in a rebuild of the
     # containers built FROM it. A normal cached build: the FROM line changed,
     # so that layer and those after it are rebuilt, and nothing else is pulled.
+    # The pull's ``up -d`` recreates them too, so the build skips its own.
     rebuild = builds.services_built_from(service_id, [t.name for t, _ in repinned.get(service_id, [])])
-    ok, stderr = await _run_commands(service_id, "build", rebuild) if rebuild else (True, "")
-    if ok:
+    if rebuild:
+        cmds = _compose_commands(service_id, "build", rebuild)[:1] + _compose_commands(service_id, "pull")
+        ok, stderr = await _execute(service_id, "pull", cmds)
+    else:
         ok, stderr = await _run_commands(service_id, "pull")
     if ok or service_id not in repinned:
         return ok, stderr
@@ -377,6 +393,7 @@ async def _update_job(jobs: list[tuple[str, str]], user: str) -> None:
         try:
             if sid not in failed:
                 async with _get_semaphore(), _service_lock(sid):
+                    _current_job.set((user, job_id))
                     ok, detail = await _deploy(sid, repinned)
         except Exception as exc:  # never let the background task die unaudited
             detail = f"{type(exc).__name__}: {exc}"
@@ -399,6 +416,57 @@ async def _update_job(jobs: list[tuple[str, str]], user: str) -> None:
         if sid == SELF_SERVICE:
             await one(sid, job)
             await _wrap_up_if_idle()
+
+
+# ── finishing a self-deploy that an earlier dashboard handed off ──────────────
+
+
+async def _finish_self_deploy(job: dict) -> None:
+    """Report a job the previous dashboard handed off before ``up`` replaced it.
+
+    The service shows as busy (and a rebuild as rebuilding) until the helper
+    has written its result, then the outcome lands where the old process would
+    have put it: the audit log, and the rebuild or update error on failure.
+    """
+    from . import builds  # avoids an import cycle
+
+    sid, action, user, job_id = job["service"], job["action"], job.get("user", "unknown"), job["jobId"]
+    rebuild = action in ("build", "build-nocache")
+    _BUSY[sid] = _BUSY_STATUS.get(action, "restarting")
+    if rebuild:
+        builds._REBUILDING[sid] = "nocache" if action == "build-nocache" else "cache"
+    try:
+        got = await selfdeploy.finish_pending(job)
+    except Exception as exc:  # noqa: BLE001 - still clear the busy state
+        got = False, f"{type(exc).__name__}: {exc}"
+    finally:
+        if rebuild:
+            builds._REBUILDING.pop(sid, None)
+        _BUSY.pop(sid, None)
+    if got is not None:  # else the old dashboard reported it after all
+        ok, detail = got
+        if not ok:
+            if rebuild:
+                builds._REBUILD_ERRORS[sid] = detail[-500:] or "Rebuild failed"
+            elif action == "pull":
+                _UPDATE_ERRORS[sid] = detail[-500:] or "Update failed"
+        log.info("%s of %s by the previous dashboard %s (job %s)",
+                 action, sid, "succeeded" if ok else "failed", job_id)
+        await _finish(sid, action, user, job_id, ok, detail)
+
+
+@contextlib.asynccontextmanager
+async def lifespan(app):
+    """Finish any self-deploy the previous dashboard handed off."""
+    tasks = []
+    if not mock.mock_enabled():
+        loop = asyncio.get_running_loop()
+        tasks = [loop.create_task(_finish_self_deploy(job)) for job in selfdeploy.pending()]
+    try:
+        yield
+    finally:
+        for t in tasks:
+            t.cancel()
 
 
 # ── mock transition (unchanged from A1) ───────────────────────────────────────

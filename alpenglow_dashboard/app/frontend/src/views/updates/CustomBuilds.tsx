@@ -32,7 +32,16 @@ function contextPath(b: CustomBuild): { path: string; outside?: string } {
 }
 
 /** [Rebuild | ▾] with "Rebuild without cache" in the dropdown. */
-function RebuildButton({ build, onRebuild }: { build: CustomBuild; onRebuild: (noCache: boolean) => void }) {
+/** `offline`: the last poll failed, most likely while the dashboard restarts after rebuilding itself. */
+function RebuildButton({
+  build,
+  offline,
+  onRebuild,
+}: {
+  build: CustomBuild;
+  offline: boolean;
+  onRebuild: (noCache: boolean) => void;
+}) {
   const [open, setOpen] = useState(false);
   const ref = useRef<HTMLDivElement>(null);
 
@@ -54,7 +63,11 @@ function RebuildButton({ build, onRebuild }: { build: CustomBuild; onRebuild: (n
     return (
       <Button variant="primary" className={styles.pullBtn} disabled>
         <Icon name="spinner" size={13} className={styles.spin} />
-        {build.rebuilding === "nocache" ? "Rebuilding (no cache)…" : "Rebuilding…"}
+        {offline
+          ? "Waiting for the dashboard…"
+          : build.rebuilding === "nocache"
+            ? "Rebuilding (no cache)…"
+            : "Rebuilding…"}
       </Button>
     );
 
@@ -115,7 +128,7 @@ function RebuildButton({ build, onRebuild }: { build: CustomBuild; onRebuild: (n
 }
 
 export function CustomBuilds() {
-  const { data, refresh } = useBuilds();
+  const { data, error, refresh } = useBuilds();
   const toast = useToast();
   const builds = data?.builds ?? [];
   const anyRebuilding = builds.some((b) => b.rebuilding);
@@ -188,7 +201,11 @@ export function CustomBuilds() {
                   <td className={styles.released}>{b.builtAt ? relativeAgo(b.builtAt) : "—"}</td>
                   <td>
                     <div className={styles.actionCell}>
-                      <RebuildButton build={b} onRebuild={(noCache) => void rebuild(b, noCache)} />
+                      <RebuildButton
+                        build={b}
+                        offline={error !== null}
+                        onRebuild={(noCache) => void rebuild(b, noCache)}
+                      />
                     </div>
                     {!b.rebuilding && b.rebuildError && (
                       <div className={styles.updateError} title={b.rebuildError}>
