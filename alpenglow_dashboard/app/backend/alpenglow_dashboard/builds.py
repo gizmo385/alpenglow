@@ -190,6 +190,7 @@ async def _rebuild_job(sid: str, services: list[str], action: str, user: str, jo
     ok, detail = False, ""
     try:
         async with actions._get_semaphore(), actions._service_lock(sid):
+            actions._current_job.set((user, job_id))
             ok, detail = await actions._run_commands(sid, action, services)
     except Exception as exc:  # never let the background task die unaudited
         detail = f"{type(exc).__name__}: {exc}"

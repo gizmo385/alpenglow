@@ -329,6 +329,18 @@ Either posts `POST /api/updates/apply` (admin, CSRF), which:
 2. then runs `docker compose pull` and `up -d` for each, two at a time. The
    dashboard's own service goes last.
 
+**The dashboard updating or rebuilding itself.** `up -d` replaces the
+dashboard's container, which would stop the process running compose partway
+through. So for its own service the dashboard hands the whole sequence (pull
+or build, then `up -d`) to a detached one-off container of its own image
+(`docker compose run --rm dashboard`), which `up` leaves alone. That helper
+writes compose's output to `/data-store/self-deploy/<job>.log` and its exit
+code to `<job>.result`. If the pull or build fails, the old dashboard is still
+running and reports it; when it succeeds, the new dashboard picks up the
+result as it starts and writes the audit line. The last 10 logs are kept,
+which is the place to look when a self-rebuild seems stuck
+(`SELF_DEPLOY_DIR` moves them). Code is in `selfdeploy.py`.
+
 The repin is **not committed**: `versions.yaml` and the compose files are left
 modified in `/services` for you to review and commit. A failed pull or
 recreate is **not rolled back** either (going back to an older version isn't

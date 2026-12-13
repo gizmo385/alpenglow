@@ -22,7 +22,7 @@ STATIC_DIR = Path(os.environ.get("STATIC_DIR", "/app/static"))
 
 @contextlib.asynccontextmanager
 async def lifespan(app):
-    async with streams.lifespan(app), upgrades.lifespan(app), security.lifespan(app), autoupdate.lifespan(app), \
+    async with actions.lifespan(app), streams.lifespan(app), upgrades.lifespan(app), security.lifespan(app), autoupdate.lifespan(app), \
             digest.lifespan(app):
         yield
 
