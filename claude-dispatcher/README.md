@@ -288,8 +288,11 @@ answer a JSON schema limits to the routable agents' names or `none`) or
 picks the chat model. Unset `ROUTER_OLLAMA_URL` in compose.yaml turns it off.
 The dispatcher joins Ollama's `ai` network for it; jobs don't.
 
-To pick a model, score the ones `../ollama/compose.yaml` pulls against the
-labelled questions in `agents/routing-eval.yaml`:
+`qwen3:4b` in chat mode (the default) got all 36 labelled questions in
+`agents/routing-eval.yaml` right, with no confident misroutes, at about 4.5
+seconds each on a laptop. Embeddings (`nomic-embed-text`) couldn't tell the
+agents apart: every question scored 0.6 to 0.8 against every agent. To try
+another model, pull it into Ollama and score it against the same questions:
 
 ```sh
 sudo docker compose exec dispatcher /app/.venv/bin/python -m dispatcher.router_eval \
