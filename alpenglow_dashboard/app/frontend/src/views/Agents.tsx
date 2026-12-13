@@ -120,7 +120,9 @@ function AgentCard({ agent, onRun }: { agent: AgentInfo; onRun: () => void }) {
         <AgentIcon name={agent.name} />
         <div className={styles.agentTitle}>
           <div className={styles.agentName}>{agentTitle(agent.name)}</div>
-          <p className={styles.agentDesc}>{agent.description}</p>
+          <p className={styles.agentDesc} title={agent.description}>
+            {agent.description}
+          </p>
         </div>
         {agent.triggers.manual && (
           <Button
@@ -139,87 +141,91 @@ function AgentCard({ agent, onRun }: { agent: AgentInfo; onRun: () => void }) {
         {last ? (
           <button type="button" className={styles.lastRun} onClick={() => navigate(`/agents/runs/${last.id}`)}>
             <RunStatusPill status={last.status} />
-            <span className={styles.lastSummary}>{last.title || last.id}</span>
+            <span className={styles.lastSummary} title={last.title || last.id}>
+              {last.title || last.id}
+            </span>
             <span className={styles.lastAgo}>{relativeAgo(last.createdAt)}</span>
           </button>
         ) : (
           <span className={styles.lastAgo}>No runs yet.</span>
         )}
       </div>
-      <div className={styles.cardStats}>
-        <span>
-          {agent.week.runs} run{agent.week.runs === 1 ? "" : "s"} this week
-          {okPct != null && ` · ${okPct}% ok`} · {cost(agent.week.costUsd)}
-          {l.runsPerDay != null && ` · ${agent.runsToday} of ${l.runsPerDay} today`}
-        </span>
-        <button type="button" className={styles.detailsToggle} onClick={() => setOpen(!open)} aria-expanded={open}>
-          {open ? <CaretDownIcon size={11} /> : <CaretRightIcon size={11} />} Details
-        </button>
-      </div>
+      <div className={styles.cardBottom}>
+        <div className={styles.cardStats}>
+          <span>
+            {agent.week.runs} run{agent.week.runs === 1 ? "" : "s"} this week
+            {okPct != null && ` · ${okPct}% ok`} · {cost(agent.week.costUsd)}
+            {l.runsPerDay != null && ` · ${agent.runsToday} of ${l.runsPerDay} today`}
+          </span>
+          <button type="button" className={styles.detailsToggle} onClick={() => setOpen(!open)} aria-expanded={open}>
+            {open ? <CaretDownIcon size={11} /> : <CaretRightIcon size={11} />} Details
+          </button>
+        </div>
 
-      {open && (
-        <div className={styles.capRows}>
-          <div className={styles.capRow}>
-            <span className={styles.capLabel}>Sandbox</span>
-            <span className={styles.capNone}>
-              <LockIcon size={11} /> {agent.runtime === "runsc" ? "gVisor" : "rootless Docker"} · {l.memory} · {l.cpus}{" "}
-              CPU · {l.timeoutMinutes} min · {l.maxTurns} turns · {agent.model ?? "default model"}
-            </span>
-          </div>
-          {projects.length > 0 && (
+        {open && (
+          <div className={styles.capRows}>
             <div className={styles.capRow}>
-              <span className={styles.capLabel}>Starts on</span>
+              <span className={styles.capLabel}>Sandbox</span>
+              <span className={styles.capNone}>
+                <LockIcon size={11} /> {agent.runtime === "runsc" ? "gVisor" : "rootless Docker"} · {l.memory} ·{" "}
+                {l.cpus} CPU · {l.timeoutMinutes} min · {l.maxTurns} turns · {agent.model ?? "default model"}
+              </span>
+            </div>
+            {projects.length > 0 && (
+              <div className={styles.capRow}>
+                <span className={styles.capLabel}>Starts on</span>
+                <span className={styles.capVals}>
+                  {projects.map((p) => (
+                    <Trigger key={p} kind="card" label={`New card or @claude in Vikunja project ${p}`} />
+                  ))}
+                  {users.length > 0 && (
+                    <span className={styles.capNone} title={users.join(", ")}>
+                      by {users.map((u) => u.split("@")[0]).join(", ")}
+                    </span>
+                  )}
+                </span>
+              </div>
+            )}
+            <div className={styles.capRow}>
+              <span className={styles.capLabel}>Can reach</span>
               <span className={styles.capVals}>
-                {projects.map((p) => (
-                  <Trigger key={p} kind="card" label={`New card or @claude in Vikunja project ${p}`} />
-                ))}
-                {users.length > 0 && (
-                  <span className={styles.capNone} title={users.join(", ")}>
-                    by {users.map((u) => u.split("@")[0]).join(", ")}
-                  </span>
+                {sites.length === 0 ? (
+                  <span className={styles.capNone}>Only the Claude API.</span>
+                ) : (
+                  sites.map((h) => (
+                    <span key={h} className={styles.host}>
+                      <GlobeIcon size={11} /> {h}
+                    </span>
+                  ))
                 )}
               </span>
             </div>
-          )}
-          <div className={styles.capRow}>
-            <span className={styles.capLabel}>Can reach</span>
-            <span className={styles.capVals}>
-              {sites.length === 0 ? (
-                <span className={styles.capNone}>Only the Claude API.</span>
-              ) : (
-                sites.map((h) => (
-                  <span key={h} className={styles.host}>
-                    <GlobeIcon size={11} /> {h}
+            <div className={styles.capRow}>
+              <span className={styles.capLabel}>Tools</span>
+              <span className={styles.capVals}>
+                {agent.tools.map((t) => (
+                  <span key={t} className={styles.output}>
+                    <WrenchIcon size={11} /> {t}
                   </span>
-                ))
-              )}
-            </span>
+                ))}
+              </span>
+            </div>
+            <div className={styles.capRow}>
+              <span className={styles.capLabel}>Results to</span>
+              <span className={styles.capVals}>
+                {projects.length > 0 && <span className={styles.output}>Card comment</span>}
+                {out.verdicts.length > 0 && (
+                  <span className={styles.output} title={out.verdicts.map((v) => v.name).join(", ")}>
+                    Verdict label
+                  </span>
+                )}
+                {out.buckets.replied && <span className={styles.output}>Moves to {out.buckets.replied}</span>}
+                {agent.triggers.manual && <span className={styles.output}>Run page</span>}
+              </span>
+            </div>
           </div>
-          <div className={styles.capRow}>
-            <span className={styles.capLabel}>Tools</span>
-            <span className={styles.capVals}>
-              {agent.tools.map((t) => (
-                <span key={t} className={styles.output}>
-                  <WrenchIcon size={11} /> {t}
-                </span>
-              ))}
-            </span>
-          </div>
-          <div className={styles.capRow}>
-            <span className={styles.capLabel}>Results to</span>
-            <span className={styles.capVals}>
-              {projects.length > 0 && <span className={styles.output}>Card comment</span>}
-              {out.verdicts.length > 0 && (
-                <span className={styles.output} title={out.verdicts.map((v) => v.name).join(", ")}>
-                  Verdict label
-                </span>
-              )}
-              {out.buckets.replied && <span className={styles.output}>Moves to {out.buckets.replied}</span>}
-              {agent.triggers.manual && <span className={styles.output}>Run page</span>}
-            </span>
-          </div>
-        </div>
-      )}
+        )}
+      </div>
     </Card>
   );
 }
