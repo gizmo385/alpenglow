@@ -8,6 +8,7 @@
   every request, so caching here is load-bearing, not just an optimisation.
 - ``ago`` — humanise a "seconds ago" delta into the compact strings the tiles
   render ("3h ago", "4d ago").
+- ``tracker_pending`` — whether an image-updates-tracker entry is a real update.
 
 Every integration degrades on failure: helpers here swallow transport errors and
 let callers substitute ``None`` fields rather than 500.
@@ -84,3 +85,25 @@ def ago(seconds: Optional[float]) -> Optional[str]:
         return f"{hours}h ago"
     days = hours // 24
     return f"{days}d ago"
+
+
+def _bare_version(v: object) -> str:
+    s = str(v or "").strip()
+    return s[1:] if s[:1] in ("v", "V") else s
+
+
+def tracker_pending(entry: dict) -> bool:
+    """Whether an image-updates-tracker entry is an update to offer.
+
+    ``has_updates`` alone isn't enough: when the tracker can't work out the
+    running version it has reported the version already running as the latest
+    (redis ``8.12.2-alpine`` -> ``8.12.2-alpine``, a row Update could never
+    clear). The tracker only knows releases, so an entry whose latest is what
+    runs is never one. A rebuild of the running tag is the dashboard's own
+    registry check (``follows.py``) and doesn't come through here.
+    """
+    if not entry.get("has_updates"):
+        return False
+    current = _bare_version(entry.get("current_version"))
+    latest = {_bare_version(entry.get(k)) for k in ("latest_tag", "latest_version")} - {""}
+    return not current or current not in latest

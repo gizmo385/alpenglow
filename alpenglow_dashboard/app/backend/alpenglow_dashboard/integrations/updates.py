@@ -49,7 +49,7 @@ from fastapi import APIRouter, HTTPException
 
 from .. import inventory, mock, models
 from . import follows as follows_mod
-from ._common import DEFAULT_TIMEOUT, AsyncTTLCache, env_url
+from ._common import DEFAULT_TIMEOUT, AsyncTTLCache, env_url, tracker_pending
 
 router = APIRouter(prefix="/api", tags=["updates"])
 log = logging.getLogger("alpenglow.updates")
@@ -181,7 +181,8 @@ def _newest_release(entry: dict) -> Optional[dict]:
 def _match_entries(payload: dict) -> tuple[dict[str, list[dict]], list[str]]:
     """Return ``({dir_id: [tracker_entry, ...]}, unmatched_names)`` for pending updates.
 
-    Only ``has_updates=true`` entries are considered. An image is matched to the
+    Only real updates are considered (``tracker_pending``: ``has_updates=true``,
+    and a latest that isn't the version running). An image is matched to the
     dir whose compose file names it, and to every dir whose Dockerfile builds
     FROM it (those entries carry ``_base_image``; Update rebuilds them). A dir can have several
     (signoz owns both ``signoz/signoz`` and ``signoz/signoz-otel-collector``);
@@ -198,7 +199,7 @@ def _match_entries(payload: dict) -> tuple[dict[str, list[dict]], list[str]]:
     matched: dict[str, list[dict]] = {}
     unmatched: list[str] = []
     for entry in services:
-        if not isinstance(entry, dict) or not entry.get("has_updates"):
+        if not isinstance(entry, dict) or not tracker_pending(entry):
             continue
         norm = normalize_image(str(entry.get("image", "")))
         sid = img_map.get(norm)

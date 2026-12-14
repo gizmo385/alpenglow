@@ -23,6 +23,7 @@ from pathlib import Path
 
 import yaml
 
+from ..integrations._common import tracker_pending
 from .verdicts import RETARGET_MARK
 from .vikunja import REPO_LINE, TARGET_LINE, Card, Vikunja
 
@@ -52,7 +53,7 @@ class Service:
             image=str(d.get("image") or ""),
             current_version=str(d.get("current_version") or ""),
             latest_version=str(d.get("latest_version") or ""),
-            has_updates=bool(d.get("has_updates")),
+            has_updates=tracker_pending(d),
             html_url=str(d.get("html_url") or ""),
             releases=len(d.get("releases") or []),
         )

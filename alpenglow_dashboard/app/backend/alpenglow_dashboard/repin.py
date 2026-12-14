@@ -198,7 +198,9 @@ def load_pins(root: Path) -> dict[str, dict]:
 
 def target_for(entry: dict, pins: dict[str, dict]) -> Target | None:
     """The repin for a tracker entry, or ``None`` when its image isn't pinned."""
-    if not entry.get("has_updates") or not entry.get("latest_version"):
+    from .integrations._common import tracker_pending
+
+    if not tracker_pending(entry) or not entry.get("latest_version"):
         return None
     pin = pins.get(image_key(str(entry.get("image") or "")))
     if pin is None:

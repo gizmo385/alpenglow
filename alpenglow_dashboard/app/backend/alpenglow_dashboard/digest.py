@@ -46,6 +46,7 @@ from fastapi import APIRouter, HTTPException
 from . import mock, security, upgrades
 from .autoupdate import policy
 from .integrations import update_summary, updates
+from .integrations._common import tracker_pending
 
 log = logging.getLogger("alpenglow.digest")
 
@@ -197,7 +198,7 @@ def other_updates_embed(tracker: Optional[dict], covered: set[str], title: str) 
     """
     pending = sorted(
         (s for s in _services(tracker)
-         if s.get("has_updates") and _latest(s) != s.get("current_version")
+         if tracker_pending(s)
          and f"{s.get('owner')}/{s.get('repo')}".lower() not in covered),
         key=lambda s: str(s.get("name") or "").casefold(),
     )

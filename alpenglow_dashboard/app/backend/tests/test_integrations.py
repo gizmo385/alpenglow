@@ -501,6 +501,35 @@ def test_updates_leave_the_digest_out_of_the_image(updates_env):
     assert "twentycrm/twenty:latest" in images
 
 
+def test_a_tracker_entry_whose_latest_is_running_is_not_an_update(updates_env):
+    """The tracker said redis 8.12.2-alpine → 8.12.2-alpine had updates (a
+    failed version lookup); Update couldn't clear a row like that."""
+    phantom = {
+        "name": "Ollama", "repo": "ollama", "image": "ollama/ollama:0.31.2-rocm@sha256:" + "b" * 64,
+        "current_version": "0.31.2-rocm", "latest_tag": "0.31.2-rocm", "latest_version": "0.31.2",
+        "has_updates": True, "html_url": "h",
+        "releases": [{"tag": "0.31.2", "url": "u", "published_at": "2026-07-06T22:28:22Z"}],
+    }
+    payload = {**TRACKER_PAYLOAD, "services": [phantom, *TRACKER_PAYLOAD["services"][:1]]}
+    assert {e.id for e in updates_mod._build_updates(payload).services} == {"immich"}
+
+
+def test_tracker_pending():
+    from alpenglow_dashboard.integrations._common import tracker_pending
+
+    def entry(current, latest_version, latest_tag=None, has_updates=True):
+        return {"has_updates": has_updates, "current_version": current,
+                "latest_version": latest_version, "latest_tag": latest_tag}
+
+    assert tracker_pending(entry("v2.7.5", "v3.0.2"))
+    assert tracker_pending(entry("8.12.1", "8.12.2", "8.12.2-alpine"))
+    assert not tracker_pending(entry("8.12.2-alpine", "8.12.2", "8.12.2-alpine"))
+    assert not tracker_pending(entry("8.12.2", "8.12.2", "8.12.2-alpine"))
+    assert not tracker_pending(entry("1.2.3", "v1.2.3"))  # spelled with a v
+    assert not tracker_pending(entry("1.2.2", "1.2.3", has_updates=False))
+    assert tracker_pending(entry("", "1.2.3"))  # nothing to compare: trust the tracker
+
+
 @pytest.mark.asyncio
 async def test_updates_tracker_unavailable(monkeypatch, updates_env):
     monkeypatch.setattr(httpx.AsyncClient, "__init__",

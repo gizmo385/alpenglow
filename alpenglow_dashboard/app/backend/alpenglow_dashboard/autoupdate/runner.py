@@ -34,6 +34,7 @@ from pathlib import Path
 from typing import Optional
 
 from .. import actions, inventory, mock, repin
+from ..integrations._common import tracker_pending
 from ..upgrades.verdicts import VERDICTS
 from . import health, policy
 from .state import State, from_iso, iso, now as _now
@@ -171,7 +172,7 @@ def evaluate(unit: policy.Unit, payload: dict, annotations: dict, pins: dict, st
 
     keys = {repin.image_key(i): i for i in unit.images}
     for entry in payload.get("services") or []:
-        if not isinstance(entry, dict) or not entry.get("has_updates"):
+        if not isinstance(entry, dict) or not tracker_pending(entry):
             continue
         name = keys.get(repin.image_key(str(entry.get("image") or "")))
         if name is None:
