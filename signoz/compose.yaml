@@ -100,7 +100,7 @@ services:
 
   # Telemetry storage (see clickhouse/config-0-0.yaml for the CPU trims).
   signoz-telemetrystore-clickhouse-0-0:
-    image: clickhouse/clickhouse-server:26.11.18@sha256:4ad0a49e59049a6a1782b8ab586f3e90597f4b2c20386a3bb62c6e9b9b484aea
+    image: clickhouse/clickhouse-server:26.11.19@sha256:a581b6745403c57466aff97858daf571e8fc0c897ac9c758e133f506345cadd5
     container_name: signoz-telemetrystore-clickhouse-0-0
     restart: unless-stopped
     depends_on:
@@ -128,7 +128,7 @@ services:
   # One-shot: fetches SigNoz's histogramQuantile UDF (clickhouse/functions.yaml)
   # into the user-scripts volume.
   signoz-telemetrystore-clickhouse-user-scripts:
-    image: clickhouse/clickhouse-server:26.11.18@sha256:4ad0a49e59049a6a1782b8ab586f3e90597f4b2c20386a3bb62c6e9b9b484aea
+    image: clickhouse/clickhouse-server:26.11.19@sha256:a581b6745403c57466aff97858daf571e8fc0c897ac9c758e133f506345cadd5
     container_name: signoz-telemetrystore-clickhouse-user-scripts
     restart: on-failure
     command:
@@ -149,7 +149,7 @@ services:
       - signoz-network
 
   signoz-telemetrykeeper-clickhousekeeper-0:
-    image: clickhouse/clickhouse-keeper:26.11.18@sha256:c25f4cf75177b3161c69a539ae244d5603cf1ad061ef5ca40bb731aa4d315da8
+    image: clickhouse/clickhouse-keeper:26.11.19@sha256:c762aa91b2786c32bad12ea54141617b471a6ab76fc0c8331037bf218a3c74f3
     container_name: signoz-telemetrykeeper-clickhousekeeper-0
     restart: unless-stopped
     entrypoint:
