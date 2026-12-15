@@ -171,6 +171,41 @@ after changing the reviewer's instructions in
 `POST /api/security/sync` (admin) syncs straight away. Code is in
 `backend/alpenglow_dashboard/security/`.
 
+## Status endpoint
+
+`GET https://acbc.house/status` is a read-only summary of the server for
+things that aren't these pages: a Home Screen widget, Home Assistant, a
+script. It answers from the tailnet with no sign-in, and returns:
+
+- `health`: services up and down, Uptime Kuma monitors, the last Postgres and
+  Kopia backups, and each ZFS pool's state;
+- `security`: the last scan's time, the counts by verdict, and every service
+  with open findings, most urgent first, with Claude's one-line reason, its
+  exposure and the version it runs;
+- `updates`: when the tracker last checked, and each pending image with
+  Claude's verdict and reason from its Upgrades card.
+
+Each service has a `url` to its page here. The shape is versioned (`version:
+1`, in `models.Status`); change fields only with a new version, since other
+things read it.
+
+It's built from the same functions and caches as `/api/overview`,
+`/api/updates` and `/api/security`, and the whole answer is cached for
+`STATUS_CACHE_SECONDS` (60) on top. Calling it never runs Claude or a scan: a
+reason is the sentence Claude wrote when it last assessed the card. It leaves
+out individual CVEs, card text, agent runs, logs and anything that changes
+something; those stay behind Keycloak.
+
+**Who can reach it.** The route is outside `/api`, so the backend asks for no
+identity or CSRF token. Caddy is the gate: the dashboard's labels in
+`../compose.yaml` send `/status` straight to this container only when the
+connection comes from a tailnet address (`remote_ip 100.64.0.0/10`), and only
+on the :443 site. From anywhere else it falls through to oauth2-proxy like
+every other path, and the public :10443 sites don't serve it at all. Like any
+route here, containers on the `caddy` network can also reach it directly.
+
+Code: `backend/alpenglow_dashboard/status.py`, tests in `tests/test_status.py`.
+
 ## Agents
 
 The **Agents** page shows the claude-dispatcher's agents
