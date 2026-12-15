@@ -10,15 +10,19 @@ failing degrades its own fields to nulls (or an empty list) and never propagates
 from __future__ import annotations
 
 import asyncio
+import contextlib
+import logging
 from datetime import datetime, timezone
 
 from fastapi import APIRouter
 
 from .. import inventory, mock, models
 from . import beszel, glances, kuma, zfs
+from ._common import within
 from . import updates as updates_mod
 
 router = APIRouter(prefix="/api", tags=["overview"])
+log = logging.getLogger("alpenglow.overview")
 
 
 async def _safe(coro, fallback):
@@ -45,14 +49,17 @@ async def _updates_count() -> models.OverviewUpdates:
     from .. import security  # avoids an import cycle
 
     try:
-        sec = await security.counts()
+        sec = await within(security.counts(), inventory.ENRICHMENT_WAIT, None)
     except Exception:
         sec = None
     try:
         if await updates_mod._tracker_cached() is None:
             return models.OverviewUpdates(count=None, security=sec)
-        enrich = await updates_mod.service_enrichment()
+        # Cold cache: show "—" for a poll rather than hold the whole overview.
+        enrich = await within(updates_mod.service_enrichment(), inventory.ENRICHMENT_WAIT, None)
     except Exception:
+        return models.OverviewUpdates(count=None, security=sec)
+    if enrich is None:
         return models.OverviewUpdates(count=None, security=sec)
     return models.OverviewUpdates(count=len(enrich), security=sec)
 
@@ -90,6 +97,32 @@ def _meta() -> models.OverviewMeta:
         return inventory.sidebar_meta()
     except Exception:
         return models.OverviewMeta(host="alpenglow", branch="main")
+
+
+async def _prewarm() -> None:
+    """Fill the slow caches (registry lookups, the tracker, Vikunja) at startup,
+    so the first page load after a deploy or restart doesn't wait on them."""
+    from .. import security  # avoids an import cycle
+
+    try:
+        await asyncio.gather(
+            updates_mod.service_enrichment(),
+            security.counts(),
+            get_overview(),
+        )
+        log.info("overview: caches warmed")
+    except Exception:  # noqa: BLE001 - only a head start; requests still load on demand
+        log.warning("overview: prewarm failed", exc_info=True)
+
+
+@contextlib.asynccontextmanager
+async def lifespan(app):
+    task = None if mock.mock_enabled() else asyncio.create_task(_prewarm(), name="alpenglow-prewarm")
+    try:
+        yield
+    finally:
+        if task:
+            task.cancel()
 
 
 @router.get("/overview")

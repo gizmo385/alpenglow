@@ -38,10 +38,10 @@ from ._common import DEFAULT_TIMEOUT, AsyncTTLCache
 log = logging.getLogger("alpenglow.follows")
 
 _TTL = 600.0
-_CACHE = AsyncTTLCache(ttl=_TTL)
+_CACHE = AsyncTTLCache(ttl=_TTL, stale_while_revalidate=True)
 # Rebuilt tags: one manifest lookup per pinned image, so less often.
 _REBUILD_TTL = 6 * 3600.0
-_REBUILD_CACHE = AsyncTTLCache(ttl=_REBUILD_TTL)
+_REBUILD_CACHE = AsyncTTLCache(ttl=_REBUILD_TTL, stale_while_revalidate=True)
 _REBUILD_CONCURRENCY = 4
 
 _MANIFEST_TYPES = ", ".join([

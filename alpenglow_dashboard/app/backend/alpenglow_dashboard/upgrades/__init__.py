@@ -36,7 +36,7 @@ from .vikunja import Card, Vikunja
 log = logging.getLogger("alpenglow.upgrades")
 router = APIRouter(tags=["upgrades"])
 
-_ANNOTATIONS_CACHE = AsyncTTLCache(ttl=60.0)
+_ANNOTATIONS_CACHE = AsyncTTLCache(ttl=60.0, stale_while_revalidate=True)
 _sync_lock = asyncio.Lock()
 
 

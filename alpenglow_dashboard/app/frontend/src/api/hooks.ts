@@ -36,20 +36,50 @@ type Poll<T> = {
   refresh: () => void;
 };
 
-function usePolling<T>(fetcher: () => Promise<T>, intervalMs: number): Poll<T> {
-  const [data, setData] = useState<T | null>(null);
+/* Last-known data for the shell-level polls, kept in localStorage so a fresh
+ * page load paints the sidebar, tiles and service links straight away while
+ * the first fetch is still in flight; that fetch then replaces it. Only data
+ * stored by this same build is used, so a contract change can't trip a view. */
+const STORE_PREFIX = "ag.poll.";
+
+function readStored<T>(key: string | undefined): T | null {
+  if (!key) return null;
+  try {
+    const raw = localStorage.getItem(STORE_PREFIX + key);
+    if (!raw) return null;
+    const stored = JSON.parse(raw) as { build?: string; data?: T };
+    return stored.build === __BUILD_ID__ && stored.data !== undefined ? stored.data : null;
+  } catch {
+    return null;
+  }
+}
+
+function writeStored(key: string | undefined, value: unknown): void {
+  if (!key) return;
+  try {
+    localStorage.setItem(STORE_PREFIX + key, JSON.stringify({ build: __BUILD_ID__, data: value }));
+  } catch {
+    /* storage full or blocked: the poll still works, just without a head start */
+  }
+}
+
+function usePolling<T>(fetcher: () => Promise<T>, intervalMs: number, storeKey?: string): Poll<T> {
+  const [data, setData] = useState<T | null>(() => readStored<T>(storeKey));
   const [error, setError] = useState<Error | null>(null);
   const [loading, setLoading] = useState(true);
 
   // Keep the latest fetcher without retriggering the effect on every render.
   const fetcherRef = useRef(fetcher);
   fetcherRef.current = fetcher;
+  const storeKeyRef = useRef(storeKey);
+  storeKeyRef.current = storeKey;
 
   const load = useCallback(async () => {
     try {
       const next = await fetcherRef.current();
       setData(next);
       setError(null);
+      writeStored(storeKeyRef.current, next);
     } catch (e) {
       setError(e instanceof Error ? e : new Error(String(e)));
     } finally {
@@ -97,12 +127,12 @@ function usePolling<T>(fetcher: () => Promise<T>, intervalMs: number): Poll<T> {
 
 /** /api/services, polled every 10s (paused while the tab is hidden). */
 export function useServices(): Poll<ServiceSummary[]> {
-  return usePolling(api.services, 10_000);
+  return usePolling(api.services, 10_000, "services");
 }
 
 /** /api/overview, polled every 30s (paused while the tab is hidden). */
 export function useOverview(): Poll<Overview> {
-  return usePolling(api.overview, 30_000);
+  return usePolling(api.overview, 30_000, "overview");
 }
 
 /** /api/updates, polled every 30s (paused while the tab is hidden). */
@@ -112,7 +142,7 @@ export function useUpdates(): Poll<Updates> {
 
 /** /api/categories, polled every 30s. Carries stored order/icons + live counts. */
 export function useCategories(): Poll<CategoryInfo[]> {
-  return usePolling(api.categories, 30_000);
+  return usePolling(api.categories, 30_000, "categories");
 }
 
 /** /api/autoupdate, polled every 30s. */

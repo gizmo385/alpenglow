@@ -9,12 +9,14 @@ and ``/api/overview`` never 500s.
 
 from __future__ import annotations
 
+import asyncio
 import copy
 import json
 import time
 from pathlib import Path
 
 import httpx
+
 import pytest
 from fastapi.testclient import TestClient
 
@@ -100,6 +102,75 @@ async def test_ttl_cache_coalesces():
     cache.invalidate()
     c = await cache.get(loader)
     assert c == 2
+
+
+@pytest.mark.asyncio
+async def test_ttl_cache_serves_stale_while_it_reloads():
+    calls = {"n": 0}
+    release = asyncio.Event()
+
+    async def loader():
+        calls["n"] += 1
+        if calls["n"] > 1:
+            await release.wait()
+        return calls["n"]
+
+    cache = _common.AsyncTTLCache(ttl=100, stale_while_revalidate=True)
+    assert await cache.get(loader) == 1
+    cache._expires = 0  # the TTL runs out
+    assert await cache.get(loader) == 1  # served at once, reload started
+    assert await cache.get(loader) == 1  # one reload, not two
+    release.set()
+    await asyncio.sleep(0)
+    await asyncio.sleep(0)
+    assert await cache.get(loader) == 2
+    assert calls["n"] == 2
+
+
+@pytest.mark.asyncio
+async def test_ttl_cache_keeps_stale_value_when_reload_fails():
+    calls = {"n": 0}
+
+    async def loader():
+        calls["n"] += 1
+        if calls["n"] > 1:
+            raise RuntimeError("registry down")
+        return "ok"
+
+    cache = _common.AsyncTTLCache(ttl=100, stale_while_revalidate=True)
+    await cache.get(loader)
+    cache._expires = 0
+    assert await cache.get(loader) == "ok"
+    await asyncio.sleep(0.01)
+    assert await cache.get(loader) == "ok"
+
+
+@pytest.mark.asyncio
+async def test_ttl_cache_invalidate_never_serves_stale():
+    calls = {"n": 0}
+
+    async def loader():
+        calls["n"] += 1
+        return calls["n"]
+
+    cache = _common.AsyncTTLCache(ttl=100, stale_while_revalidate=True)
+    await cache.get(loader)
+    cache.invalidate()  # after a change: the next read waits for fresh data
+    assert await cache.get(loader) == 2
+
+
+@pytest.mark.asyncio
+async def test_within_falls_back_and_lets_the_work_finish():
+    done = asyncio.Event()
+
+    async def slow():
+        await asyncio.sleep(0.05)
+        done.set()
+        return "late"
+
+    assert await _common.within(slow(), 0.01, "fallback") == "fallback"
+    await asyncio.wait_for(done.wait(), 1)
+    assert await _common.within(asyncio.sleep(0, "quick"), 1, "fallback") == "quick"
 
 
 # ── glances ───────────────────────────────────────────────────────────────────
