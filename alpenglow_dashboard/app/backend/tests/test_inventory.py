@@ -604,6 +604,27 @@ async def test_build_inventory_applies_hoisted_enrichment(live_root, monkeypatch
     assert len(calls) == 1
 
 
+async def test_build_inventory_does_not_wait_on_slow_enrichment(live_root, monkeypatch):
+    """A cold enrichment (registry lookups) mustn't hold the service list: it
+    comes back without update fields, and the lookups finish in the background."""
+    import asyncio
+
+    finished = asyncio.Event()
+
+    async def slow():
+        await asyncio.sleep(0.2)
+        finished.set()
+        return {"svc_a": {"latestVersion": "9.9.9"}}
+
+    monkeypatch.setattr("alpenglow_dashboard.integrations.updates.service_enrichment", slow)
+    monkeypatch.setattr(inventory, "ENRICHMENT_WAIT", 0.01)
+    details = await inventory.build_inventory()
+    svc = next(d for d in details if d.id == "svc_a")
+    assert svc.latestVersion is None
+    assert svc.name == "Service A"  # the rest of the row is all there
+    await asyncio.wait_for(finished.wait(), 1)
+
+
 async def test_build_inventory_survives_enrichment_failure(live_root, monkeypatch):
     """Tracker blowing up must degrade to null versions, never fail the build."""
 

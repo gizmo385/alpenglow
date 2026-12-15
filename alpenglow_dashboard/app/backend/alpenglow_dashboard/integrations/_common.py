@@ -17,6 +17,7 @@ let callers substitute ``None`` fields rather than 500.
 from __future__ import annotations
 
 import asyncio
+import logging
 import os
 import time
 from typing import Awaitable, Callable, Optional, TypeVar
@@ -24,6 +25,8 @@ from typing import Awaitable, Callable, Optional, TypeVar
 import httpx
 
 T = TypeVar("T")
+
+log = logging.getLogger("alpenglow.cache")
 
 # Short, uniform timeout for every live integration call.
 DEFAULT_TIMEOUT = httpx.Timeout(4.0, connect=2.0)
@@ -45,29 +48,93 @@ class AsyncTTLCache:
     ``loader`` once (concurrent callers share the same in-flight task) and caches
     the result. If ``loader`` raises, the exception propagates to *this* call and
     nothing is cached, so callers can degrade to ``None`` and a later call retries.
+
+    With ``stale_while_revalidate``, an expired value is still served at once
+    while a single background task reloads it, so a slow loader (registry
+    lookups, Vikunja) only ever blocks the very first call. A failed background
+    reload keeps the old value and the next call tries again. ``invalidate()``
+    still drops the value outright: callers use it after a change they made, and
+    the next read must see that change.
     """
 
-    def __init__(self, ttl: float) -> None:
+    def __init__(self, ttl: float, *, stale_while_revalidate: bool = False) -> None:
         self.ttl = ttl
+        self.stale_while_revalidate = stale_while_revalidate
         self._value: object = None
+        self._has_value = False
         self._expires: float = 0.0
         self._lock = asyncio.Lock()
+        self._refresh: Optional[asyncio.Task] = None
+        self._generation = 0
 
     async def get(self, loader: Callable[[], Awaitable[T]]) -> T:
         now = time.monotonic()
         if now < self._expires:
             return self._value  # type: ignore[return-value]
+        if self.stale_while_revalidate and self._has_value:
+            if self._refresh is None or self._refresh.done():
+                self._refresh = asyncio.create_task(self._reload(loader, self._generation))
+            return self._value  # type: ignore[return-value]
         async with self._lock:
             now = time.monotonic()
             if now < self._expires:
                 return self._value  # type: ignore[return-value]
+            generation = self._generation
             value = await loader()
-            self._value = value
-            self._expires = time.monotonic() + self.ttl
+            self._store(value, generation)
             return value
+
+    async def _reload(self, loader: Callable[[], Awaitable[T]], generation: int) -> None:
+        try:
+            async with self._lock:
+                if time.monotonic() < self._expires:
+                    return
+                self._store(await loader(), generation)
+        except Exception:  # noqa: BLE001 - keep serving the old value
+            log.warning("cache: background refresh failed", exc_info=True)
+
+    def _store(self, value: object, generation: int) -> None:
+        # A load that started before invalidate() may hold pre-change data.
+        if generation != self._generation:
+            return
+        self._value = value
+        self._has_value = True
+        self._expires = time.monotonic() + self.ttl
 
     def invalidate(self) -> None:
         self._expires = 0.0
+        self._has_value = False
+        self._generation += 1
+
+    @property
+    def warm(self) -> bool:
+        """Whether a value (fresh or stale) can be served without waiting."""
+        return self._has_value and (self.stale_while_revalidate or time.monotonic() < self._expires)
+
+
+async def within(coro: Awaitable[T], seconds: float, fallback: T) -> T:
+    """Await ``coro`` for at most ``seconds``; past that return ``fallback``.
+
+    The work carries on in the background (it is shielded, not cancelled), so a
+    slow cache fill started here still lands for the next caller.
+    """
+    task = asyncio.ensure_future(coro)
+    _background.add(task)
+    task.add_done_callback(_background.discard)
+    try:
+        return await asyncio.wait_for(asyncio.shield(task), seconds)
+    except asyncio.TimeoutError:
+        task.add_done_callback(_consume)
+        return fallback
+
+
+# Tasks ``within`` left running; held so they aren't garbage collected.
+_background: set[asyncio.Future] = set()
+
+
+def _consume(task: asyncio.Future) -> None:
+    if not task.cancelled():
+        task.exception()  # mark retrieved; the caller already degraded
 
 
 def ago(seconds: Optional[float]) -> Optional[str]:

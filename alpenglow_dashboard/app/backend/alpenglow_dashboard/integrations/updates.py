@@ -56,7 +56,7 @@ log = logging.getLogger("alpenglow.updates")
 
 # Cache the raw tracker payload; both the route and service_enrichment() (called
 # per inventory request) read through it.
-_CACHE = AsyncTTLCache(ttl=30.0)
+_CACHE = AsyncTTLCache(ttl=30.0, stale_while_revalidate=True)
 
 # How often rescan() checks on the tracker, and how long it waits (a scan
 # normally takes ~8s, and one already running has to finish first).

@@ -28,6 +28,7 @@ Seams for sibling packages (do not implement here):
 
 from __future__ import annotations
 
+import asyncio
 import os
 import socket
 import time
@@ -41,6 +42,10 @@ from fastapi.responses import PlainTextResponse
 
 from . import mock, models, tags as tags_store
 from .integrations import beszel
+from .integrations._common import within
+
+# How long a request waits on the updates enrichment before answering without it.
+ENRICHMENT_WAIT = float(os.environ.get("ENRICHMENT_WAIT_SECONDS", "1.5"))
 
 router = APIRouter(prefix="/api", tags=["inventory"])
 
@@ -542,6 +547,9 @@ def _is_completed_oneoff(c: DockerContainer) -> bool:
     return is_oneoff and c.exit_code == 0
 
 
+_INSPECT_CONCURRENCY = 16
+
+
 async def docker_inventory() -> dict[str, list[DockerContainer]]:
     """Return running+stopped containers grouped by compose project.
 
@@ -561,10 +569,18 @@ async def docker_inventory() -> dict[str, list[DockerContainer]]:
     docker = aiodocker.Docker()  # honours DOCKER_HOST, defaults to the unix socket
     try:
         containers = await docker.containers.list(all=True)
-        for c in containers:
-            try:
-                info = await c.show()
-            except Exception:
+        # One inspect per container; run them side by side rather than in turn.
+        sem = asyncio.Semaphore(_INSPECT_CONCURRENCY)
+
+        async def show(c):
+            async with sem:
+                try:
+                    return await c.show()
+                except Exception:
+                    return None
+
+        for c, info in zip(containers, await asyncio.gather(*(show(c) for c in containers))):
+            if info is None:
                 continue
             config = info.get("Config", {}) or {}
             labels = config.get("Labels") or {}
@@ -775,7 +791,7 @@ async def _build_summary(
     if enrich_all is None:
         from .integrations.updates import service_enrichment  # avoids import cycle
 
-        enrich_all = await service_enrichment()
+        enrich_all = await within(service_enrichment(), ENRICHMENT_WAIT, {})
     enrich = enrich_all.get(sid) or {}
 
     name = meta.get("name") or sid.replace("_", " ").replace("-", " ").title()
@@ -855,8 +871,12 @@ async def build_inventory() -> list[models.ServiceDetail]:
     # Fetch the updates enrichment once for the whole build, not per service.
     from .integrations.updates import service_enrichment  # avoids import cycle
 
+    # On a cold cache this means registry lookups for every pinned image, which
+    # can take many seconds. Don't hold the list (and every link in it) for
+    # that: wait briefly, then serve it without the update fields, which the
+    # next poll picks up once the lookups land in the background.
     try:
-        enrich_all = await service_enrichment()
+        enrich_all = await within(service_enrichment(), ENRICHMENT_WAIT, {})
     except Exception:
         enrich_all = {}  # tracker down → no latestVersion fields, never a 500
 

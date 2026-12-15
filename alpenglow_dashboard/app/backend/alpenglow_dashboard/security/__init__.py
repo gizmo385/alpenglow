@@ -43,7 +43,7 @@ from . import cards, findings, notify, verdicts
 log = logging.getLogger("alpenglow.security")
 router = APIRouter(tags=["security"])
 
-_BOARD_CACHE = AsyncTTLCache(ttl=60.0)
+_BOARD_CACHE = AsyncTTLCache(ttl=60.0, stale_while_revalidate=True)
 _sync_lock = asyncio.Lock()
 _scan_cache: tuple[tuple, findings.Scan | None] | None = None
 
