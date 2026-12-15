@@ -8,6 +8,11 @@ services:
     environment:
       POSTGRES_USER: ${POSTGRES_USER}
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
+    # The default is 100 connections, shared by every service here (about
+    # 14 apps, plus Alloy's exporters). When they're used up, new connections
+    # fail with "remaining connection slots are reserved", which SigNoz shows
+    # as "not authorized" on every panel. Takes effect on a Postgres restart.
+    command: ["postgres", "-c", "max_connections=300"]
     restart: always
     networks:
       - postgres
