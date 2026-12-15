@@ -18,11 +18,16 @@ A call is served only if all of these hold:
 - the agent's ``brokers:`` grants this broker, and the run is within its
   budget (policy.py).
 
+A tool the grant puts behind a person's yes (``approve``, and every write and
+relayed tool) is an action (actions.py): the call holds until a person
+answers on the run page, or tells the agent it's waiting.
+
 What a call returns is redacted and labelled as untrusted. Each call is
 logged as one JSON line (``docker logs``) with the run, agent, tool and
 arguments, but not the results.
 
-The same socket serves ``/proving/...`` for the dispatcher, which passes the
+The same socket serves ``/actions`` (list a run's actions, answer one) and
+``/proving/...`` for the dispatcher, which passes the
 dashboard's Proving page through: every proving stack, its logs and kept
 files, and restart, +7 days, take down and run again. Those need
 ``X-Dispatcher-Key`` (tokens.dispatcher_key), which no egress proxy relays.
@@ -44,8 +49,9 @@ from fastapi import FastAPI, HTTPException, Request, Response
 from fastapi.concurrency import run_in_threadpool
 
 from .. import config as config_mod
-from ..config import Config, Profile
-from . import docker_read, policy, proving, signoz, tokens
+from ..config import SENSITIVE_TOOLS, UPSTREAM_BROKERS, Config, Profile
+from . import actions as actions_mod
+from . import docker_read, policy, proving, signoz, tokens, upstream, uptime
 
 log = logging.getLogger("brokers")
 
@@ -63,6 +69,9 @@ class Tool:
     description: str
     schema: dict
     run: Callable[[Profile, dict], str]
+    # One line for the approval card: what this call would do, in words
+    # ("Restart the container immich-server"). Unset: the tool's name.
+    describe: Callable[[dict], str] | None = None
 
 
 @dataclass
@@ -74,6 +83,8 @@ class State:
     brokers: dict[str, dict[str, Tool]]
     budgets: policy.Budgets
     proving_admin: object | None = None
+    # Calls that wait for a person (actions.py).
+    actions: actions_mod.Actions | None = None
 
 
 def _rpc_result(rid, result: dict) -> dict:
@@ -102,7 +113,8 @@ def handle_rpc(state: State, broker: str, profile: Profile, run_id: str, msg: di
         return _rpc_result(rid, {})
     if method == "tools/list":
         return _rpc_result(rid, {"tools": [
-            {"name": t.name, "description": t.description, "inputSchema": t.schema}
+            {"name": t.name, "description": t.description + (APPROVAL_NOTE if profile.brokers.needs_approval(
+                broker, t.name) else ""), "inputSchema": t.schema}
             for t in tools.values() if profile.brokers.allows(broker, t.name)
         ]})
     if method == "tools/call":
@@ -116,19 +128,21 @@ def handle_rpc(state: State, broker: str, profile: Profile, run_id: str, msg: di
             log.warning(json.dumps({"run": run_id, "agent": profile.name, "broker": broker, "tool": name,
                                     "args": _logged_args(broker, args), "refused": why}, default=str))
             return _rpc_result(rid, {"content": [{"type": "text", "text": why}], "isError": True})
-        token = proving.CURRENT_RUN.set(run_id)
+        gated = profile.brokers.needs_approval(broker, name)
         try:
-            text, is_error = tool.run(profile, args), False
-        except ToolError as err:
-            text, is_error = str(err), True
+            if gated and state.actions is None:
+                text, is_error = "This tool needs a person's approval, and approvals aren't set up here.", True
+            elif gated:
+                text, is_error = state.actions.ask(
+                    run_id, profile.name, broker, name, args, describe(tool, args),
+                    name in SENSITIVE_TOOLS.get(broker, ()) or broker in UPSTREAM_BROKERS,
+                    lambda: run_tool(broker, tool, profile, run_id, args))
+            else:
+                text, is_error = run_tool(broker, tool, profile, run_id, args)
         except Exception:
-            log.exception("broker %s tool %s failed", broker, name)
+            log.exception("broker %s action %s failed", broker, name)
             text, is_error = "The broker hit an error; it's in the brokers' logs.", True
-        finally:
-            proving.CURRENT_RUN.reset(token)
-        text = policy.redact(text)
-        if not is_error:
-            text = policy.UNTRUSTED_NOTE + text
+        text = finish(text, is_error)
         text = state.budgets.end(usage, text)
         log.info(json.dumps({"run": run_id, "agent": profile.name, "broker": broker, "tool": name,
                              "args": _logged_args(broker, args), "error": is_error, "chars": len(text)}, default=str))
@@ -136,12 +150,67 @@ def handle_rpc(state: State, broker: str, profile: Profile, run_id: str, msg: di
     return _rpc_error(rid, -32601, f"method {method!r} isn't supported")
 
 
+APPROVAL_NOTE = (" Each call waits for a person's approval on the conversation's page, up to about a minute; "
+                 "say why you need it in your message first.")
+
+
+def run_tool(broker: str, tool: Tool, profile: Profile, run_id: str | None, args: dict) -> tuple[str, bool]:
+    """One call, as text and whether it failed, before redaction."""
+    token = proving.CURRENT_RUN.set(run_id)
+    try:
+        return tool.run(profile, args), False
+    except ToolError as err:
+        return str(err), True
+    except Exception:
+        log.exception("broker %s tool %s failed", broker, tool.name)
+        return "The broker hit an error; it's in the brokers' logs.", True
+    finally:
+        proving.CURRENT_RUN.reset(token)
+
+
+def finish(text: str, is_error: bool) -> str:
+    """What the agent gets: redacted, and labelled untrusted unless it's the
+    broker's own error."""
+    text = policy.redact(text)
+    return text if is_error else policy.UNTRUSTED_NOTE + text
+
+
+def describe(tool: Tool, args: dict) -> str:
+    """The approval card's line for a call."""
+    try:
+        if tool.describe is not None:
+            return policy.redact(tool.describe(args))[:300]
+    except Exception:
+        log.exception("couldn't describe a call of %s", tool.name)
+    return tool.name.replace("_", " ")
+
+
+def execute_late(state: State, agent: str, broker: str, tool_name: str, args: dict) -> tuple[str, bool]:
+    """Run an action a person allowed after its call stopped holding: as the
+    broker would for that agent now, so a grant taken away since still
+    refuses it."""
+    profile = state.cfg.profiles.get(agent)
+    tools = state.brokers.get(broker)
+    tool = tools.get(tool_name) if tools is not None else None
+    if profile is None or tool is None or not profile.brokers.allows(broker, tool_name):
+        return f"{agent} may no longer call {broker}.{tool_name}, so it didn't run.", True
+    text, is_error = run_tool(broker, tool, profile, None, args)
+    return finish(text, is_error), is_error
+
+
 BROKER_INSTRUCTIONS = {
     "signoz": "Read-only access to the home server's logs, traces and metrics in SigNoz. Start with `services` "
               "to see what's there, then narrow `logs` or `traces` by service, time window and a filter. For "
               "numbers, find a metric with `metric_names` and summarise it with `metrics`.",
-    "docker": "Read-only access to the home server's containers on the main Docker daemon: list them, inspect "
-              "one (environment variables are removed), and read its recent logs.",
+    "docker": "The home server's containers on the main Docker daemon: list them, inspect one (environment "
+              "variables are removed) and read its recent logs, and, each only once a person approves the call, "
+              "start, stop or restart one.",
+    "uptime": "Uptime Kuma, which watches whether the home server's services are up: list its monitors and read "
+              "one with its recent checks. Adding, changing, pausing, resuming or deleting a monitor waits for a "
+              "person's approval on each call.",
+    "keycloak": "Keycloak, the home server's single sign-on (realm acbc.house), through its admin API: users, "
+                "groups, sessions and login events. Every call, reads included, waits for a person's approval, "
+                "so ask for what you need in as few calls as you can, and say why before you call.",
     "proving": "Start throwaway trials of a service (proving stacks) at https://<name>.proving.acbc.house from a "
                "compose file, then check on them, read their logs and take them down. `up` returns the URL. "
                "Trials reach the internet but not the home network, and expire on their own. `link` asks a "
@@ -149,7 +218,7 @@ BROKER_INSTRUCTIONS = {
 }
 
 # Which brokers this process serves (BROKERS, comma-separated; default all).
-DEFAULT_BROKERS = "signoz,docker,proving"
+DEFAULT_BROKERS = "signoz,docker,proving,uptime,keycloak"
 
 
 class RunTable:
@@ -181,16 +250,22 @@ class RunTable:
         return None
 
 
-def build_brokers(enabled: str = DEFAULT_BROKERS) -> dict[str, dict[str, Tool]]:
-    makers = {"signoz": signoz.tools, "docker": docker_read.tools, "proving": proving.tools}
+def build_brokers(enabled: str = DEFAULT_BROKERS) -> dict:
+    """Each broker's tools by name. A relayed MCP server's (upstream.py) are
+    whatever that server lists, read when asked: a mapping, not a dict."""
+    makers = {"signoz": signoz.tools, "docker": docker_read.tools, "proving": proving.tools, "uptime": uptime.tools}
     names = [n.strip() for n in enabled.split(",") if n.strip()]
-    if unknown := [n for n in names if n not in makers]:
+    if unknown := [n for n in names if n not in makers and n not in upstream.UPSTREAMS]:
         raise ValueError(f"BROKERS: no broker {', '.join(unknown)}")
-    return {n: {t.name: t for t in makers[n](Tool, ToolError)} for n in names}
+    return {n: (upstream.UpstreamTools(upstream.UPSTREAMS[n], Tool, ToolError) if n in upstream.UPSTREAMS
+                else {t.name: t for t in makers[n](Tool, ToolError)}) for n in names}
 
 
 def _logged_args(broker: str, args: dict) -> dict:
-    """Arguments as logged: a proving stack's files by path and size only."""
+    """Arguments as logged: a proving stack's files by path and size only, and
+    anything credential-shaped redacted (a password a Keycloak call sets)."""
+    if broker in UPSTREAM_BROKERS or broker == "uptime":
+        return {"redacted": actions_mod.shown_args(args)}
     if broker == "proving" and isinstance(args.get("files"), dict):
         return {**args, "files": {str(k): len(str(v)) for k, v in args["files"].items()}}
     return args
@@ -208,6 +283,7 @@ def create_app(state: State | None = None) -> FastAPI:
                 run_lookup=RunTable().lookup,
                 brokers=build_brokers(os.environ.get("BROKERS", DEFAULT_BROKERS)),
                 budgets=policy.Budgets(),
+                actions=actions_mod.Actions(actions_mod.ActionLog()),
             )
             if "proving" in holder["state"].brokers:
                 proving.start_reaper()
@@ -262,13 +338,51 @@ def create_app(state: State | None = None) -> FastAPI:
             return Response(status_code=202)
         return Response(content=json.dumps(reply), media_type="application/json")
 
-    # ── proving stacks, for the dispatcher (the dashboard's Proving page) ──
-
-    def admin(request: Request, name: str | None = None) -> proving.Admin:
+    def dispatcher_only(request: Request) -> State:
         st: State = holder["state"]
         key = request.headers.get("x-dispatcher-key", "")
         if not st.secret or not hmac.compare_digest(tokens.dispatcher_key(st.secret).encode(), key.encode(errors="replace")):
             raise HTTPException(status_code=401)
+        return st
+
+    # ── actions, for the dispatcher (the run page's approval card) ──────
+
+    @app.get("/actions")
+    async def list_actions(request: Request, runs: str = "") -> dict:
+        """The actions some runs asked for, as permission requests."""
+        st = dispatcher_only(request)
+        ids = [r for r in runs.split(",") if r]
+        if not ids or len(ids) > 50 or not all(re.fullmatch(r"[0-9a-f]{12}", r) for r in ids):
+            raise HTTPException(status_code=422, detail="runs: up to 50 run ids, comma-separated")
+        if st.actions is None:
+            return {"actions": []}
+        return {"actions": await run_in_threadpool(st.actions.of_runs, ids)}
+
+    @app.post("/actions/{action_id}/answer")
+    async def answer_action(action_id: int, request: Request) -> dict:
+        """A person allows an action or keeps it blocked. Only the
+        dispatcher's key opens this: no agent's token does. ``result`` is
+        what the call returned when it ran here (it was allowed after its
+        call stopped holding), for the dispatcher to continue the
+        conversation with; null otherwise."""
+        st = dispatcher_only(request)
+        if st.actions is None:
+            raise HTTPException(status_code=404, detail="approvals aren't set up here")
+        by, body = await who(request)
+        if body.get("answer") not in ("allow", "block"):
+            raise HTTPException(status_code=422, detail="answer must be allow or block")
+        try:
+            detail, result = await run_in_threadpool(
+                st.actions.answer, action_id, body["answer"] == "allow", by,
+                lambda agent, broker, tool, args: execute_late(st, agent, broker, tool, args))
+        except actions_mod.ActionError as err:
+            raise HTTPException(status_code=409, detail=str(err)) from None
+        return {"ok": True, "detail": detail, "result": result}
+
+    # ── proving stacks, for the dispatcher (the dashboard's Proving page) ──
+
+    def admin(request: Request, name: str | None = None) -> proving.Admin:
+        st = dispatcher_only(request)
         if st.proving_admin is None:
             raise HTTPException(status_code=404, detail="the proving broker isn't served here")
         if name is not None and not proving.spec.STACK_NAME.fullmatch(name):

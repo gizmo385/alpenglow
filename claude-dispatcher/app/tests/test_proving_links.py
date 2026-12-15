@@ -586,7 +586,7 @@ def test_a_runs_links_and_answering_one_from_its_conversation(tmp_path):
     with TestClient(create_app(d, WEBHOOK, runs_token="t0k", brokers_transport=httpx.MockTransport(handler),
                                broker_secret=SECRET)) as c:
         auth = {"Authorization": "Bearer t0k"}
-        assert d.permissions.names() == ["link", "site"]
+        assert d.permissions.names() == ["action", "link", "site"]
         assert [ln["id"] for ln in c.get(f"/runs/{run.id}", headers=auth).json()["links"]] == [4]
         body = c.get(f"/sessions/{run.session_id}", headers=auth).json()
         assert [ln["subject"] for ln in body["links"]] == ["abs -> youtube-rss:8000"]

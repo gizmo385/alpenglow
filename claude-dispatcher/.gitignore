@@ -1,2 +1,3 @@
 .env
 .brokers_env
+.keycloak_mcp_env

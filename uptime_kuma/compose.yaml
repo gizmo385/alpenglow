@@ -15,7 +15,12 @@ services:
       caddy_1.reverse_proxy: "@uptime {{upstreams http 3001}}"
     networks: 
       - caddy
+      # The Claude agents' brokers (claude-dispatcher/compose.yaml) read and,
+      # with a person's approval, change monitors over this network.
+      - claude-brokers-uptime
 
 networks:
   caddy:
+    external: true
+  claude-brokers-uptime:
     external: true

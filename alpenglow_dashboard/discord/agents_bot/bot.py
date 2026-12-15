@@ -63,6 +63,8 @@ SITE_PREFIX = "agents:site:"  # agents:site:<allow|deny|retry>:<run id>:<hold in
 SITE_ID = re.compile(r"(allow|deny|retry):([0-9a-f]{12}):(\d{1,3})")
 LINK_PREFIX = "agents:link:"  # agents:link:<allow|deny>:<run id>:<link id>
 LINK_ID = re.compile(r"(allow|deny):([0-9a-f]{12}):(\d{1,12})")
+ACTION_PREFIX = "agents:action:"  # agents:action:<allow|deny>:<run id>:<action id>
+ACTION_ID = LINK_ID
 ROUTE_PREFIX = "agents:route:"  # agents:route:<agent>, or * for the Run modal
 REROUTE_PREFIX = "agents:reroute:"  # agents:reroute:<run id>
 AGENT = re.compile(r"[a-z0-9][a-z0-9_-]{0,63}")
@@ -123,6 +125,18 @@ def link_buttons(run_id: str, link_id: int, state: str | None) -> discord.ui.Vie
                                     custom_id=f"{LINK_PREFIX}allow:{run_id}:{link_id}"))
     view.add_item(discord.ui.Button(label="Keep blocked", style=discord.ButtonStyle.danger,
                                     custom_id=f"{LINK_PREFIX}deny:{run_id}:{link_id}"))
+    return view
+
+
+def action_buttons(run_id: str, action_id: int, state: str | None) -> discord.ui.View | None:
+    """Allow once and Keep blocked for a broker call waiting for a person."""
+    if state != "waiting":
+        return None
+    view = discord.ui.View(timeout=None)
+    view.add_item(discord.ui.Button(label="Allow this once", style=discord.ButtonStyle.success,
+                                    custom_id=f"{ACTION_PREFIX}allow:{run_id}:{action_id}"))
+    view.add_item(discord.ui.Button(label="Keep blocked", style=discord.ButtonStyle.danger,
+                                    custom_id=f"{ACTION_PREFIX}deny:{run_id}:{action_id}"))
     return view
 
 
@@ -420,10 +434,29 @@ class AgentsBot(discord.Client):
         # Links to real services it asked for (proving stacks): one message
         # each, by the link's id. They wait for as long as it takes.
         asked: dict[int, tuple[object, str | None]] = {}
+        # Broker calls waiting for a person (restart a container, change a
+        # monitor, any Keycloak call): one message each, by the action's id.
+        acting: dict[int, tuple[object, str | None]] = {}
 
         async def watch(run: dict) -> None:
             if not session_id:
                 return
+            for act in run.get("actions") or []:
+                action_id, state = act.get("id"), act.get("state")
+                if not isinstance(action_id, int):
+                    continue
+                if action_id not in acting:
+                    text, mentions = render.action_text(act), NO_MENTIONS
+                    if asker is not None and state == "waiting":
+                        text = f"{asker.mention} {text}"
+                        mentions = discord.AllowedMentions(users=[asker], everyone=False, roles=False)
+                    sent = await message.channel.send(text, view=action_buttons(run_id, action_id, state),
+                                                      suppress_embeds=True, allowed_mentions=mentions)
+                    acting[action_id] = (sent, state)
+                elif acting[action_id][1] != state:
+                    await acting[action_id][0].edit(content=render.action_text(act),
+                                                    view=action_buttons(run_id, action_id, state))
+                    acting[action_id] = (acting[action_id][0], state)
             for link in run.get("links") or []:
                 link_id, state = link.get("id"), link.get("state")
                 if not isinstance(link_id, int):
@@ -821,6 +854,43 @@ class AgentsBot(discord.Client):
             content=render.link_text({**link, "state": "allowed" if allow else "blocked", "by": person.user}),
             view=None)
 
+    async def action_clicked(self, interaction: discord.Interaction, choice: str, run_id: str,
+                             action_id: int) -> None:
+        """Allow once or keep blocked a broker call a run asked a person for.
+        The dispatcher only takes the answer for an action that run's
+        conversation asked for. Allowed once the run has stopped, it runs
+        then and the conversation carries on with the result."""
+        person = await self.allowed(interaction)
+        if person is None:
+            return
+        try:
+            run = await self.dispatcher.run(run_id)
+            act = next((a for a in run.get("actions") or [] if a.get("id") == action_id), None)
+            if act is None or not run.get("session_id"):
+                await interaction.response.send_message("That request is gone.", ephemeral=True)
+                return
+            allow = choice == "allow"
+            session_id = str(run["session_id"])
+            sess = await self.dispatcher.session(session_id)
+            busy = any(r.get("status") in ("queued", "running") for r in sess.get("runs") or [])
+            out = await self.dispatcher.answer_permission(session_id, "action", str(act["subject"]), allow,
+                                                          person.user, carry_on=allow and not busy)
+        except DispatcherError as err:
+            await interaction.response.send_message(f"That didn't go through: {err.detail}", ephemeral=True)
+            return
+        log.info("%s %s action %s", person.user, "allowed" if allow else "blocked", act["subject"])
+        await interaction.response.edit_message(
+            content=render.action_text({**act, "state": "allowed" if allow else "blocked", "by": person.user}),
+            view=None)
+        if out.get("run") and interaction.channel is not None:
+            # Allowed after the turn ended: it ran, and the conversation carries on with its result.
+            request = f"{act['subject']} is allowed and has run. Carry on from where you stopped."
+            agent = str(run.get("profile"))
+            live, _ = render.run_messages(agent, request, {"status": "queued"}, [], quote=False)
+            sent = await interaction.channel.send(live[0], suppress_embeds=True, allowed_mentions=NO_MENTIONS)
+            self.spawn(self.follow_run(sent, str(out["run"]), agent, request, session_id=session_id,
+                                       asker=interaction.user))
+
     # ── pull requests ───────────────────────────────────────────────────
 
     async def pull_request_clicked(self, interaction: discord.Interaction, session_id: str) -> None:
@@ -926,6 +996,10 @@ class AgentsBot(discord.Client):
         if custom_id.startswith(LINK_PREFIX):
             if m := LINK_ID.fullmatch(custom_id.removeprefix(LINK_PREFIX)):
                 await self.link_clicked(interaction, m.group(1), m.group(2), int(m.group(3)))
+            return
+        if custom_id.startswith(ACTION_PREFIX):
+            if m := ACTION_ID.fullmatch(custom_id.removeprefix(ACTION_PREFIX)):
+                await self.action_clicked(interaction, m.group(1), m.group(2), int(m.group(3)))
             return
         if custom_id.startswith(APPLY_PREFIX):
             session_id = custom_id.removeprefix(APPLY_PREFIX)

@@ -722,7 +722,7 @@ def agent_json(profile: Profile) -> dict:
             ),
             "docker": (
                 {"allow": list(profile.brokers.docker.allow), "containers": list(profile.brokers.docker.containers),
-                 "log_lines": profile.brokers.docker.log_lines}
+                 "log_lines": profile.brokers.docker.log_lines, "approve": list(profile.brokers.docker.approve)}
                 if profile.brokers.docker
                 else None
             ),
@@ -732,7 +732,19 @@ def agent_json(profile: Profile) -> dict:
                 if profile.brokers.proving
                 else None
             ),
+            "uptime": (
+                {"allow": list(profile.brokers.uptime.allow), "approve": list(profile.brokers.uptime.approve)}
+                if profile.brokers.uptime
+                else None
+            ),
+            "keycloak": (
+                {"allow": list(profile.brokers.keycloak.allow), "approve": list(profile.brokers.keycloak.approve)}
+                if profile.brokers.keycloak
+                else None
+            ),
         },
+        # Every broker tool that waits for a person on each call, as broker.tool.
+        "approve": list(profile.brokers.gated),
         "inputs": {
             "repo": (
                 {"name": profile.repo.repo, "ref": profile.repo.ref or None, "paths": list(profile.repo.paths)}
@@ -790,6 +802,11 @@ PROVING_PATH = re.compile(r"(stacks/[a-z][a-z0-9-]{0,29}(/(logs|files|restart|do
                           r"|links/\d{1,12}/answer)?")
 PROVING_POSTS = ("restart", "down", "extend", "run-again", "delete", "answer")
 LINK_KIND = "link"
+ACTION_KIND = "action"
+ACTION_CONTINUE_REPLY = "A person allowed {subject}. Carry on from where you stopped."
+ACTION_RESULT_REPLY = ("A person allowed {subject}, and it has run now. What it returned:\n\n{result}\n\n"
+                       "Carry on from where you stopped; don't run it again.")
+ACTION_RESULT_MAX = 20_000
 LINK_CONTINUE_REPLY = "{subject} is allowed now: connect to {address}. Carry on from where you stopped."
 
 
@@ -840,6 +857,7 @@ def create_app(
                 github=github_app(),
             )
             know_links(state["dispatcher"])
+            know_actions(state["dispatcher"])
             state["secret"] = os.environ["WEBHOOK_SECRET"]
             state["runs_token"] = os.environ.get("RUNS_API_TOKEN") or None
             state["discord_token"] = os.environ.get("DISCORD_API_TOKEN") or None
@@ -1007,6 +1025,8 @@ def create_app(
             "permissions": await d.permissions.answered(session_id),
             # Links its runs asked for, waiting ones included (proving/links.py).
             "links": await run_links([r.id for r in runs]) if profile and profile.brokers.proving else [],
+            # Broker calls its runs asked a person for (brokers/actions.py).
+            "actions": await run_actions([r.id for r in runs]) if profile and profile.brokers.gated else [],
             "approvals": bool(profile and profile.approvals),
             # Whether the Open pull request button can work for it.
             "pull_requests": bool(d.github and profile and profile.repo),
@@ -1151,7 +1171,9 @@ def create_app(
         profile = d.cfg.profiles.get(run.profile)
         # Links it asked for (proving/links.py), for agents that can ask.
         links = await run_links([run.id]) if profile and profile.brokers.proving else []
-        return {**run.to_json(), "links": links}
+        # Broker calls waiting for (or answered by) a person (brokers/actions.py).
+        actions = await run_actions([run.id]) if profile and profile.brokers.gated else []
+        return {**run.to_json(), "links": links, "actions": actions}
 
     # ── the brokers ─────────────────────────────────────────────────────
 
@@ -1235,6 +1257,75 @@ def create_app(
 
     if state["dispatcher"] is not None:
         know_links(state["dispatcher"])
+
+    # ── actions: broker calls that wait for a person (brokers/actions.py) ──
+
+    # What an action returned when it ran on a late allow, by subject, until
+    # the reply that continues its conversation picks it up.
+    action_results: dict[str, str] = {}
+
+    async def run_actions(run_ids: list[str]) -> list[dict]:
+        """The actions some runs asked for, as permission requests. Empty if
+        the brokers can't be asked: a page still loads without them."""
+        if not run_ids:
+            return []
+        try:
+            resp = await brokers("GET", "/actions", params={"runs": ",".join(run_ids[-50:])})
+            if resp.status_code != 200:
+                raise HTTPException(status_code=resp.status_code)
+            return list(resp.json().get("actions") or [])
+        except (HTTPException, ValueError) as err:
+            log.warning("couldn't read actions for runs: %s", getattr(err, "detail", err))
+            return []
+
+    async def answer_action(session_id: str, subject: str, allow: bool, by: str | None) -> tuple[int, str]:
+        """A person's answer to an action one of this conversation's runs
+        asked for. Only those can be answered from it."""
+        d: Dispatcher = state["dispatcher"]
+        if d.store.get_session(session_id) is None:
+            return 404, "no such session"
+        actions = await run_actions([r.id for r in d.store.session_runs(session_id)])
+        found = next((a for a in actions if a.get("subject") == subject), None)
+        if found is None:
+            return 404, "this conversation didn't ask for that action"
+        resp = await brokers("POST", f"/actions/{int(found['id'])}/answer",
+                             json={"answer": "allow" if allow else "block", "by": by})
+        try:
+            body = resp.json()
+        except ValueError:
+            body = {}
+        if resp.status_code != 200:
+            return resp.status_code, str(body.get("detail") or "the brokers refused")
+        if isinstance(body.get("result"), str):
+            action_results[subject] = body["result"]
+        return 200, str(body.get("detail") or "")
+
+    async def answered_actions(session_id: str) -> list[dict]:
+        d: Dispatcher = state["dispatcher"]
+        sess = d.store.get_session(session_id)
+        profile = d.cfg.profiles.get(sess.profile) if sess else None
+        if not (profile and profile.brokers.gated):
+            return []
+        actions = await run_actions([r.id for r in d.store.session_runs(session_id)])
+        return [{k: a.get(k) for k in ("kind", "subject", "state", "since", "until", "by")}
+                for a in actions if a.get("state") in ("allowed", "blocked")]
+
+    def action_reply(subject: str) -> str:
+        result = action_results.pop(subject, None)
+        if result is None:
+            return ACTION_CONTINUE_REPLY.format(subject=subject)
+        return ACTION_RESULT_REPLY.format(subject=subject, result=result[:ACTION_RESULT_MAX])
+
+    def know_actions(d: Dispatcher) -> None:
+        """Teach a dispatcher the ``action`` kind of permission, once."""
+        perms = getattr(d, "permissions", None)
+        if perms is not None and perms.get(ACTION_KIND) is None:
+            d.permissions.register(Kind(name=ACTION_KIND, normalize=lambda subject: " ".join(subject.split()),
+                                        answer=answer_action, answered=answered_actions,
+                                        continue_reply=action_reply))
+
+    if state["dispatcher"] is not None:
+        know_actions(state["dispatcher"])
 
     # ── proving stacks ──────────────────────────────────────────────────
     # Relayed to the brokers' socket (BROKERS_SOCKET) with the dispatcher's

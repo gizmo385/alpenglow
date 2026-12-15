@@ -1,7 +1,7 @@
 #!/bin/bash
 # Create the claude_brokers database role: it may log in to claude_dispatcher,
-# read the id, status and profile of runs, and keep the proving tables, and
-# nothing else. The brokers use it to check that a token's run is still
+# read the id, status and profile of runs, and keep the proving tables and the
+# broker actions that wait for a person, and nothing else. The brokers use it to check that a token's run is still
 # running (README "Brokers"), and to keep proving stacks' files and history.
 # The dispatcher grants the proving tables again on every start, so an
 # existing role needs no rerun.
@@ -40,6 +40,8 @@ REVOKE ALL ON ALL TABLES IN SCHEMA public FROM claude_brokers;
 GRANT SELECT (id, status, profile) ON runs TO claude_brokers;
 GRANT SELECT, INSERT, UPDATE, DELETE ON proving_snapshots, proving_events, proving_expiry TO claude_brokers;
 GRANT USAGE ON SEQUENCE proving_snapshots_id_seq, proving_events_id_seq TO claude_brokers;
+GRANT SELECT, INSERT, UPDATE ON broker_actions TO claude_brokers;
+GRANT USAGE ON SEQUENCE broker_actions_id_seq TO claude_brokers;
 SQL
 
 echo ""

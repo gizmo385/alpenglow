@@ -59,7 +59,7 @@ from requests.exceptions import ConnectionError as RequestsConnectionError
 from requests.exceptions import ReadTimeout
 
 from .brokers import tokens
-from .config import Profile
+from .config import UPSTREAM_BROKERS, Profile
 from .holds import NOT_ALLOWED, SiteHolds
 from .images import Images
 from .steps import Step, steps_from_line
@@ -77,6 +77,10 @@ DENIED_FILE = f"{APPROVED_DIR}/denied"
 # How long an agent's proxy holds a request for an unknown site while it
 # waits for a person to allow it (agents with approvals only).
 HOLD_SECONDS = 60
+# How long Claude Code waits on one broker call (MCP_TOOL_TIMEOUT), for agents
+# with tools that wait for a person: past brokers/actions.WAIT_SECONDS and the
+# proxy's 90 s relay timeout.
+ACTION_TOOL_TIMEOUT_MS = 100_000
 # Tools in the job that give up on a slow proxy sooner than that, and how long
 # they wait instead: pip after 15 s, uv after 30 s, WebFetch after 30 s with no
 # data. Without these a held request would fail before anyone could answer.
@@ -192,9 +196,15 @@ def command(profile: Profile, broker_token: str | None = None, resume: str | Non
     a card listing hundreds of findings is bigger than that."""
     allowed = list(profile.allowed_tools)
     if broker_token:
-        # Each granted tool by name, so Claude Code refuses the rest too.
-        allowed += [f"mcp__{name}__{tool}" for name in profile.brokers.names
-                    for tool in getattr(profile.brokers, name).allow]
+        # Each granted tool by name, so Claude Code refuses the rest too. A
+        # relayed server granted "*" is allowed whole: its tools are whatever
+        # it lists, and the broker still lists and serves only those.
+        for name in profile.brokers.names:
+            grant = getattr(profile.brokers, name)
+            if name in UPSTREAM_BROKERS and "*" in grant.allow:
+                allowed.append(f"mcp__{name}")
+            else:
+                allowed += [f"mcp__{name}__{tool}" for tool in grant.allow]
     cmd = [
         "-p",
         # One JSON event per line as it works, ending with the result event:
@@ -436,6 +446,9 @@ def container_options(
             "NO_PROXY": proxy_name(profile),
             **(telemetry_env(profile, proxy, run_id, trigger) if telemetry else {}),
             **(HOLD_ENV if profile.approvals else {}),
+            # A broker call that waits for a person holds for up to
+            # actions.WAIT_SECONDS; Claude Code mustn't give up on it first.
+            **({"MCP_TOOL_TIMEOUT": str(ACTION_TOOL_TIMEOUT_MS)} if profile.brokers.gated else {}),
         },
         network=job_network(profile),
         read_only=True,

@@ -46,6 +46,7 @@ import type {
   AgentStep,
   ApplyPreview,
   ApplyResult,
+  BrokerAction,
   PermissionRequest,
   ProvingLink,
   SiteHold,
@@ -382,6 +383,43 @@ interface PermissionKind {
   allow: string;
   /** What allowing does and what no answer means, under the list. */
   note: string;
+  /** Allowing when nothing is running carries the conversation on. */
+  continues?: boolean;
+}
+
+const BROKER_NAMES: Record<string, string> = {
+  docker: "Docker",
+  uptime: "Uptime Kuma",
+  keycloak: "Keycloak",
+  signoz: "SigNoz",
+};
+
+/** An action: which service, what the call would do in words, and its exact
+ *  arguments one tap away. */
+function ActionSubject({ request }: { request: PermissionRequest }) {
+  const d = (request as Partial<BrokerAction>).detail;
+  if (!d) return <code className={styles.siteHost}>{request.subject}</code>;
+  return (
+    <span className={styles.linkAsk}>
+      <span>
+        <strong>{BROKER_NAMES[d.broker] ?? d.broker}</strong>: {d.summary || d.tool}
+      </span>
+      <details>
+        <summary className={styles.stepNote}>
+          <code>
+            {d.broker}.{d.tool}
+          </code>{" "}
+          arguments
+        </summary>
+        <pre className={styles.actionArgs}>{d.args}</pre>
+      </details>
+      {d.sensitive && (
+        <span className={styles.linkWarn}>
+          <WarningIcon size={12} /> What this returns goes to the agent, which can reach the internet.
+        </span>
+      )}
+    </span>
+  );
 }
 
 /** A link: which stack, which real service and port, and the asker's reason
@@ -427,6 +465,17 @@ const PERMISSION_KINDS: Record<string, PermissionKind> = {
       "straight to that one port (not through Caddy) until the stack is taken down or you revoke it on its " +
       "Controls tab. Nothing else on the home network opens up.",
   },
+  action: {
+    asked: "wants to make a change or read something private",
+    icon: <KeyIcon size={13} />,
+    subject: (r) => <ActionSubject request={r} />,
+    allow: "Allow this once",
+    note:
+      "Each call asks on its own: allowing runs this one call, exactly as shown, and nothing else. While the " +
+      "agent is waiting it just goes on; if it has stopped, allowing runs it and the conversation continues with " +
+      "the result. Unanswered, it waits here for a day.",
+    continues: true,
+  },
 };
 
 /** A kind this page has no entry for yet: shown plainly, never hidden, so a
@@ -468,7 +517,8 @@ function HeldRequests({
   const sites =
     run.status === "running" && session.approvals ? asRequests(run.holds).filter((h) => h.state === "waiting") : [];
   const links: PermissionRequest[] = (session.links ?? []).filter((l) => l.state === "waiting");
-  const waiting = [...sites, ...links];
+  const actions: PermissionRequest[] = (session.actions ?? []).filter((a) => a.state === "waiting");
+  const waiting = [...sites, ...links, ...actions];
   useEffect(() => {
     if (!waiting.length) return;
     const timer = setInterval(() => setNow(Date.now()), 1000);
@@ -482,7 +532,11 @@ function HeldRequests({
     setBusyKey(keyOf(r));
     setError(null);
     try {
-      await api.answerPermission(session.session.id, r.kind, r.subject, allow);
+      const look = PERMISSION_KINDS[r.kind];
+      // An action whose run has stopped waiting: allowing it runs it, and the
+      // conversation carries on with what it returned.
+      const carryOn = Boolean(look?.continues) && allow && run.status !== "running" && run.status !== "queued";
+      await api.answerPermission(session.session.id, r.kind, r.subject, allow, carryOn);
       onChange();
     } catch (e) {
       setError(e instanceof ApiError ? e.detail : `Couldn't answer for ${r.subject}.`);
@@ -523,6 +577,7 @@ function HeldRequests({
                           className={`btn btn-primary ${styles.siteBtn}`}
                           disabled={busyKey !== null}
                           onClick={() => void answer(r, true)}
+                          title={r.kind === "action" ? r.subject : undefined}
                         >
                           <CheckIcon size={13} /> {busyKey === keyOf(r) ? "Allowing…" : look.allow}
                         </button>
@@ -1079,10 +1134,13 @@ function ReplyBox({
   );
 }
 
-/** What the agent's brokers let it read. */
+/** What the agent's brokers let it read, and what it can only do with a
+ *  person's yes. */
 function BrokerRows({ agent }: { agent: AgentInfo }) {
   const b = agent.brokers;
-  if (!b?.signoz && !b?.docker) return null;
+  if (!b?.signoz && !b?.docker && !b?.uptime && !b?.keycloak) return null;
+  const asks = (approve: string[] | undefined) =>
+    approve?.length ? ` (asks you first: ${approve.join(", ")})` : "";
   const list = (xs: string[]) => xs.map((x) => (x === "*" ? "all but the sensitive ones" : x)).join(", ");
   return (
     <>
@@ -1103,7 +1161,25 @@ function BrokerRows({ agent }: { agent: AgentInfo }) {
           <dt>Docker</dt>
           <dd>
             <KeyIcon size={12} /> {b.docker.allow.join(", ")} for {list(b.docker.containers)}, up to {b.docker.logLines}{" "}
-            log lines
+            log lines{asks(b.docker.approve)}
+          </dd>
+        </>
+      )}
+      {b.uptime && (
+        <>
+          <dt>Uptime Kuma</dt>
+          <dd>
+            <KeyIcon size={12} /> {b.uptime.allow.join(", ")}
+            {asks(b.uptime.approve)}
+          </dd>
+        </>
+      )}
+      {b.keycloak && (
+        <>
+          <dt>Keycloak</dt>
+          <dd>
+            <KeyIcon size={12} /> {b.keycloak.allow.includes("*") ? "every tool" : b.keycloak.allow.join(", ")}, each
+            call asks you first
           </dd>
         </>
       )}
@@ -1143,7 +1219,9 @@ export function AgentRun() {
   const { run, steps, agent, cardUrl, logsUrl, session } = data;
   const sites = agent?.egress.filter((h) => h !== "api.anthropic.com") ?? [];
   const busy = run.status === "queued" || run.status === "running";
-  const hasBrokers = Boolean(agent?.brokers?.signoz || agent?.brokers?.docker);
+  const hasBrokers = Boolean(
+    agent?.brokers?.signoz || agent?.brokers?.docker || agent?.brokers?.uptime || agent?.brokers?.keycloak,
+  );
   const meta = [
     `started ${relativeAgo(run.startedAt ?? run.createdAt)}`,
     run.startedAt ? `${run.finishedAt ? "took" : "running for"} ${took(run)}` : null,

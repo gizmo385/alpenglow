@@ -255,6 +255,36 @@ def link_text(link: dict) -> str:
     return "\n".join(lines)
 
 
+BROKER_NAMES = {"docker": "Docker", "uptime": "Uptime Kuma", "keycloak": "Keycloak", "signoz": "SigNoz"}
+FENCE = "`" * 3
+
+
+def action_text(act: dict) -> str:
+    """A broker call an agent is waiting on a person for (restart a
+    container, change a monitor, any Keycloak call): what it would do, its
+    exact arguments, and what allowing does."""
+    d = act.get("detail") or {}
+    broker = str(d.get("broker") or "?")
+    summary = activity.escape(str(d.get("summary") or d.get("tool") or "?")[:300])
+    what = f"{BROKER_NAMES.get(broker, broker)}: {summary}"
+    by = activity.escape(str(act.get("by") or "someone"))
+    state = act.get("state")
+    if state == "allowed":
+        outcome = str(d.get("outcome") or "")
+        return f"-# ✓ {what}, allowed by {by}" + (f" ({activity.escape(outcome[:200])})" if outcome else "")
+    if state == "blocked":
+        return f"-# ✗ {what}, kept blocked by {by}"
+    if state == "refused":
+        return f"-# ✗ {what}: nobody answered within a day."
+    args = str(d.get("args") or "").replace(FENCE, "` ` `")[:1200]
+    lines = [f"⏸ It wants to run **{what}**", f"{FENCE}json\n{args}\n{FENCE}"]
+    if d.get("sensitive"):
+        lines.append("⚠ What this returns goes to the agent, which can reach the internet.")
+    lines.append("Allow this one call, exactly as shown? If the turn is over, allowing runs it and the "
+                 "conversation carries on with the result.")
+    return "\n".join(lines)
+
+
 def starter(agent: str, request: str) -> str:
     """The channel message a conversation's thread hangs off: the question
     as written (not quoted, it's all there is above the subtext)."""

@@ -40,15 +40,39 @@ OUTPUT_KEYS = {"vikunja"}
 VIKUNJA_OUTPUT_KEYS = {"buckets", "verdicts"}
 BUCKET_KEYS = {"working", "replied"}
 INPUTS_KEYS = {"repo"}
-BROKER_KEYS = {"signoz", "docker", "proving"}
-SIGNOZ_KEYS = {"allow", "services", "metrics", "max_hours"}
-DOCKER_KEYS = {"allow", "containers", "log_lines"}
+BROKER_KEYS = {"signoz", "docker", "proving", "uptime", "keycloak"}
+SIGNOZ_KEYS = {"allow", "services", "metrics", "max_hours", "approve"}
+DOCKER_KEYS = {"allow", "containers", "log_lines", "approve"}
 PROVING_KEYS = {"allow", "max_stacks", "ttl_days"}
+UPTIME_KEYS = {"allow", "approve"}
+UPSTREAM_KEYS = {"allow", "approve"}
 # The tools each broker has; a grant's `allow` picks from these.
 SIGNOZ_TOOLS = ("services", "logs", "traces", "metric_names", "metrics")
 SIGNOZ_METRIC_TOOLS = {"metric_names", "metrics"}
-DOCKER_TOOLS = ("containers", "inspect", "logs")
+DOCKER_TOOLS = ("containers", "inspect", "logs", "start", "stop", "restart")
 PROVING_TOOLS = ("up", "ps", "logs", "restart", "down")
+UPTIME_TOOLS = ("monitors", "monitor", "add_monitor", "edit_monitor", "pause_monitor", "resume_monitor",
+                "delete_monitor")
+# Brokers that relay a third-party MCP server (brokers/upstream.py). Their
+# tools come from that server, so `allow` names them (or "*"), and every one of
+# them waits for a person: the dispatcher can't tell its reads from its writes.
+UPSTREAM_BROKERS = ("keycloak",)
+
+# Tools that change something on the server. They always wait for a person's
+# yes (brokers/actions.py), whichever agent has them: `approve` must list them.
+WRITE_TOOLS = {
+    "docker": frozenset({"start", "stop", "restart"}),
+    "uptime": frozenset({"add_monitor", "edit_monitor", "pause_monitor", "resume_monitor", "delete_monitor"}),
+}
+# Tools that return private things (logs anyone can write into, which also
+# carry credentials and personal data; a container's health-check output; a
+# relayed server's records). An agent that can send things out (egress, web
+# or write tools, proving stacks) may only have these behind a person's yes,
+# so that a person decides, call by call, what it gets to see.
+SENSITIVE_TOOLS = {
+    "signoz": frozenset(SIGNOZ_TOOLS),
+    "docker": frozenset({"inspect", "logs"}),
+}
 REPO_KEYS = {"name", "ref", "paths"}
 ROUTING_KEYS = {"when", "examples"}
 ROUTING_MAX_EXAMPLES = 20
@@ -84,6 +108,8 @@ class SignozGrant:
     # name instead of by service.
     metrics: tuple[str, ...] = ()
     max_hours: int = 24  # the widest time window one query may cover
+    # Tools that wait for a person's yes on each call (brokers/actions.py).
+    approve: tuple[str, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -97,6 +123,9 @@ class DockerGrant:
     # which must be named one by one.
     containers: tuple[str, ...] = ()
     log_lines: int = 300  # the most log lines one call returns
+    # Tools that wait for a person's yes on each call. start, stop and
+    # restart always do.
+    approve: tuple[str, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -112,6 +141,26 @@ class ProvingGrant:
 
 
 @dataclass(frozen=True)
+class UptimeGrant:
+    """Uptime Kuma's monitors (brokers/uptime.py): list them and read one,
+    and add, change, pause, resume or delete one, each of those only once a
+    person says yes."""
+
+    allow: tuple[str, ...] = ()
+    approve: tuple[str, ...] = ()
+
+
+@dataclass(frozen=True)
+class UpstreamGrant:
+    """A third-party MCP server, relayed by the brokers (brokers/upstream.py).
+    ``allow`` names its tools, or is ``("*",)`` for every one it lists;
+    ``approve`` is always ``("*",)``."""
+
+    allow: tuple[str, ...] = ()
+    approve: tuple[str, ...] = ("*",)
+
+
+@dataclass(frozen=True)
 class Routing:
     """How the router (router.py) tells this agent apart from the others,
     when someone mentions the Discord bot with a question instead of picking
@@ -121,10 +170,7 @@ class Routing:
     examples: tuple[str, ...] = ()  # requests it should get
 
 
-# The brokers that only read what's on the server. An agent with any of them
-# is assumed prompt-injected and kept from sending anything out
-# (_check_broker_agent).
-READ_BROKERS = ("signoz", "docker")
+BROKER_NAMES = ("signoz", "docker", "proving", "uptime", "keycloak")
 
 
 @dataclass(frozen=True)
@@ -132,18 +178,52 @@ class Brokers:
     signoz: SignozGrant | None = None
     docker: DockerGrant | None = None
     proving: ProvingGrant | None = None
+    uptime: UptimeGrant | None = None
+    keycloak: UpstreamGrant | None = None
 
     @property
     def names(self) -> tuple[str, ...]:
-        return tuple(n for n in ("signoz", "docker", "proving") if getattr(self, n) is not None)
+        return tuple(n for n in BROKER_NAMES if getattr(self, n) is not None)
+
+    def allows(self, broker: str, tool: str) -> bool:
+        grant = getattr(self, broker, None) if broker in BROKER_NAMES else None
+        if grant is None:
+            return False
+        return tool in grant.allow or (broker in UPSTREAM_BROKERS and "*" in grant.allow)
+
+    def needs_approval(self, broker: str, tool: str) -> bool:
+        """Whether each call of ``tool`` waits for a person (brokers/actions.py).
+        Write tools and relayed servers' tools always do, whatever the grant
+        says; config loading refuses a grant that says otherwise anyway."""
+        if broker in UPSTREAM_BROKERS or tool in WRITE_TOOLS.get(broker, ()):
+            return True
+        approve = getattr(getattr(self, broker, None), "approve", ())
+        return tool in approve or "*" in approve
+
+    @property
+    def gated(self) -> tuple[str, ...]:
+        """``broker.tool`` for every granted tool that waits for a person."""
+        out = []
+        for name in self.names:
+            grant = getattr(self, name)
+            for tool in grant.allow:
+                if self.needs_approval(name, tool):
+                    out.append(f"{name}.{tool}")
+        return tuple(out)
+
+    @property
+    def free_sensitive(self) -> tuple[str, ...]:
+        """``broker.tool`` for every granted tool that returns something
+        private without a person's yes on the call. An agent with any is
+        assumed prompt-injected and kept from sending anything out
+        (_check_broker_agent)."""
+        return tuple(f"{name}.{tool}" for name in self.names for tool in getattr(self, name).allow
+                     if tool in SENSITIVE_TOOLS.get(name, ()) and not self.needs_approval(name, tool))
 
     @property
     def read_names(self) -> tuple[str, ...]:
-        return tuple(n for n in self.names if n in READ_BROKERS)
-
-    def allows(self, broker: str, tool: str) -> bool:
-        grant = getattr(self, broker, None)
-        return grant is not None and tool in grant.allow
+        """The brokers with a sensitive tool granted without approval."""
+        return tuple(dict.fromkeys(t.split(".")[0] for t in self.free_sensitive))
 
     def digest(self) -> str:
         """A short hash of the grants. It goes in each run's broker token, so
@@ -204,9 +284,11 @@ class Profile:
     def approvals(self) -> bool:
         """Whether sites it was refused can be approved from a run's page, for
         that conversation. Not for agents with the read-only brokers: a site
-        would be a way to send out what they read. And only one run at a time, since every
-        run of an agent shares its egress proxy, and with it the approvals."""
-        return self.sessions and not self.brokers.read_names and self.max_concurrent == 1
+        would be a way to send out what they read (a sensitive tool behind a
+        person's yes is fine: that person decides what it reads). And only one
+        run at a time, since every run of an agent shares its egress proxy, and
+        with it the approvals."""
+        return self.sessions and not self.brokers.free_sensitive and self.max_concurrent == 1
 
     @property
     def all_egress(self) -> tuple[str, ...]:
@@ -288,11 +370,40 @@ def _allow(raw, where: str, known: tuple[str, ...]) -> tuple[str, ...]:
     return tuple(t for t in known if t in allow)
 
 
+def _approve(raw, where: str, broker: str, allow: tuple[str, ...]) -> tuple[str, ...]:
+    """Which of the granted tools wait for a person on every call. Write tools
+    must be listed: nothing changes the server without a person's yes."""
+    approve = _tuple(raw)
+    if "*" in approve:
+        return tuple(allow)
+    if bad := [t for t in approve if t not in allow]:
+        raise ValueError(f"{where}.approve: {', '.join(bad)} isn't in allow")
+    if missing := [t for t in allow if t in WRITE_TOOLS.get(broker, ()) and t not in approve]:
+        raise ValueError(f"{where}.approve: {', '.join(missing)} change the server, so they always need a "
+                         "person's approval; list them here")
+    return tuple(t for t in allow if t in approve)
+
+
+def _upstream(raw, name: str) -> UpstreamGrant:
+    where = f"brokers.{name}"
+    u = _mapping(raw, where, UPSTREAM_KEYS)
+    allow = _tuple(u.get("allow"))
+    if not allow:
+        raise ValueError(f'{where}.allow: list the tools it may call, by the name its server gives them, or "*"')
+    if "*" in allow and len(allow) > 1:
+        raise ValueError(f'{where}.allow: "*" or a list of tools, not both')
+    if any(not re.fullmatch(r"[A-Za-z0-9_-]{1,64}", t) for t in allow if t != "*"):
+        raise ValueError(f"{where}.allow: tool names are letters, digits, _ and -")
+    if _tuple(u.get("approve", ["*"])) != ("*",):
+        raise ValueError(f'{where}.approve: every tool of a relayed MCP server waits for a person; it must be ["*"]')
+    return UpstreamGrant(allow=allow, approve=("*",))
+
+
 def _brokers(raw) -> Brokers:
     if raw is None or raw == []:  # `brokers: []`, as every agent had before brokers existed
         return Brokers()
     raw = _mapping(raw, "brokers", BROKER_KEYS)
-    signoz = docker = proving = None
+    signoz = docker = proving = uptime = keycloak = None
     if "signoz" in raw:
         s = _mapping(raw["signoz"], "brokers.signoz", SIGNOZ_KEYS)
         services = _tuple(s.get("services"))
@@ -309,15 +420,18 @@ def _brokers(raw) -> Brokers:
             services=services,
             metrics=metrics,
             max_hours=_int(s.get("max_hours", 24), "brokers.signoz.max_hours", 1, 24 * 14),
+            approve=_approve(s.get("approve"), "brokers.signoz", "signoz", allow),
         )
     if "docker" in raw:
         d = _mapping(raw["docker"], "brokers.docker", DOCKER_KEYS)
         containers = _tuple(d.get("containers"))
         if not containers:
             raise ValueError('brokers.docker.containers: list the containers it may see (globs; "*" for all)')
+        allow = _allow(d.get("allow"), "brokers.docker", DOCKER_TOOLS)
         docker = DockerGrant(
-            allow=_allow(d.get("allow"), "brokers.docker", DOCKER_TOOLS),
-            containers=containers, log_lines=_int(d.get("log_lines", 300), "brokers.docker.log_lines", 1, 2000)
+            allow=allow,
+            containers=containers, log_lines=_int(d.get("log_lines", 300), "brokers.docker.log_lines", 1, 2000),
+            approve=_approve(d.get("approve"), "brokers.docker", "docker", allow),
         )
     if "proving" in raw:
         p = _mapping(raw["proving"], "brokers.proving", PROVING_KEYS)
@@ -326,7 +440,13 @@ def _brokers(raw) -> Brokers:
             max_stacks=_int(p.get("max_stacks", 3), "brokers.proving.max_stacks", 1, 10),
             ttl_days=_int(p.get("ttl_days", 7), "brokers.proving.ttl_days", 1, 30),
         )
-    return Brokers(signoz=signoz, docker=docker, proving=proving)
+    if "uptime" in raw:
+        u = _mapping(raw["uptime"], "brokers.uptime", UPTIME_KEYS)
+        allow = _allow(u.get("allow"), "brokers.uptime", UPTIME_TOOLS)
+        uptime = UptimeGrant(allow=allow, approve=_approve(u.get("approve"), "brokers.uptime", "uptime", allow))
+    if "keycloak" in raw:
+        keycloak = _upstream(raw["keycloak"], "keycloak")
+    return Brokers(signoz=signoz, docker=docker, proving=proving, uptime=uptime, keycloak=keycloak)
 
 
 def _routing(raw) -> Routing | None:
@@ -357,27 +477,36 @@ BROKER_AGENT_REFUSED_TOOLS = {"WebFetch", "WebSearch", "Bash", "Write", "Edit", 
 
 
 def _check_broker_agent(profile: Profile, projects: tuple[int, ...]) -> None:
-    """An agent with the read-only brokers reads text anyone can write, so
-    it's assumed to be prompt-injected: it must have no way to send what it
-    reads anywhere but its answer on the run page.
+    """An agent that can read something private without asking (the
+    sensitive tools, SENSITIVE_TOOLS) reads text anyone can write, so it's
+    assumed to be prompt-injected: it must have no way to send what it reads
+    anywhere but its answer on the run page.
 
-    The proving broker is the other way round: what it returns is only about
-    the agent's own throwaway stacks, so it may sit with web access and write
-    tools, but never with a read-only broker, since starting a stack is
-    itself a way to send data out. No agent with a broker may have a Vikunja
-    trigger: card comments would steer it."""
+    Behind a person's yes (``approve``), a sensitive tool may sit with web
+    access and write tools: the person sees each call before it runs and
+    decides what the agent gets to read. The proving broker returns only
+    the agent's own throwaway stacks, so it may sit with web access and
+    write tools, but never with a sensitive tool that needs no yes, since
+    starting a stack is itself a way to send data out. No agent with a
+    broker may have a Vikunja trigger: card comments would steer it."""
     if projects or profile.allowed_users:
         raise ValueError("an agent with brokers can't have a Vikunja trigger: card comments would steer it, "
                          "and its reply would land on a card")
-    if not profile.brokers.read_names:
+    if profile.brokers.gated and not profile.sessions:
+        raise ValueError(f"approve: {', '.join(profile.brokers.gated)} wait for a person, who answers on the "
+                         "conversation's page, so the agent needs sessions: true")
+    free = profile.brokers.free_sensitive
+    if not free:
         return
+    why = f" ({', '.join(free)} read private things without asking; list them in approve to allow this)"
     if profile.brokers.proving:
-        raise ValueError("the proving broker can't be combined with the signoz or docker brokers: starting a "
-                         "stack would be a way to send out what they read")
+        raise ValueError("the proving broker can't be combined with sensitive broker tools: starting a "
+                         "stack would be a way to send out what they read" + why)
     if profile.egress:
-        raise ValueError("an agent with brokers can't have egress hosts: they'd be a way to send out what it reads")
+        raise ValueError("an agent with brokers can't have egress hosts: they'd be a way to send out what it reads"
+                         + why)
     if bad := sorted(BROKER_AGENT_REFUSED_TOOLS & set(profile.allowed_tools)):
-        raise ValueError(f"an agent with brokers can't have {', '.join(bad)}")
+        raise ValueError(f"an agent with brokers can't have {', '.join(bad)}" + why)
 
 
 _MODEL = re.compile(r"[a-z0-9][a-z0-9.\-\[\]]{0,63}")

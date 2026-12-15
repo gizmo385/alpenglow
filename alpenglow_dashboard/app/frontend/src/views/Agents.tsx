@@ -61,7 +61,9 @@ function Summary({ agent }: { agent: AgentInfo }) {
   const reads = [
     ...(agent.brokers?.signoz ? ["logs", "metrics"] : []),
     ...(agent.brokers?.docker ? ["containers"] : []),
+    ...(agent.brokers?.uptime ? ["monitors"] : []),
   ];
+  const asks = agent.approve?.length ?? 0;
   const brokers = reads.length > 1 ? [reads.slice(0, -1).join(", "), reads[reads.length - 1]] : reads;
   return (
     <div className={styles.summary}>
@@ -98,6 +100,11 @@ function Summary({ agent }: { agent: AgentInfo }) {
       {brokers.length > 0 && (
         <span className={`${styles.chip} ${styles.chipSafe}`}>
           <KeyIcon size={12} /> Reads {brokers.join(" and ")}
+        </span>
+      )}
+      {asks > 0 && (
+        <span className={styles.chip} title={agent.approve?.join("\n")}>
+          <KeyIcon size={12} /> Asks before {asks} action{asks === 1 ? "" : "s"}
         </span>
       )}
     </div>

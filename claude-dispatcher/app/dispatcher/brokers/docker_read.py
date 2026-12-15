@@ -1,8 +1,10 @@
-"""The Docker broker: look at the main daemon's containers, never change them.
+"""The Docker broker: look at the main daemon's containers, and start, stop
+or restart one once a person says yes.
 
 It reaches Docker through docker-proxy with the ``docker-broker`` profile
 (``../docker-proxy/profiles.yaml``): containers list, inspect and logs, and
-nothing else. On top of that, it only shows containers whose names the
+start, stop and restart, and nothing else. The three writes are always
+actions (actions.py, config.WRITE_TOOLS): each call waits for a person. On top of that, it only shows containers whose names the
 agent's ``brokers.docker.containers`` grant covers (policy.py keeps the
 sensitive ones out of ``"*"``), never returns environment variables (compose
 files put secrets there), and caps what logs return.
@@ -11,8 +13,9 @@ Docker accepts an ID prefix wherever it takes a name, so a name is never
 passed through: it's looked up in the container list first, checked against
 the grant by its real name, and Docker is then asked by full ID.
 
-No exec, no restart, no create: creating a container is root on the host, and
-exec is close to it.
+No exec, no create, no remove, no update: creating a container is root on the
+host, and exec is close to it. Starting, stopping and restarting change only
+whether a container that already exists runs, as it was defined.
 """
 
 from __future__ import annotations
@@ -31,6 +34,7 @@ NAME = re.compile(r"[A-Za-z0-9][A-Za-z0-9_.-]{0,127}")
 LINE_MAX = 2000  # characters kept of one log line
 LOG_BYTES_MAX = 2 * 1024 * 1024  # read at most this much of a log response
 TEXT_MAX = 60_000  # characters one call returns
+STOP_TIMEOUT = 30  # seconds a container gets to exit on stop and restart
 
 
 def docker_client() -> httpx.Client:
@@ -177,7 +181,48 @@ def tools(Tool, ToolError) -> list:  # noqa: N803 - the server's classes, passed
         out = note + "\n".join(ln[:LINE_MAX] for ln in text)
         return out[:TEXT_MAX] + ("\n(cut short)" if len(out) > TEXT_MAX else "")
 
+    def post(path: str, params: dict | None = None) -> httpx.Response:
+        try:
+            with docker_client() as c:
+                resp = c.post(path, params=params, timeout=STOP_TIMEOUT + 20)
+        except httpx.HTTPError as err:
+            raise ToolError(f"couldn't reach docker-proxy: {err}") from err
+        if resp.status_code == 404:
+            raise ToolError("no such container")
+        if resp.status_code >= 400 and resp.status_code != 304:
+            raise ToolError(f"Docker answered {resp.status_code}")
+        return resp
+
+    def state_of(cid: str) -> str:
+        info = get(f"/containers/{cid}/json").json()
+        st = info.get("State") or {}
+        health = (st.get("Health") or {}).get("Status")
+        return f"{st.get('Status')}" + (f", health {health}" if health else "")
+
+    def write(verb: str, path: str, params: dict | None = None):
+        def run(profile: Profile, args: dict) -> str:
+            g = grant(profile)
+            name, cid = resolve(g, args)
+            resp = post(f"/containers/{cid}/{path}", params)
+            if resp.status_code == 304:
+                return f"{name} was already {'running' if path == 'start' else 'stopped'}. Now: {state_of(cid)}."
+            return f"{verb} {name}. Now: {state_of(cid)}."
+        return run
+
+    def says(verb: str):
+        return lambda args: f"{verb} the container {str(args.get('container', '?'))[:128]}"
+
+    one = {"type": "object", "properties": {"container": {"type": "string"}}, "required": ["container"],
+           "additionalProperties": False}
     return [
+        Tool("start", "Start a stopped container, as it's defined. Waits for a person's approval.", one,
+             write("Started", "start"), says("Start")),
+        Tool("stop", f"Stop a running container (it gets {STOP_TIMEOUT}s to exit). It stays stopped until "
+             "started again, also across reboots if its restart policy is unless-stopped. Waits for a person's "
+             "approval.", one, write("Stopped", "stop", {"t": str(STOP_TIMEOUT)}), says("Stop")),
+        Tool("restart", f"Restart a container (it gets {STOP_TIMEOUT}s to exit), as it's defined: no new "
+             "image, no compose changes. Waits for a person's approval.", one,
+             write("Restarted", "restart", {"t": str(STOP_TIMEOUT)}), says("Restart")),
         Tool("containers", "List the containers this agent may look at: name, image, state and status.",
              {"type": "object", "properties": {}, "additionalProperties": False}, containers),
         Tool("inspect", "One container's state, health checks, restart count, image, networks and mounts. "

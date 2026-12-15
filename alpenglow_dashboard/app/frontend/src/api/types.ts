@@ -576,6 +576,30 @@ export interface ProvingLink extends PermissionRequest {
   };
 }
 
+/** A broker call that waits for a person's yes (claude-dispatcher
+ *  brokers/actions.py): restart a container, change a monitor, any Keycloak
+ *  call. `subject` is "#<id> <broker>.<tool>". Waiting while its call holds
+ *  (`until` set), then for up to a day after; allowing it then runs it. */
+export interface BrokerAction extends PermissionRequest {
+  kind: "action";
+  id: number;
+  detail: {
+    broker: string;
+    tool: string;
+    /** What the call would do, in words. */
+    summary: string;
+    /** Its arguments as JSON, credentials redacted. */
+    args: string;
+    agent: string;
+    runId: string | null;
+    answeredAt: string | null;
+    /** "ran", "failed: …", or empty while it hasn't run. */
+    outcome: string;
+    /** It returns something private to an agent that may be able to send things out. */
+    sensitive: boolean;
+  };
+}
+
 /** A site the egress proxy held while it asked a person. Ones saved before
  *  requests had kinds have only `host`. */
 export interface SiteHold extends Omit<PermissionRequest, "kind" | "subject"> {
@@ -608,6 +632,8 @@ export interface AgentSession {
   permissions?: PermissionRequest[];
   /** Links its runs asked for, the ones still waiting included. */
   links?: ProvingLink[];
+  /** Broker calls its runs asked a person for, the waiting ones included. */
+  actions?: BrokerAction[];
   /** Whether its agent can have sites approved. */
   approvals?: boolean;
   /** Whether a pull request can be opened from its changes. */
@@ -698,11 +724,16 @@ export interface AgentInfo {
   model: string | null;
   runtime: string | null;
   customImage: boolean;
-  /** Read-only credential brokers it may call, and what each grant covers. */
+  /** Credential brokers it may call, and what each grant covers. `approve`:
+   *  tools whose every call waits for a person (a BrokerAction). */
   brokers?: {
     signoz: { allow: string[]; services: string[]; metrics?: string[]; maxHours: number } | null;
-    docker: { allow: string[]; containers: string[]; logLines: number } | null;
+    docker: { allow: string[]; containers: string[]; logLines: number; approve?: string[] } | null;
+    uptime?: { allow: string[]; approve: string[] } | null;
+    keycloak?: { allow: string[]; approve: string[] } | null;
   };
+  /** Every broker tool that waits for a person on each call, as "broker.tool". */
+  approve?: string[];
   /** A repo copied into /work/repo for each run. */
   inputs?: { repo: { name: string; ref: string | null; paths: string[] } | null };
   limits: {

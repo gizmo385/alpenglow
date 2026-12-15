@@ -173,6 +173,26 @@ CREATE TABLE IF NOT EXISTS proving_links (
     UNIQUE (stack, target, port)
 );
 CREATE INDEX IF NOT EXISTS proving_links_run ON proving_links (run_id);
+-- Broker calls that wait for a person's yes (brokers/actions.py): what was
+-- asked, by which run, and what a person answered. ``args`` is what the card
+-- shows, credentials redacted; the real arguments never leave the brokers'
+-- memory.
+CREATE TABLE IF NOT EXISTS broker_actions (
+    id           BIGSERIAL PRIMARY KEY,
+    run_id       TEXT,
+    agent        TEXT NOT NULL,
+    broker       TEXT NOT NULL,
+    tool         TEXT NOT NULL,
+    args         TEXT NOT NULL DEFAULT '',
+    summary      TEXT NOT NULL DEFAULT '',
+    sensitive    BOOLEAN NOT NULL DEFAULT FALSE,
+    state        TEXT NOT NULL,
+    requested_at TIMESTAMPTZ NOT NULL,
+    answered_by  TEXT,
+    answered_at  TIMESTAMPTZ,
+    outcome      TEXT
+);
+CREATE INDEX IF NOT EXISTS broker_actions_run ON broker_actions (run_id);
 -- The brokers' role may keep these, and nothing more of this database
 -- (create_brokers_role.sh makes the role; it may not exist yet).
 DO $$
@@ -182,6 +202,8 @@ BEGIN
             TO claude_brokers;
         GRANT USAGE ON SEQUENCE proving_snapshots_id_seq, proving_events_id_seq, proving_links_id_seq
             TO claude_brokers;
+        GRANT SELECT, INSERT, UPDATE ON broker_actions TO claude_brokers;
+        GRANT USAGE ON SEQUENCE broker_actions_id_seq TO claude_brokers;
     END IF;
 END
 $$;
