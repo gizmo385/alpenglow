@@ -36,6 +36,19 @@ services:
       - /data/postgres_backups:/pg-backups:ro
     expose:
       - "8080"
+    labels:
+      # GET /status (app/README.md, "Status endpoint") goes straight to this
+      # container, skipping oauth2-proxy, but only from tailnet addresses and
+      # only on this :443 site, never :10443. caddy-docker-proxy merges these
+      # into oauth2-proxy's acbc.house block, and `handle` runs before its
+      # reverse_proxy, so every other path and every other address still
+      # meets Keycloak. remote_ip, not client_ip: it ignores X-Forwarded-For,
+      # which trusted_proxies would otherwise accept from the LAN.
+      caddy: acbc.house
+      caddy.@status.path: /status
+      caddy.@status.remote_ip: 100.64.0.0/10
+      caddy.handle: "@status"
+      caddy.handle.reverse_proxy: "{{upstreams 8080}}"
     networks:
       - caddy
       # Vikunja's API, and the tracker's Discord bot reading

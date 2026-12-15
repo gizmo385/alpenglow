@@ -547,3 +547,83 @@ class CustomBuilds(BaseModel):
 class RebuildRequest(BaseModel):
     noCache: bool = False
     confirm: bool = False
+
+
+# ── GET /status (read-only, tailnet-only; see status.py) ──────────────────────
+# A stable contract for things other than the dashboard's own pages (a Home
+# Screen widget, Home Assistant, a script): change these fields only together
+# with ``Status.version``.
+
+
+class StatusMonitors(BaseModel):
+    up: Optional[int] = None  # None: Uptime Kuma couldn't be read
+    total: Optional[int] = None
+
+
+class StatusBackups(BaseModel):
+    ok: Optional[bool] = None
+    pgAt: Optional[str] = None
+    kopiaAt: Optional[str] = None
+
+
+class StatusPool(BaseModel):
+    name: str
+    state: str  # ONLINE, DEGRADED, ...
+    errors: Optional[int] = None
+
+
+class StatusHealth(BaseModel):
+    services: OverviewServices
+    monitors: StatusMonitors
+    backups: StatusBackups
+    pools: list[StatusPool] = []
+
+
+class StatusSecurityService(BaseModel):
+    id: str
+    name: str
+    verdict: str  # Act now | Next upgrade | Waiting on upstream | Not affected | Waiting for assessment
+    reason: Optional[str] = None  # Claude's one line, from its last assessment
+    assessedAt: Optional[str] = None
+    open: int  # open findings
+    worst: Optional[str] = None  # highest severity among them
+    kev: bool = False  # any on CISA's known-exploited list
+    exposure: Optional[str] = None  # public | tailnet | management | internal
+    version: Optional[str] = None
+    latestVersion: Optional[str] = None
+    url: str  # the service's page in the dashboard
+
+
+class StatusSecurity(BaseModel):
+    scannedAt: Optional[str] = None  # None: no scan yet
+    counts: SecurityCounts
+    services: list[StatusSecurityService] = []  # most urgent first
+
+
+class StatusUpdate(BaseModel):
+    id: str
+    name: str
+    image: str
+    current: str
+    latest: str
+    releasedAt: Optional[str] = None
+    verdict: Optional[str] = None  # Easy | Needs care | Hold | Waiting for assessment; None: no card
+    reason: Optional[str] = None
+    securityVerdict: Optional[str] = None
+    url: str
+
+
+class StatusUpdates(BaseModel):
+    lastChecked: Optional[str] = None
+    trackerAvailable: bool
+    count: int  # services with at least one pending image
+    services: list[StatusUpdate] = []  # one row per pending image, flagged first
+
+
+class Status(BaseModel):
+    version: Literal[1] = 1
+    generatedAt: str
+    host: str
+    health: StatusHealth
+    security: StatusSecurity
+    updates: StatusUpdates
