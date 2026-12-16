@@ -187,6 +187,26 @@ def problems(patch: str, files: list[FilePatch]) -> list[str]:
     return list(dict.fromkeys(out))
 
 
+AGENTS_DIR = "claude-dispatcher/agents/"
+
+
+def agent_definitions(files: list[FilePatch]) -> list[str]:
+    """The agents whose definitions the diff changes. An agent's diff that
+    widens an agent (maybe its own) isn't applied in one click: it goes
+    through the agent editor's review, which lists the permissions it adds,
+    or through a pull request."""
+    return sorted({p[len(AGENTS_DIR):].split("/", 1)[0] for f in files for p in f.paths()
+                   if p.startswith(AGENTS_DIR) and "/" in p[len(AGENTS_DIR):]})
+
+
+def definition_problems(files: list[FilePatch]) -> list[str]:
+    names = agent_definitions(files)
+    if not names:
+        return []
+    return [f"it changes agent definitions ({', '.join(names)}): review those in the agent editor, which shows the "
+            "permissions they add, or open a pull request"]
+
+
 def services_for(files: list[FilePatch], root: Path) -> list[str]:
     """The services (top-level folders with a compose.yaml) whose files change."""
     tops = {p.split("/", 1)[0] for f in files for p in f.paths() if "/" in p}
@@ -273,9 +293,10 @@ async def preview(session_id: str) -> dict:
     try:
         files = parse(patch)
     except ApplyError as err:
-        return {**_pending_json(pending), "files": [], "services": [], "problems": [err.detail], "canApply": False}
+        return {**_pending_json(pending), "files": [], "services": [], "agentDefinitions": [],
+                "problems": [err.detail], "canApply": False}
     root = repin.repo_root()
-    found = problems(patch, files)
+    found = problems(patch, files) + definition_problems(files)
     if not found:
         async with repin.repo_lock():
             found = await checkout_problems(root, files, patch)
@@ -283,6 +304,7 @@ async def preview(session_id: str) -> dict:
         **_pending_json(pending),
         "files": [f.to_json() for f in files],
         "services": services_for(files, root),
+        "agentDefinitions": agent_definitions(files),
         "problems": found,
         "canApply": not found,
     }
@@ -320,7 +342,7 @@ async def apply(session_id: str, sha256: str, user: str, message: str | None = N
     if not hmac.compare_digest(pending["sha256"], sha256) or hashlib.sha256(patch.encode()).hexdigest() != sha256:
         raise ApplyError(409, "the diff changed since you read it (a newer turn?): look again before applying")
     files = parse(patch)
-    found = problems(patch, files)
+    found = problems(patch, files) + definition_problems(files)
     if found:
         raise ApplyError(422, "; ".join(found))
     root = repin.repo_root()
@@ -385,7 +407,7 @@ def _mock_preview() -> dict:
     return {"patch": patch, "sha256": hashlib.sha256(patch.encode()).hexdigest(), "agent": "assistant",
             "base": "gizmo385/alpenglow@e03d6ba189ca", "title": "Why does Linkwarden's healthcheck use wget?",
             "sinceApplied": False, "files": [f.to_json() for f in files], "services": ["linkwarden"],
-            "problems": found, "canApply": not found}
+            "agentDefinitions": agent_definitions(files), "problems": found, "canApply": not found}
 
 
 async def _preview(session_id: str) -> dict:
