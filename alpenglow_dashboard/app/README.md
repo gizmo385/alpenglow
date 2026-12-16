@@ -271,6 +271,43 @@ dashboard, or a compose file's mounts and privileges. What it does check:
   the id is linked to an admin itself.
 - Each apply goes in the audit log (`agent-apply`, with the commit).
 
+### Agent editor
+
+**Edit** on an agent card (or **New agent**) opens
+`/agents/<name>/edit`: the agent's `agent.yaml` and `prompt.md` as tabs
+(General, Prompt, Tools, Limits & triggers, Routing, History). Tools has each
+server tool as Off, Allowed or Ask each time; options the dispatcher would
+refuse are greyed out with the reason (for example, a free sensitive read
+beside web access). **Review changes** shows a table of the permissions added
+and removed, the prompt's line count change and the diff, and saves one of
+two ways:
+
+- **Commit to the server** commits just those files on `/services` as you,
+  under the same lock as Apply, then calls the dispatcher's
+  `POST /agents/reload`. A run of that agent already in progress can't use
+  server tools until its next reply (the brokers check a digest of its
+  grants).
+- **Open a pull request** sends the files to the dispatcher, which opens a
+  `claude/agent-<name>-…` branch and pull request against the default branch.
+
+Checks: admins only; the review sends back the version it was opened on and
+the sha256 of the diff it showed (409 if either moved); only `agent.yaml` and
+`prompt.md` can change (a custom `image/Dockerfile` goes through a pull
+request); and the dispatcher loads the whole folder with the change
+(`POST /agents/validate`) before anything is written. The YAML is edited in
+place with ruamel, so comments survive. History lists the commits that
+touched the folder, with their diffs. Each save goes in the audit log
+(`agent-edit` or `agent-edit-pr`).
+
+Apply to server refuses a diff that touches `claude-dispatcher/agents/` and
+links to the editor with that conversation's change loaded
+(`?session=<id>`), so an agent can't widen its own permissions without that
+review.
+
+Code: `backend/alpenglow_dashboard/agent_edit.py`,
+`frontend/src/views/AgentEdit.tsx`, and `dispatcher/editing.py` in
+claude-dispatcher.
+
 ### Pull from GitHub
 
 **Pull from GitHub** on the Updates page does what `git pull` on the server

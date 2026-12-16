@@ -2,6 +2,11 @@
    Mutating calls fetch + attach the CSRF double-submit token automatically. */
 
 import type {
+  AgentCommit,
+  AgentDefinition,
+  AgentPreview,
+  AgentSaveResult,
+  AgentSpec,
   ActionRequest,
   AgentRunDetail,
   ApplyPreview,
@@ -182,6 +187,23 @@ export const api = {
       `/api/agents/sessions/${encodeURIComponent(session)}/permissions`,
       "POST",
       { kind, subject, answer: allow ? "allow" : "block", continue: continueRun },
+    ),
+  // The agent editor
+  agentDefinition: (name: string) =>
+    request<AgentDefinition>(`/api/agents/${encodeURIComponent(name)}/definition`),
+  agentPreview: (name: string, body: { spec?: AgentSpec; files?: Record<string, string>; version: string }) =>
+    mutate<AgentPreview>(`/api/agents/${encodeURIComponent(name)}/preview`, "POST", body),
+  agentSave: (
+    name: string,
+    body: { spec?: AgentSpec; files?: Record<string, string>; version: string; sha256: string; message: string; mode: "server" | "pr" },
+  ) => mutate<AgentSaveResult>(`/api/agents/${encodeURIComponent(name)}/save`, "POST", body),
+  agentHistory: (name: string) =>
+    request<{ commits: AgentCommit[] }>(`/api/agents/${encodeURIComponent(name)}/history`),
+  agentHistoryDiff: (name: string, commit: string) =>
+    request<{ patch: string }>(`/api/agents/${encodeURIComponent(name)}/history/${encodeURIComponent(commit)}`),
+  sessionAgentFiles: (session: string, name: string) =>
+    request<{ files: Record<string, string>; spec: AgentSpec }>(
+      `/api/agents/sessions/${encodeURIComponent(session)}/agent-files?name=${encodeURIComponent(name)}`,
     ),
   agentRun: (id: string) => request<AgentRunDetail>(`/api/agents/runs/${encodeURIComponent(id)}`),
 

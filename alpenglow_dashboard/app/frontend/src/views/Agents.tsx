@@ -48,6 +48,7 @@ import {
   tookSecs,
   triggerOf,
 } from "./agents/bits";
+import { NewAgentButton } from "./agents/NewAgentButton";
 import styles from "./agents/agents.module.css";
 import views from "./views.module.css";
 
@@ -131,6 +132,13 @@ function AgentCard({ agent, onRun }: { agent: AgentInfo; onRun: () => void }) {
             {agent.description}
           </p>
         </div>
+        <Link
+          className="btn btn-ghost"
+          to={`/agents/${agent.name}/edit`}
+          title={`Edit ${agentTitle(agent.name)}'s definition`}
+        >
+          <PencilSimpleIcon size={13} /> Edit
+        </Link>
         {agent.triggers.manual && (
           <Button
             variant="primary"
@@ -543,6 +551,7 @@ export function Agents() {
         </div>
         {data && (
           <div className={styles.headActions}>
+            <NewAgentButton />
             <Link className="btn btn-ghost" to="/settings/discord">
               <DiscordLogoIcon size={14} /> Discord
             </Link>

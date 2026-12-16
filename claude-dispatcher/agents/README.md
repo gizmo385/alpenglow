@@ -13,9 +13,21 @@ agents/
 ```
 
 Every change here is a change to what Claude may do, so it goes through review
-like any other code. Restart the dispatcher after changing `agent.yaml` or
-`prompt.md` (`sudo docker compose restart dispatcher`). Image changes need
+like any other code. The dashboard's agent editor (Agents, then Edit) is one
+way in: it edits `agent.yaml` and `prompt.md` as a form, shows the permissions
+a change adds and removes and its diff, and then commits it on the server or
+opens a pull request (the dashboard's README, "Agent editor"). Either way the
+dispatcher's own loader checks the result first. After a commit on the
+server, the dashboard calls `POST /agents/reload`, which reloads this folder
+in the dispatcher and its brokers without a restart (and changes nothing if
+it doesn't load). After editing by hand, call it the same way or restart the
+dispatcher (`sudo docker compose restart dispatcher`). Image changes need
 nothing: the dispatcher builds images itself (see ../README.md).
+
+An agent with a repo copy can change these files in its copy too. Apply to
+server refuses a diff that touches `agents/`: open it in the agent editor
+from the Apply dialog to review the permissions it adds, or open a pull
+request.
 
 ## agent.yaml
 

@@ -1047,6 +1047,13 @@ function ApplyDialog({
                       ))}
                     </ul>
                     {session.pullRequests ? "Open a pull request instead." : ""}
+                    {(preview.agentDefinitions ?? []).map((n) => (
+                      <div key={n}>
+                        <Link to={`/agents/${n}/edit?session=${session.session.id}`}>
+                          Review {agentTitle(n)}'s change in the agent editor
+                        </Link>
+                      </div>
+                    ))}
                   </div>
                 )}
                 <label className={styles.field}>

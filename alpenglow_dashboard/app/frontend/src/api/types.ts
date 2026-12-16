@@ -658,6 +658,8 @@ export interface ApplyPreview {
   /** Why it can't be applied; empty when it can. */
   problems: string[];
   canApply: boolean;
+  /** Agents whose definitions the diff changes: reviewed in the agent editor instead. */
+  agentDefinitions?: string[];
 }
 
 export interface ApplyResult {
@@ -897,4 +899,99 @@ export interface ProvingFile {
 }
 export interface ProvingFiles extends Omit<ProvingUp, "files"> {
   files: ProvingFile[];
+}
+
+// ── agent editor (/api/agents/{name}/definition, preview, save, history) ──
+
+export interface BrokerGrant {
+  allow: string[];
+  approve: string[];
+  containers?: string[];
+  log_lines?: number;
+  services?: string[];
+  metrics?: string[];
+  max_hours?: number;
+  max_stacks?: number;
+  ttl_days?: number;
+}
+
+/** The form's values; the backend writes them into agent.yaml. */
+export interface AgentSpec {
+  description: string;
+  model: string | null;
+  models: string[];
+  tools: string[];
+  egress: string[];
+  limits: Record<string, number | string | null>;
+  manual: boolean;
+  sessions: boolean;
+  directApply: boolean;
+  repo: { name: string; ref: string; paths: string[] } | null;
+  brokers: Record<string, BrokerGrant>;
+  routing: { when: string; examples: string[] } | null;
+  /** Kept as it is; set in agent.yaml only. */
+  vikunja: boolean;
+  prompt: string;
+}
+
+export interface CatalogueBroker {
+  name: string;
+  title: string;
+  description: string;
+  tools: string[];
+  writeTools: string[];
+  sensitiveTools: string[];
+  relayed: boolean;
+  scope: "containers" | "services" | null;
+}
+
+export interface AgentCatalogue {
+  builtinTools: string[];
+  sendingTools: string[];
+  models: string[];
+  brokers: CatalogueBroker[];
+}
+
+export interface AgentDefinition {
+  name: string;
+  exists: boolean;
+  version: string;
+  spec: AgentSpec;
+  files: Record<string, string>;
+  defaults: Record<string, number | string>;
+  customImage: boolean;
+  catalogue: AgentCatalogue;
+}
+
+export interface PermissionChange {
+  key: string;
+  before: string | null;
+  after: string | null;
+  change: "added" | "removed" | "changed";
+}
+
+export interface AgentPreview {
+  files: Record<string, string>;
+  diffs: { path: string; file: string; added: number; removed: number; patch: string }[];
+  sha256: string;
+  ok: boolean;
+  error: string | null;
+  permissions: PermissionChange[];
+  empty: boolean;
+}
+
+export interface AgentSaveResult {
+  mode: "server" | "pr";
+  commit?: string;
+  reload?: { changed?: string[]; brokers?: { ok: boolean; detail: string | null }; error?: string };
+  pullRequest?: { number: number; url: string; branch: string };
+}
+
+export interface AgentCommit {
+  commit: string;
+  author: string;
+  date: string;
+  subject: string;
+  added: number;
+  removed: number;
 }

@@ -9,10 +9,14 @@
  *   /services/:id    → Detail     (C4)
  */
 
+import { lazy, Suspense } from "react";
 import { BrowserRouter, Navigate, Route, Routes } from "react-router-dom";
 
 import { ToastProvider } from "./store/toast";
 import { UiStateProvider } from "./store/ui";
+
+// The editor carries CodeMirror, so it loads only when opened.
+const AgentEdit = lazy(() => import("./views/AgentEdit").then((m) => ({ default: m.AgentEdit })));
 import { AgentRun } from "./views/AgentRun";
 import { Agents } from "./views/Agents";
 import { Detail } from "./views/Detail";
@@ -37,6 +41,11 @@ export default function App() {
               <Route path="proving" element={<Proving />} />
               <Route path="proving/:name" element={<ProvingStack />} />
               <Route path="agents/runs/:id" element={<AgentRun />} />
+              <Route path="agents/:name/edit" element={
+                  <Suspense fallback={null}>
+                    <AgentEdit />
+                  </Suspense>
+                } />
               <Route path="services/:id" element={<Detail />} />
               <Route path="settings/discord" element={<DiscordSettings />} />
               <Route path="*" element={<Navigate to="/" replace />} />
