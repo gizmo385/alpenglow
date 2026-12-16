@@ -8,9 +8,13 @@
 #
 # Each one runs in a container of its own next to the brokers
 # (../compose.yaml), holding its own credentials, on the brokers-upstreams
-# network that only the brokers share with it. The brokers reach it at `url`,
-# over MCP's streamable HTTP; a stdio-only server goes behind
-# ../mcp/stdio_bridge.py. Its tools are whatever it lists, minus `never`.
+# network that only the brokers share with it, and on no network shared with
+# other services. The brokers reach it at `url`, over MCP's streamable HTTP,
+# sending the token in their environment variable `token_env` as
+# "Authorization: Bearer"; it must refuse calls without it. A stdio-only
+# server goes behind ../mcp/stdio_bridge.py, which does. Its tools are
+# whatever it lists, minus `never`; each call's arguments must be ones its
+# schema names.
 #
 # Adding one: an entry here, its container in ../compose.yaml, and a grant in
 # an agent.yaml. Restart the dispatcher and the brokers to pick it up.
@@ -20,6 +24,7 @@
 #     description: One line, for the agent editor
 #     instructions: What Claude is told about it (a note that every call asks is added)
 #     url: http://<container>:<port>/mcp
+#     token_env: <NAME>_MCP_TOKEN   in .brokers_env, and the same in its container
 #     never: [tools, never, offered]
 
 keycloak:
@@ -30,6 +35,12 @@ keycloak:
     admin API: users, groups, sessions and login events.
   # shigechika/keycloak-mcp behind the stdio bridge (../mcp/keycloak).
   url: http://keycloak-mcp:8000/mcp
-  # Resets many passwords from a CSV in one call: one approval for many
-  # changes a person can't read on a card.
-  never: [reset_passwords_batch]
+  token_env: KEYCLOAK_MCP_TOKEN
+  never:
+    # Resets many passwords from a CSV in one call: one approval for many
+    # changes a person can't read on a card.
+    - reset_passwords_batch
+    # Takes the new password from the agent, which can reach the internet:
+    # once allowed, a prompt-injected run would hold a working login. Reset
+    # passwords in Keycloak's own console.
+    - reset_password

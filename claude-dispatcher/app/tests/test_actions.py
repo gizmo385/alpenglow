@@ -104,6 +104,12 @@ def test_private_reads_on_an_agent_that_can_send_things_out_must_ask(tmp_path):
     # And with proving: same rule.
     with pytest.raises(ValueError, match="proving broker can't be combined with sensitive"):
         load(tmp_path, SESSION + 'brokers: {proving: {allow: [ps]}, docker: {allow: [logs], containers: ["*"]}}')
+    # A monitor's URL is a way out too, approved or not.
+    with pytest.raises(ValueError, match=r"can't have uptime.add_monitor: a monitor's URL"):
+        load(tmp_path, SESSION + 'brokers: {docker: {allow: [logs], containers: ["*"]}, '
+                                 'uptime: {allow: [add_monitor], approve: [add_monitor]}}')
+    assert load(tmp_path, SESSION + 'brokers: {uptime: {allow: [add_monitor], approve: [add_monitor]}}'
+                ).brokers.outbound == ("uptime.add_monitor",)
 
 
 def test_the_real_agents_load():
@@ -166,6 +172,43 @@ def test_allowed_while_holding_runs_in_the_call():
     row = acts.log.rows[0]
     assert (row["state"], row["answered_by"], row["outcome"]) == ("allowed", "chris", "ran")
     assert acts.pending == {} and acts.live == {}
+
+
+def test_a_person_sees_the_whole_call_or_it_isnt_asked():
+    acts = actions.Actions(actions.MemoryActionLog(), wait_seconds=0.01)
+    run, calls = ran()
+    text, err = acts.ask("r1", "ops", "keycloak", "x", {"pad": "a word " * 300}, "x", True, run)
+    assert err and "too long to show a person in full" in text and acts.log.rows == [] and calls == []
+    # A few waiting at once, then no more cards from that run.
+    for i in range(actions.MAX_WAITING):
+        assert "still waiting" in acts.ask("r1", "ops", "docker", "restart", {"container": str(i)}, "", False, run)[0]
+    text, err = acts.ask("r1", "ops", "docker", "restart", {"container": "z"}, "", False, run)
+    assert err and "already waiting" in text and len(acts.log.rows) == actions.MAX_WAITING
+    assert "still waiting" in acts.ask("r2", "ops", "docker", "restart", {"container": "z"}, "", False, run)[0]
+
+
+def test_failures_are_recorded_without_their_text():
+    acts = actions.Actions(actions.MemoryActionLog(), wait_seconds=5)
+    t = answer_soon(acts, True)
+    _text, err = acts.ask("r1", "ops", "keycloak", "x", {}, "x", True, lambda: ("no user bob@acbc.house", True))
+    t.join()
+    assert err and acts.log.rows[0]["outcome"] == "failed"
+
+
+def test_arguments_must_fit_the_schema():
+    from dispatcher.brokers.server import check_args
+
+    schema = {"type": "object", "properties": {"username": {"type": "string"}, "enabled": {"type": "boolean"},
+                                               "n": {"type": "integer"}, "k": {"enum": ["a", "b"]}},
+              "required": ["username"]}
+    assert check_args(schema, {"username": "bob", "enabled": False, "n": 2, "k": "a"}) is None
+    assert "unknown argument(s): aaa_pad" in check_args(schema, {"username": "bob", "aaa_pad": "x"})
+    assert "missing argument(s): username" in check_args(schema, {"enabled": True})
+    assert "enabled should be boolean" in check_args(schema, {"username": "bob", "enabled": "false"})
+    assert "n should be integer" in check_args(schema, {"username": "bob", "n": True})
+    assert "k should be one of" in check_args(schema, {"username": "bob", "k": "c"})
+    assert "It takes: none" in check_args({"type": "object"}, {"x": 1})
+    assert check_args({"type": "object"}, {}) is None
 
 
 def test_kept_blocked_never_runs():
@@ -376,6 +419,7 @@ def test_uptime_reads_leave_secrets_out():
     one = json.loads(t["monitor"].run(KUMA, {"id": 1}))
     assert one["monitor"]["url"] == "https://photos.acbc.house" and "basic_auth_pass" not in one["monitor"]
     assert "headers" not in one["monitor"] and [b["status"] for b in one["recent_checks"]] == ["down", "up"]
+    assert "msg" not in one["recent_checks"][0]  # can quote what an agent-picked target answered
     assert sock.calls[0] == ("login", {"username": "admin", "password": "pw", "token": ""})
 
 
@@ -395,6 +439,7 @@ def test_uptime_changes():
     with pytest.raises(ToolError, match="url: an http"):
         t["add_monitor"].run(KUMA, {"type": "http", "name": "x", "url": "file:///etc/passwd"})
     assert t["edit_monitor"].run(KUMA, {"id": 1, "interval": 300}) == "Changed monitor 1: interval = 300."
+    assert t["edit_monitor"].describe({"id": 1, "url": "https://x", "name": "y" * 500}) == "Change monitor 1's name, url"
     edited = sock.calls[-1]
     assert edited[0] == "editMonitor" and edited[1]["interval"] == 300 and edited[1]["basic_auth_pass"] == "s3cret"
     with pytest.raises(ToolError, match="nothing to change"):
@@ -405,6 +450,20 @@ def test_uptime_changes():
         t["delete_monitor"].run(KUMA, {"id": 7})
     with pytest.raises(ToolError, match="refused deleteMonitor: nope"):
         kuma(FakeSocket(refuse=("deleteMonitor",)))["delete_monitor"].run(KUMA, {"id": 1})
+
+
+def test_uptime_with_two_factor():
+    import base64
+
+    from dispatcher.brokers import uptime as uptime_mod
+
+    secret = base64.b32encode(b"12345678901234567890").decode()
+    assert uptime_mod.totp(secret, 59) == "287082"  # RFC 6238's test vector
+    sock = FakeSocket()
+    before = uptime_mod.totp(secret)
+    with uptime_mod.Session("http://kuma", "admin", "pw", client=sock, totp_secret=secret):
+        pass
+    assert sock.calls[0][1]["token"] in {before, uptime_mod.totp(secret)}
 
 
 def test_uptime_without_a_login():
@@ -439,8 +498,10 @@ class FakeServer:
             return httpx.Response(404)
         if msg["method"] == "tools/list":
             return self.sse(msg, {"tools": [
-                {"name": "search_users", "description": "Find users", "inputSchema": {"type": "object"}},
-                {"name": "logout_user", "description": "Log a user out", "inputSchema": {"type": "object"}},
+                {"name": "search_users", "description": "Find users", "inputSchema": {
+                    "type": "object", "properties": {"query": {"type": "string"}}}},
+                {"name": "logout_user", "description": "Log a user out", "inputSchema": {
+                    "type": "object", "properties": {"username": {"type": "string"}}, "required": ["username"]}},
                 {"name": "reset_passwords_batch", "description": "From a CSV", "inputSchema": {"type": "object"}},
             ]})
         if msg["method"] == "tools/call":
@@ -502,7 +563,7 @@ def test_every_relayed_call_asks_and_its_answer_is_redacted():
         assert res["isError"] and "still waiting" in res["content"][0]["text"]
         assert not any(m == "tools/call" for m, _ in fake.seen)
         row = acts.of_runs([RUN])[0]
-        assert row["detail"]["summary"] == 'search_users(query="bob")' and row["detail"]["sensitive"]
+        assert row["detail"]["summary"] == 'search_users' and row["detail"]["sensitive"]
         out = c.post("/actions/1/answer", json={"answer": "allow", "by": "Chris"}, headers=DISPATCHER).json()
     assert 'search_users {"query": "bob"} ok' in out["result"] and "hunter2hunter2" not in out["result"]
     # It started a session, and used it.
@@ -547,7 +608,13 @@ def test_the_stdio_bridge(tmp_path):
         s.bind(("127.0.0.1", 0))
         port = s.getsockname()[1]
     bridge = Path(__file__).resolve().parents[2] / "mcp" / "stdio_bridge.py"
-    proc = subprocess.Popen([sys.executable, str(bridge), "--port", str(port), "--", sys.executable, str(script)])
+    argv = [sys.executable, str(bridge), "--port", str(port), "--", sys.executable, str(script)]
+    env = {k: v for k, v in __import__("os").environ.items() if k != "MCP_BRIDGE_TOKEN"}
+    refused = subprocess.run(argv, env=env, capture_output=True, text=True, timeout=10, check=False)
+    assert refused.returncode != 0 and "MCP_BRIDGE_TOKEN" in refused.stderr  # won't start open
+    token = "t" * 32
+    auth = {"authorization": f"Bearer {token}"}
+    proc = subprocess.Popen(argv, env={**env, "MCP_BRIDGE_TOKEN": token})
     try:
         url = f"http://127.0.0.1:{port}"
         for _ in range(100):
@@ -556,17 +623,23 @@ def test_the_stdio_bridge(tmp_path):
                     break
             except httpx.HTTPError:
                 time.sleep(0.05)
-        first = httpx.post(url + "/mcp", json={"jsonrpc": "2.0", "id": "a", "method": "initialize"}).json()
-        again = httpx.post(url + "/mcp", json={"jsonrpc": "2.0", "id": 7, "method": "initialize"}).json()
+        # No token, or the wrong one: refused before the server sees anything.
+        for headers in ({}, {"authorization": "Bearer nope"}, {"authorization": token}):
+            assert httpx.post(url + "/mcp", json={"jsonrpc": "2.0", "id": 1, "method": "tools/list"},
+                              headers=headers).status_code == 401
+        first = httpx.post(url + "/mcp", json={"jsonrpc": "2.0", "id": "a", "method": "initialize"},
+                           headers=auth).json()
+        again = httpx.post(url + "/mcp", json={"jsonrpc": "2.0", "id": 7, "method": "initialize"},
+                           headers=auth).json()
         assert first["id"] == "a" and again["id"] == 7 and again["result"]["inits"] == 1  # reached it once
-        assert httpx.post(url + "/mcp", json={"jsonrpc": "2.0", "method": "notifications/initialized"}
-                          ).status_code == 202
+        assert httpx.post(url + "/mcp", json={"jsonrpc": "2.0", "method": "notifications/initialized"},
+                          headers=auth).status_code == 202
         call = httpx.post(url + "/mcp", json={"jsonrpc": "2.0", "id": 99, "method": "tools/call",
-                                              "params": {"name": "x"}}).json()
+                                              "params": {"name": "x"}}, headers=auth).json()
         assert call["id"] == 99 and call["result"]["echo"] == {"name": "x"} and call["result"]["id_seen"] != 99
         assert httpx.post(url + "/other", json={}).status_code == 404
         # Through the brokers' client, as the relay uses it.
-        assert upstream.Client(url + "/mcp").request("tools/list", {})["echo"] == {}
+        assert upstream.Client(url + "/mcp", token=token).request("tools/list", {})["echo"] == {}
     finally:
         proc.terminate()
         proc.wait(5)
@@ -690,10 +763,12 @@ def test_the_catalogue_says_what_each_tool_is():
                              "description": "Containers: list, inspect, logs, start, stop and restart",
                              "tools": ["containers", "inspect", "logs", "start", "stop", "restart"],
                              "writeTools": ["restart", "start", "stop"], "sensitiveTools": ["inspect", "logs"],
-                             "relayed": False, "scope": "containers"}
+                             "outboundTools": [], "relayed": False, "scope": "containers"}
+    assert cat["uptime"]["outboundTools"] == ["add_monitor", "edit_monitor"]
     assert cat["keycloak"]["relayed"] and cat["keycloak"]["tools"] == ["*"] and cat["keycloak"]["title"] == "Keycloak"
     assert "every call, reads included, waits" in KEYCLOAK_SPEC.instructions.lower()
-    assert KEYCLOAK_SPEC.never == {"reset_passwords_batch"}
+    assert KEYCLOAK_SPEC.never == {"reset_passwords_batch", "reset_password"}
+    assert KEYCLOAK_SPEC.token_env == "KEYCLOAK_MCP_TOKEN"
 
 
 def test_a_new_relayed_server_is_config_only(tmp_path):
@@ -703,6 +778,7 @@ def test_a_new_relayed_server_is_config_only(tmp_path):
         grafana:
           title: Grafana
           url: http://grafana-mcp:8000/mcp
+          token_env: GRAFANA_MCP_TOKEN
           never: [delete_dashboard]
     """))
     (agents / "a" / "agent.yaml").write_text(SESSION + "brokers: {grafana: {allow: [search_dashboards]}}\n")
@@ -714,7 +790,8 @@ def test_a_new_relayed_server_is_config_only(tmp_path):
     assert "mcp__grafana__search_dashboards" in cmd[cmd.index("--allowedTools") + 1].split(",")
     for bad, why in (("docker: {url: http://x/mcp}", "native broker"), ("Bad: {url: http://x}", "lowercase"),
                      ("x1: {url: http://x}", "lowercase"), ("gr: {url: ftp://x}", "url:"),
-                     ("gr: {url: http://x, port: 1}", "unknown key")):
+                     ("gr: {url: http://x, port: 1}", "unknown key"), ("gr: {url: http://x}", "token_env"),
+                     ("gr: {url: http://x, token_env: lower}", "token_env")):
         (agents / "mcp-servers.yaml").write_text(bad)
         with pytest.raises(config.ConfigError, match=why):
             config.load(agents)

@@ -123,3 +123,14 @@ def test_action_text():
                                "detail": {**act["detail"], "outcome": "ran"}})
     assert done.startswith("-# ✓ Keycloak: ") and done.endswith("allowed by chris (ran)")
     assert render.action_text({**act, "state": "blocked", "by": "sam"}).endswith("kept blocked by sam")
+
+
+def test_an_action_card_never_cuts_what_it_asks_to_allow():
+    act = {"kind": "action", "subject": "#13 keycloak.x", "state": "waiting", "by": None, "id": 13,
+           "detail": {"broker": "keycloak", "tool": "x", "summary": "x", "args": '{"pad": "' + "a " * 700 + '"}'}}
+    assert not render.action_fits(act)
+    text = render.action_text(act)
+    assert "too long to show here in full" in text and "```" not in text
+    failed = render.action_text({**act, "state": "allowed", "by": "chris",
+                                 "detail": {**act["detail"], "outcome": "failed: no user bob@acbc.house"}})
+    assert failed.endswith("allowed by chris")  # an old row's failure text isn't posted

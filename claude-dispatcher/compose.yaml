@@ -135,7 +135,9 @@ services:
   # .keycloak_mcp_env and nowhere else; that account's realm-management roles
   # are what any agent could ever do in Keycloak. Every call an agent makes
   # through it waits for a person's approval. Only the brokers can reach it
-  # (brokers-upstreams is internal); it reaches Keycloak over caddy.
+  # (brokers-upstreams is internal), and they must send the shared token
+  # (MCP_BRIDGE_TOKEN here, KEYCLOAK_MCP_TOKEN in .brokers_env); it reaches
+  # Keycloak, and only Keycloak, over claude-keycloak-mcp.
   keycloak-mcp:
     build:
       context: ./mcp
@@ -157,7 +159,7 @@ services:
     pids_limit: 64
     networks:
       - brokers-upstreams
-      - caddy
+      - claude-keycloak-mcp
 
   # The brokers' way to the proving daemon: the rootless Docker the proving
   # user runs (../proving/README.md), where proving stacks live. It runs as
@@ -267,4 +269,11 @@ networks:
   # Only the brokers and Uptime Kuma (../uptime_kuma/compose.yaml joins it).
   # Create it once: docker network create --internal claude-brokers-uptime
   claude-brokers-uptime:
+    external: true
+  # Only keycloak-mcp and Keycloak (../keycloak/compose.yaml joins it), so
+  # the MCP server, which holds Keycloak admin credentials, reaches Keycloak
+  # and nothing else: not the internet, not the services on caddy, and none
+  # of them can reach it.
+  # Create it once: docker network create --internal claude-keycloak-mcp
+  claude-keycloak-mcp:
     external: true

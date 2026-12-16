@@ -36,7 +36,8 @@ from pathlib import Path
 import yaml
 
 RELAYED_FILE = "mcp-servers.yaml"
-RELAYED_KEYS = {"title", "description", "instructions", "url", "never"}
+RELAYED_KEYS = {"title", "description", "instructions", "url", "never", "token_env"}
+ENV_NAME = re.compile(r"[A-Z][A-Z0-9_]{1,63}")
 # Broker names go in URLs (/broker/<name>/mcp) and tool names
 # (mcp__<name>__<tool>); the egress proxy only relays [a-z]+.
 NAME = re.compile(r"[a-z]{2,32}")
@@ -50,6 +51,10 @@ class ToolSpec:
     write: bool = False
     # It returns something private (logs, records about people).
     sensitive: bool = False
+    # It makes the server send requests where the agent says (an Uptime Kuma
+    # monitor on any URL): a way to send data out, like egress hosts, even
+    # with a person's yes, who can't tell data from a path on a card.
+    outbound: bool = False
 
 
 @dataclass(frozen=True)
@@ -67,6 +72,10 @@ class BrokerSpec:
     relayed: bool = False
     url: str = ""
     never: frozenset[str] = frozenset()
+    # The brokers' environment variable holding the token they send it
+    # (Authorization: Bearer), so a server reachable by mistake still
+    # refuses everyone else.
+    token_env: str = ""
 
     @property
     def tool_names(self) -> tuple[str, ...]:
@@ -80,6 +89,10 @@ class BrokerSpec:
     def sensitive_tools(self) -> frozenset[str]:
         return frozenset(t.name for t in self.tools if t.sensitive)
 
+    @property
+    def outbound_tools(self) -> frozenset[str]:
+        return frozenset(t.name for t in self.tools if t.outbound)
+
     def catalogue(self) -> dict:
         """As the agent editor reads it."""
         return {
@@ -90,6 +103,7 @@ class BrokerSpec:
             "tools": ["*"] if self.relayed else list(self.tool_names),
             "writeTools": sorted(self.write_tools),
             "sensitiveTools": sorted(self.sensitive_tools),
+            "outboundTools": sorted(self.outbound_tools),
             # Every call of a relayed server's tools waits for a person.
             "relayed": self.relayed,
             "scope": self.scope,
@@ -97,11 +111,15 @@ class BrokerSpec:
 
 
 def _tools(*specs: str) -> tuple[ToolSpec, ...]:
-    """"name", "name:write", "name:sensitive" or "name:write,sensitive"."""
+    """"name" or "name:flag,flag", flags from write, sensitive, outbound."""
     out = []
     for s in specs:
         name, _, flags = s.partition(":")
-        out.append(ToolSpec(name, write="write" in flags, sensitive="sensitive" in flags))
+        given = set(filter(None, flags.split(",")))
+        if unknown := given - {"write", "sensitive", "outbound"}:
+            raise ValueError(f"{name}: unknown flag(s) {', '.join(sorted(unknown))}")
+        out.append(ToolSpec(name, write="write" in given, sensitive="sensitive" in given,
+                            outbound="outbound" in given))
     return tuple(out)
 
 
@@ -140,7 +158,8 @@ NATIVE: tuple[BrokerSpec, ...] = (
         instructions="Uptime Kuma, which watches whether the home server's services are up: list its monitors and "
                      "read one with its recent checks. Adding, changing, pausing, resuming or deleting a monitor "
                      "waits for a person's approval on each call.",
-        tools=_tools("monitors", "monitor", "add_monitor:write", "edit_monitor:write", "pause_monitor:write",
+        tools=_tools("monitors", "monitor", "add_monitor:write,outbound", "edit_monitor:write,outbound",
+                     "pause_monitor:write",
                      "resume_monitor:write", "delete_monitor:write"),
     ),
 )
@@ -196,12 +215,16 @@ def load_relayed(path: Path) -> tuple[BrokerSpec, ...]:
         never = entry.get("never") or []
         if not isinstance(never, list) or not all(isinstance(t, str) and TOOL_NAME.fullmatch(t) for t in never):
             raise ValueError(f"{where}: never: a list of tool names")
+        token_env = str(entry.get("token_env") or "")
+        if not ENV_NAME.fullmatch(token_env):
+            raise ValueError(f"{where}: token_env: the brokers' environment variable with the token it requires "
+                             "(UPPER_CASE)")
         title = str(entry.get("title") or name)
         out.append(BrokerSpec(
             name=name, title=title, description=str(entry.get("description") or ""),
             instructions=" ".join(str(entry.get("instructions") or f"{title}, relayed by the brokers.").split())
             + " Every call, reads included, waits for a person's approval, so ask for what you need in as few "
               "calls as you can, and say why before you call.",
-            relayed=True, url=url, never=frozenset(never),
+            relayed=True, url=url, never=frozenset(never), token_env=token_env,
         ))
     return tuple(out)

@@ -128,9 +128,10 @@ def link_buttons(run_id: str, link_id: int, state: str | None) -> discord.ui.Vie
     return view
 
 
-def action_buttons(run_id: str, action_id: int, state: str | None) -> discord.ui.View | None:
-    """Allow once and Keep blocked for a broker call waiting for a person."""
-    if state != "waiting":
+def action_buttons(run_id: str, action_id: int, state: str | None, fits: bool = True) -> discord.ui.View | None:
+    """Allow once and Keep blocked for a broker call waiting for a person;
+    none if the card can't show the whole call (render.action_fits)."""
+    if state != "waiting" or not fits:
         return None
     view = discord.ui.View(timeout=None)
     view.add_item(discord.ui.Button(label="Allow this once", style=discord.ButtonStyle.success,
@@ -450,12 +451,13 @@ class AgentsBot(discord.Client):
                     if asker is not None and state == "waiting":
                         text = f"{asker.mention} {text}"
                         mentions = discord.AllowedMentions(users=[asker], everyone=False, roles=False)
-                    sent = await message.channel.send(text, view=action_buttons(run_id, action_id, state),
+                    sent = await message.channel.send(text, view=action_buttons(run_id, action_id, state,
+                                                                                    render.action_fits(act)),
                                                       suppress_embeds=True, allowed_mentions=mentions)
                     acting[action_id] = (sent, state)
                 elif acting[action_id][1] != state:
                     await acting[action_id][0].edit(content=render.action_text(act),
-                                                    view=action_buttons(run_id, action_id, state))
+                                                    view=action_buttons(run_id, action_id, state, render.action_fits(act)))
                     acting[action_id] = (acting[action_id][0], state)
             for link in run.get("links") or []:
                 link_id, state = link.get("id"), link.get("state")
@@ -870,6 +872,11 @@ class AgentsBot(discord.Client):
                 await interaction.response.send_message("That request is gone.", ephemeral=True)
                 return
             allow = choice == "allow"
+            if allow and not render.action_fits(act):
+                await interaction.response.send_message(
+                    "That call is too long to show here in full; answer it on the conversation's page.",
+                    ephemeral=True)
+                return
             session_id = str(run["session_id"])
             sess = await self.dispatcher.session(session_id)
             busy = any(r.get("status") in ("queued", "running") for r in sess.get("runs") or [])

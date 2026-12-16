@@ -63,6 +63,8 @@ WRITE_TOOLS = {b.name: b.write_tools for b in NATIVE_BY_NAME.values() if b.write
 # decides, call by call, what it gets to see. Relayed servers' tools always
 # ask, so they never come up here.
 SENSITIVE_TOOLS = {b.name: b.sensitive_tools for b in NATIVE_BY_NAME.values() if b.sensitive_tools}
+# Tools that make a service send requests where the agent says.
+OUTBOUND_TOOLS = {b.name: b.outbound_tools for b in NATIVE_BY_NAME.values() if b.outbound_tools}
 REPO_KEYS = {"name", "ref", "paths"}
 ROUTING_KEYS = {"when", "examples"}
 ROUTING_MAX_EXAMPLES = 20
@@ -233,6 +235,13 @@ class Brokers:
         (_check_broker_agent)."""
         return tuple(f"{name}.{tool}" for name, grant in self._grants for tool in grant.allow
                      if tool in SENSITIVE_TOOLS.get(name, ()) and not self.needs_approval(name, tool))
+
+    @property
+    def outbound(self) -> tuple[str, ...]:
+        """``broker.tool`` for every granted tool that sends requests where
+        the agent says, approved or not."""
+        return tuple(f"{name}.{tool}" for name, grant in self._grants for tool in grant.allow
+                     if tool in OUTBOUND_TOOLS.get(name, ()))
 
     @property
     def read_names(self) -> tuple[str, ...]:
@@ -524,6 +533,10 @@ def _check_broker_agent(profile: Profile, projects: tuple[int, ...]) -> None:
     if profile.egress:
         raise ValueError("an agent with brokers can't have egress hosts: they'd be a way to send out what it reads"
                          + why)
+    if out := profile.brokers.outbound:
+        raise ValueError(f"an agent with sensitive broker tools can't have {', '.join(out)}: a monitor's URL "
+                         "would be a way to send out what it reads, and a person can't tell data from a path on "
+                         "the card" + why)
     if bad := sorted(BROKER_AGENT_REFUSED_TOOLS & set(profile.allowed_tools)):
         raise ValueError(f"an agent with brokers can't have {', '.join(bad)}" + why)
 

@@ -26,6 +26,7 @@ from __future__ import annotations
 
 import json
 import logging
+import os
 import threading
 import time
 from collections.abc import Iterator
@@ -50,8 +51,9 @@ class Client:
     """A minimal MCP client over streamable HTTP: initialize once, then
     JSON-RPC requests, each answered as JSON or as a short event stream."""
 
-    def __init__(self, url: str, transport: httpx.BaseTransport | None = None):
+    def __init__(self, url: str, transport: httpx.BaseTransport | None = None, token: str = ""):
         self.url = url
+        self.token = token
         self.transport = transport
         self.session: str | None = None
         self.lock = threading.Lock()
@@ -63,6 +65,8 @@ class Client:
                    "mcp-protocol-version": PROTOCOL_VERSION}
         if self.session:
             headers["mcp-session-id"] = self.session
+        if self.token:
+            headers["authorization"] = f"Bearer {self.token}"
         try:
             with httpx.Client(transport=self.transport, timeout=CALL_TIMEOUT) as c:
                 return c.post(self.url, content=json.dumps(msg), headers=headers)
@@ -154,7 +158,7 @@ class UpstreamTools:
 
     def __init__(self, upstream: BrokerSpec, Tool, ToolError, client: Client | None = None):  # noqa: N803
         self.upstream, self.Tool, self.ToolError = upstream, Tool, ToolError
-        self.client = client or Client(upstream.url)
+        self.client = client or Client(upstream.url, token=os.environ.get(upstream.token_env, ""))
         self.cached: tuple[float, dict] | None = None
         self.lock = threading.Lock()
 
@@ -203,8 +207,9 @@ class UpstreamTools:
 
 
 def _describe(name: str):
-    """The approval card's line: the tool and its arguments, briefly."""
-    def describe(args: dict) -> str:
-        shown = ", ".join(f"{k}={json.dumps(v, default=str)[:60]}" for k, v in sorted(args.items()))
-        return f"{name}({shown})"
+    """The approval card's line: the tool's name. Its arguments are on the
+    card in full, under it; a one-line digest of them could be cut where it
+    matters."""
+    def describe(_args: dict) -> str:
+        return name
     return describe

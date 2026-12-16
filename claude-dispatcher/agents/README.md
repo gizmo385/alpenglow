@@ -176,10 +176,13 @@ What it can do at all is what its own credentials allow (for Keycloak, its
 service account's roles; ../README.md, Relayed MCP servers).
 
 To connect another service that has an MCP server: run it in a container on
-the `brokers-upstreams` network (`../compose.yaml`; a stdio-only server goes
-behind `../mcp/stdio_bridge.py`, as `../mcp/keycloak/Dockerfile` does), add
-an entry to `mcp-servers.yaml`, grant it in an agent's `agent.yaml`, and
-restart the dispatcher and the brokers. No code.
+the `brokers-upstreams` network and no network other services share
+(`../compose.yaml`; a stdio-only server goes behind `../mcp/stdio_bridge.py`,
+as `../mcp/keycloak/Dockerfile` does), give it and the brokers the same
+token, add an entry to `mcp-servers.yaml`, grant it in an agent's
+`agent.yaml`, and restart the dispatcher and the brokers. No code. Prefer
+naming the tools an agent needs in `allow` over `"*"`, so a server upgrade
+can't add tools without a config change.
 
 ### Adding a broker
 
@@ -194,8 +197,11 @@ For a service with no MCP server worth relaying, write a native broker:
    anyway.
 2. Its `BrokerSpec` in `app/dispatcher/broker_specs.py` (`NATIVE`): name,
    title, description, what Claude is told about it, and its tools, each
-   marked `write` (changes something: always asks) and/or `sensitive`
-   (returns something private: asks on an agent that can send things out).
+   marked `write` (changes something: always asks), `sensitive` (returns
+   something private: asks on an agent that can send things out) and/or
+   `outbound` (makes a service send requests where the agent says). Give
+   each tool an input schema that names every argument: calls with others
+   are refused.
 3. Its `tools` function in `MAKERS` in `app/dispatcher/brokers/server.py`.
 4. If its grant needs keys beyond `allow` and `approve` (what it covers,
    limits), list them in the spec's `keys`, add a grant dataclass in

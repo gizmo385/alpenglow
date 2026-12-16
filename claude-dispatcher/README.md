@@ -242,13 +242,25 @@ no agent's token opens it. A call's real arguments stay in the brokers'
 memory, never the database, so an action asked for before the brokers
 restarted can't be run late: allowing it says to ask again.
 
+A person always sees the whole call. Arguments must be ones the tool's
+schema names, of the right types (`check_args` in `brokers/server.py`), so a
+call can't be padded until what matters falls off the card; a call whose
+arguments, as shown, are over 1,000 characters is refused rather than cut,
+and the Discord card offers Allow only when it shows them whole. A run can
+have three actions waiting at once; more are refused, so cards don't pile
+up to be allowed by habit. When an allowed call fails, the database and
+Discord record only "failed"; why goes to the conversation.
+
 ### Relayed MCP servers (Keycloak)
 
 A third-party MCP server can be offered as a broker
 (`app/dispatcher/brokers/upstream.py`). It runs in a container of its own,
 holding its own credentials, on `brokers-upstreams`, an internal network
-only the brokers share with it. The brokers speak MCP's streamable HTTP to
-it; a stdio-only server gets `mcp/stdio_bridge.py` in front. The broker
+only the brokers share with it, and on no network shared with other
+services. The brokers speak MCP's streamable HTTP to it with a shared
+token (`token_env` in `agents/mcp-servers.yaml`) it must require; a
+stdio-only server gets `mcp/stdio_bridge.py` in front, which won't start
+without one. The broker
 lists the server's tools (narrowed by the grant's `allow`, minus any in its
 `never` list) and relays calls, with the usual token, grant, budget,
 redaction and untrusted label, and every call is an action, reads included.
@@ -256,17 +268,21 @@ redaction and untrusted label, and every call is an action, reads included.
 `keycloak-mcp` (`mcp/keycloak/Dockerfile`,
 [shigechika/keycloak-mcp](https://github.com/shigechika/keycloak-mcp)) is the
 first: Keycloak's admin API through a service account with client
-credentials. That account's realm-management roles are the most any agent
+credentials. It reaches Keycloak over `claude-keycloak-mcp`, an internal
+network only it and Keycloak share, so it has no way to the internet and
+no service on `caddy` can reach it. `reset_password` is never offered: it
+takes the new password from the agent, which can reach the internet. That account's realm-management roles are the most any agent
 can ever do there, so give it only what you'd approve (see
 `keycloak_mcp.env.example`). Adding another server needs no code: an entry in
-`agents/mcp-servers.yaml` (its name, title, URL and tools never to offer), its
-container in `compose.yaml` on `brokers-upstreams`, and a grant in an
-agent's `agent.yaml`.
+`agents/mcp-servers.yaml` (its name, title, URL, token and tools never to
+offer), its container in `compose.yaml` on `brokers-upstreams`, and a grant
+in an agent's `agent.yaml`.
 
 Every broker, native or relayed, is listed in one registry
 (`app/dispatcher/broker_specs.py`), with what each of its tools is: a write
-(always asks), sensitive (asks on an agent that can send things out), or
-neither. Config checks, the brokers' server, the agents list and `GET
+(always asks), sensitive (asks on an agent that can send things out),
+outbound (makes a service send requests where the agent says, so it's kept
+from agents with private reads that don't ask, even approved), or neither. Config checks, the brokers' server, the agents list and `GET
 /brokers/catalogue` (the agent editor's list of what can be granted) all
 read it. agents/README.md, "Adding a broker", has the steps for a native
 one.
@@ -275,9 +291,11 @@ one.
 
 The uptime broker (`app/dispatcher/brokers/uptime.py`) logs in to Uptime
 Kuma over its Socket.IO API as its admin (`UPTIME_KUMA_USERNAME` and
-`UPTIME_KUMA_PASSWORD` in `.brokers_env`, without 2FA), on
-`claude-brokers-uptime`, a network only the brokers and Uptime Kuma share. It
-lists monitors and reads one (never credentials, headers or bodies), and
+`UPTIME_KUMA_PASSWORD` in `.brokers_env`, with two-factor on and its TOTP
+secret in `UPTIME_KUMA_TOTP_SECRET`), on `claude-brokers-uptime`, a network
+only the brokers and Uptime Kuma share. It lists monitors and reads one
+(never credentials, headers, bodies or the checks' messages, which can quote
+what a target answered), and
 adds, edits (a short list of fields), pauses, resumes or deletes one, each as
 an action. Those socket events are Uptime Kuma's internals: check them when
 upgrading it.
@@ -336,13 +354,16 @@ For Uptime Kuma and Keycloak:
 
 ```sh
 sudo docker network create --internal claude-brokers-uptime   # then restart uptime_kuma
+sudo docker network create --internal claude-keycloak-mcp     # then restart keycloak
 cp keycloak_mcp.env.example .keycloak_mcp_env && chmod 600 .keycloak_mcp_env
 ```
 
-Put Uptime Kuma's login in `.brokers_env`. In Keycloak's `acbc.house` realm,
-create a confidential client with only service accounts on, give its
-service account the realm-management roles agents may use, and put its id
-and secret in `.keycloak_mcp_env`.
+Put Uptime Kuma's login and TOTP secret in `.brokers_env`. In Keycloak's
+`acbc.house` realm, create a confidential client with only service accounts
+on, give its service account the realm-management roles agents may use, and
+put its id and secret in `.keycloak_mcp_env`. Generate a token
+(`openssl rand -hex 32`) and put it in both files, as `MCP_BRIDGE_TOKEN` and
+`KEYCLOAK_MCP_TOKEN`.
 
 ## Models
 

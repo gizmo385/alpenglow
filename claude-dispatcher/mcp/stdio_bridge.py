@@ -17,12 +17,16 @@ the container.
 
 Only the Python standard library: the container's image is the server's own
 package and this file. It listens on the network only the brokers share
-with it (../compose.yaml); it checks nothing itself.
+with it (../compose.yaml), and answers only calls with the shared token
+(MCP_BRIDGE_TOKEN, sent as "Authorization: Bearer"), so a network mistake
+doesn't open the server to every container that can reach it. It won't
+start without one.
 """
 
 from __future__ import annotations
 
 import argparse
+import hmac
 import json
 import os
 import subprocess
@@ -101,11 +105,15 @@ class Bridge:
         return box[0]
 
 
-def serve(bridge: Bridge, port: int) -> None:
+def serve(bridge: Bridge, port: int, token: str) -> None:
+    expected = f"Bearer {token}".encode()
+
     class Handler(BaseHTTPRequestHandler):
         def do_POST(self):  # noqa: N802
             if self.path.split("?")[0] != "/mcp":
                 return self._send(404, b"")
+            if not hmac.compare_digest((self.headers.get("authorization") or "").encode(), expected):
+                return self._send(401, b"")
             size = int(self.headers.get("content-length") or 0)
             if size > MAX_BODY:
                 return self._send(413, b"")
@@ -146,7 +154,10 @@ def main() -> None:
     command = args.command[1:] if args.command[:1] == ["--"] else args.command
     if not command:
         ap.error("give the MCP server's command after --")
-    serve(Bridge(command), args.port)
+    token = os.environ.pop("MCP_BRIDGE_TOKEN", "")
+    if len(token) < 16:
+        ap.error("set MCP_BRIDGE_TOKEN (at least 16 characters) to the token the brokers send")
+    serve(Bridge(command), args.port, token)
 
 
 if __name__ == "__main__":

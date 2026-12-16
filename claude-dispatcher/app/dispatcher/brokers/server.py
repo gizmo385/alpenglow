@@ -124,6 +124,8 @@ def handle_rpc(state: State, broker: str, profile: Profile, run_id: str, msg: di
         tool = tools.get(name) if isinstance(name, str) and profile.brokers.allows(broker, name) else None
         if tool is None or not isinstance(args, dict):
             return _rpc_error(rid, -32602, f"no tool {name!r}")
+        if problem := check_args(tool.schema, args):
+            return _rpc_result(rid, {"content": [{"type": "text", "text": f"{name}: {problem}"}], "isError": True})
         usage, why = state.budgets.begin(run_id)
         if usage is None:
             log.warning(json.dumps({"run": run_id, "agent": profile.name, "broker": broker, "tool": name,
@@ -149,6 +151,39 @@ def handle_rpc(state: State, broker: str, profile: Profile, run_id: str, msg: di
                              "args": _logged_args(broker, args), "error": is_error, "chars": len(text)}, default=str))
         return _rpc_result(rid, {"content": [{"type": "text", "text": text}], "isError": is_error})
     return _rpc_error(rid, -32601, f"method {method!r} isn't supported")
+
+
+JSON_TYPES = {"string": (str,), "integer": (int,), "number": (int, float), "boolean": (bool,),
+              "array": (list,), "object": (dict,), "null": (type(None),)}
+
+
+def check_args(schema: dict, args: dict) -> str | None:
+    """Why ``args`` don't fit a tool's input schema, or None. Only the top
+    level, which is what a person reads on an approval card: no argument the
+    schema doesn't name (padding can push the ones that matter off a card,
+    and some servers ignore what they don't know), every required one, and
+    each one's JSON type and enum. A schema that names no properties takes
+    no arguments."""
+    props = schema.get("properties") if isinstance(schema, dict) else None
+    props = props if isinstance(props, dict) else {}
+    if unknown := sorted(set(args) - set(props)):
+        return f"unknown argument(s): {', '.join(map(str, unknown))}. It takes: {', '.join(sorted(props)) or 'none'}."
+    required = schema.get("required") if isinstance(schema, dict) else None
+    if missing := [k for k in (required if isinstance(required, list) else []) if k not in args]:
+        return f"missing argument(s): {', '.join(map(str, missing))}."
+    for key, value in args.items():
+        prop = props.get(key)
+        if not isinstance(prop, dict):
+            continue
+        kinds = prop.get("type")
+        kinds = [kinds] if isinstance(kinds, str) else kinds if isinstance(kinds, list) else []
+        allowed = tuple(t for k in kinds for t in JSON_TYPES.get(k, ()))
+        if allowed and (not isinstance(value, allowed)
+                        or (isinstance(value, bool) and bool not in allowed)):
+            return f"{key} should be {' or '.join(map(str, kinds))}."
+        if isinstance(prop.get("enum"), list) and value not in prop["enum"]:
+            return f"{key} should be one of {', '.join(json.dumps(v) for v in prop['enum'])}."
+    return None
 
 
 APPROVAL_NOTE = (" Each call waits for a person's approval on the conversation's page, up to about a minute; "
