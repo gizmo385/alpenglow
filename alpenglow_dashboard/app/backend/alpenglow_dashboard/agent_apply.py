@@ -188,23 +188,33 @@ def problems(patch: str, files: list[FilePatch]) -> list[str]:
 
 
 AGENTS_DIR = "claude-dispatcher/agents/"
+EDITABLE = re.compile(r"claude-dispatcher/agents/([a-z0-9][a-z0-9_-]{0,63})/(agent\.yaml|prompt\.md)")
+# What decides what agents may do: their sandbox, brokers and egress proxy,
+# and the Docker socket proxy. A diff here only lands through a pull request.
+SANDBOX_DIRS = ("claude-dispatcher/", "docker-proxy/")
 
 
 def agent_definitions(files: list[FilePatch]) -> list[str]:
-    """The agents whose definitions the diff changes. An agent's diff that
-    widens an agent (maybe its own) isn't applied in one click: it goes
-    through the agent editor's review, which lists the permissions it adds,
-    or through a pull request."""
-    return sorted({p[len(AGENTS_DIR):].split("/", 1)[0] for f in files for p in f.paths()
-                   if p.startswith(AGENTS_DIR) and "/" in p[len(AGENTS_DIR):]})
+    """The agents whose agent.yaml or prompt.md the diff changes, which the
+    agent editor can open with the change loaded. A diff that widens an agent
+    (maybe its own) isn't applied in one click: it goes through the editor's
+    review, which lists the permissions it adds, or through a pull request."""
+    return sorted({m.group(1) for f in files for p in f.paths() if (m := EDITABLE.fullmatch(p))})
 
 
 def definition_problems(files: list[FilePatch]) -> list[str]:
+    out = []
     names = agent_definitions(files)
-    if not names:
-        return []
-    return [f"it changes agent definitions ({', '.join(names)}): review those in the agent editor, which shows the "
-            "permissions they add, or open a pull request"]
+    if names:
+        out.append(f"it changes agent definitions ({', '.join(names)}): review those in the agent editor, which "
+                   "shows the permissions they add, or open a pull request")
+    other = sorted({p for f in files for p in f.paths()
+                    if p.startswith(SANDBOX_DIRS) and not EDITABLE.fullmatch(p)})
+    if other:
+        shown = ", ".join(other[:4]) + (f" and {len(other) - 4} more" if len(other) > 4 else "")
+        out.append(f"it changes what agents may do or how they're held ({shown}): that only lands through a "
+                   "pull request")
+    return out
 
 
 def services_for(files: list[FilePatch], root: Path) -> list[str]:

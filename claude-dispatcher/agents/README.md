@@ -25,9 +25,10 @@ dispatcher (`sudo docker compose restart dispatcher`). Image changes need
 nothing: the dispatcher builds images itself (see ../README.md).
 
 An agent with a repo copy can change these files in its copy too. Apply to
-server refuses a diff that touches `agents/`: open it in the agent editor
-from the Apply dialog to review the permissions it adds, or open a pull
-request.
+server refuses a diff that touches `agents/`: a change to an agent's
+`agent.yaml` or `prompt.md` opens in the agent editor from the Apply dialog,
+with the permissions it adds; anything else here (and the rest of
+`claude-dispatcher/`) goes through a pull request.
 
 ## agent.yaml
 

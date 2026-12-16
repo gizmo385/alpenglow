@@ -204,6 +204,24 @@ def test_apply_to_server_refuses_agent_definitions(client, checkout, dispatcher,
     assert "agent editor" in agent_apply.definition_problems(parsed)[0]
 
 
+def _new_file(path: str) -> str:
+    return f"diff --git a/{path} b/{path}\nnew file mode 100644\n--- /dev/null\n+++ b/{path}\n@@ -0,0 +1 @@\n+x\n"
+
+
+def test_apply_to_server_refuses_the_sandbox_and_shared_agent_files():
+    from alpenglow_dashboard import agent_apply
+
+    for path in ("claude-dispatcher/agents/mcp-servers.yaml", "claude-dispatcher/agents/defaults.yaml",
+                 "claude-dispatcher/agents/ops/image/Dockerfile", "claude-dispatcher/app/dispatcher/config.py",
+                 "claude-dispatcher/egress/egress-proxy.js", "claude-dispatcher/compose.yaml",
+                 "docker-proxy/profiles.yaml"):
+        parsed = agent_apply.parse(_new_file(path))
+        assert agent_apply.agent_definitions(parsed) == [], path
+        found = agent_apply.definition_problems(parsed)
+        assert len(found) == 1 and "pull request" in found[0] and path in found[0], path
+    assert agent_apply.definition_problems(agent_apply.parse(_new_file("immich/compose.yaml"))) == []
+
+
 def test_a_conversations_change_opens_in_the_editor(client, checkout, monkeypatch):
     files = agent_edit.read_files("ops")
     new = files["agent.yaml"].replace("allow: [monitors, monitor]", "allow: [monitors]")

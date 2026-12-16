@@ -250,11 +250,17 @@ live (a Caddyfile, Home Assistant's config) change at once. The page then
 says "Applied to the server's checkout as …". The agent is told in its next
 turn.
 
-There's no policy on which files it may touch: your review of the diff is
-the gate, the same as merging a pull request. The diff comes from an agent
+Apart from what decides what agents may do, your review of the diff is the
+gate, the same as merging a pull request. The diff comes from an agent
 that reads untrusted text (web pages, issues, release notes), so read it,
-above all a change to the agent sandbox (`claude-dispatcher/`), this
-dashboard, or a compose file's mounts and privileges. What it does check:
+above all a change to this dashboard or a compose file's mounts and
+privileges. What it does check:
+
+- **Not the agent sandbox.** A change to an agent's `agent.yaml` or
+  `prompt.md` goes through the agent editor (below). Anything else under
+  `claude-dispatcher/` (`agents/defaults.yaml`, `agents/mcp-servers.yaml`, an
+  agent's image, the brokers, the egress proxy, its compose file) or
+  `docker-proxy/` only lands through a pull request.
 
 - **Exactly what you read.** The dialog sends back the sha256 of the diff it
   showed; if the pending diff is any other (a newer turn), nothing happens.
@@ -299,10 +305,11 @@ place with ruamel, so comments survive. History lists the commits that
 touched the folder, with their diffs. Each save goes in the audit log
 (`agent-edit` or `agent-edit-pr`).
 
-Apply to server refuses a diff that touches `claude-dispatcher/agents/` and
-links to the editor with that conversation's change loaded
+Apply to server refuses a diff that changes an agent's `agent.yaml` or
+`prompt.md` and links to the editor with that conversation's change loaded
 (`?session=<id>`), so an agent can't widen its own permissions without that
-review.
+review. The rest of `claude-dispatcher/` and `docker-proxy/` it refuses
+outright (Commit to server, above).
 
 Code: `backend/alpenglow_dashboard/agent_edit.py`,
 `frontend/src/views/AgentEdit.tsx`, and `dispatcher/editing.py` in
