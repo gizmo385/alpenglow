@@ -162,6 +162,15 @@ NATIVE: tuple[BrokerSpec, ...] = (
                      "pause_monitor:write",
                      "resume_monitor:write", "delete_monitor:write"),
     ),
+    BrokerSpec(
+        name="keycloak", title="Keycloak", description="Clients for new services: list, read and create",
+        instructions="Keycloak, the home server's single sign-on (realm acbc.house): list its clients and read "
+                     "one, and create an OpenID Connect client for a new service, which waits for a person's "
+                     "approval. A new client's URLs must be https on the home server's domains. You never see a "
+                     "client's secret: after creating a confidential client, give the person the link to its "
+                     "Credentials tab to copy it into the service's settings themselves.",
+        tools=_tools("clients", "client", "create_client:write"),
+    ),
 )
 
 
@@ -193,7 +202,12 @@ NATIVE_BY_NAME = {b.name: b for b in NATIVE}
 def load_relayed(path: Path) -> tuple[BrokerSpec, ...]:
     """The relayed MCP servers ``path`` (mcp-servers.yaml) lists; none if it
     doesn't exist. Raises ValueError for anything malformed."""
-    raw = yaml.safe_load(path.read_text()) if path.is_file() else None
+    return load_relayed_text(path.read_text()) if path.is_file() else ()
+
+
+def load_relayed_text(text: str) -> tuple[BrokerSpec, ...]:
+    """As load_relayed, from the file's text."""
+    raw = yaml.safe_load(text)
     if raw is None:
         return ()
     if not isinstance(raw, dict):

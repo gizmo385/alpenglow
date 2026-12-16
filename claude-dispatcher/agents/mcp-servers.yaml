@@ -2,8 +2,8 @@
 # brokers/upstream.py), each a broker an agent.yaml can grant by this name:
 #
 #   brokers:
-#     keycloak:
-#       allow: ["*"]          # or some of its tools, by the names it gives them
+#     <name>:
+#       allow: [some, tools]  # by the names it gives them, or "*"
 #       approve: ["*"]        # always: every call waits for a person
 #
 # Each one runs in a container of its own next to the brokers
@@ -26,21 +26,11 @@
 #     url: http://<container>:<port>/mcp
 #     token_env: <NAME>_MCP_TOKEN   in .brokers_env, and the same in its container
 #     never: [tools, never, offered]
-
-keycloak:
-  title: Keycloak
-  description: Users, groups, sessions and login events, through its admin API
-  instructions: >-
-    Keycloak, the home server's single sign-on (realm acbc.house), through its
-    admin API: users, groups, sessions and login events.
-  # shigechika/keycloak-mcp behind the stdio bridge (../mcp/keycloak).
-  url: http://keycloak-mcp:8000/mcp
-  token_env: KEYCLOAK_MCP_TOKEN
-  never:
-    # Resets many passwords from a CSV in one call: one approval for many
-    # changes a person can't read on a card.
-    - reset_passwords_batch
-    # Takes the new password from the agent, which can reach the internet:
-    # once allowed, a prompt-injected run would hold a working login. Reset
-    # passwords in Keycloak's own console.
-    - reset_password
+#
+# Only for a server you trust with its credentials: it runs with them, and
+# every agent call reaches it once a person allows it. A service whose MCP
+# servers are all small third-party projects is usually better as a native
+# broker (agents/README.md, Adding a broker), as Keycloak is.
+#
+# None yet.
+{}

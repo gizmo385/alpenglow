@@ -69,7 +69,8 @@ services:
 
   # Credential brokers (app/dispatcher/brokers/): SigNoz, Docker (reads, and
   # start/stop/restart only with a person's approval per call), Uptime Kuma,
-  # Keycloak (relayed from keycloak-mcp below) and proving stacks (on their
+  # Keycloak's clients (creating one with a person's approval), any relayed
+  # MCP servers (agents/mcp-servers.yaml) and proving stacks (on their
   # own daemon, through proving-api below), for agents whose agent.yaml grants
   # them. Calls that wait for a person are kept in broker_actions
   # (brokers/actions.py). Its own uid, its own env file (only
@@ -110,8 +111,16 @@ services:
       # Uptime Kuma, over its Socket.IO API (brokers/uptime.py). Its login is
       # UPTIME_KUMA_USERNAME and UPTIME_KUMA_PASSWORD in .brokers_env.
       UPTIME_KUMA_URL: http://uptime_kuma:3001
-      # Relayed MCP servers (keycloak-mcp below) are listed, with their URLs,
-      # in agents/mcp-servers.yaml. The brokers hold none of their credentials.
+      # Keycloak's admin API (brokers/keycloak.py), as a service account that
+      # can only create and read clients: KEYCLOAK_CLIENT_ID and
+      # KEYCLOAK_CLIENT_SECRET in .brokers_env.
+      KEYCLOAK_URL: http://keycloak:8080
+      KEYCLOAK_REALM: acbc.house
+      KEYCLOAK_PUBLIC_URL: https://sso.acbc.house
+      # A new client's URLs must be https on these domains or their subdomains.
+      KEYCLOAK_DOMAINS: acbc.house
+      # Relayed MCP servers, if any, are listed with their URLs in
+      # agents/mcp-servers.yaml. The brokers hold none of their credentials.
     volumes:
       - ./agents:/config/agents:ro
       - /var/lib/claude-brokers:/run/brokers
@@ -127,39 +136,7 @@ services:
       - proving-api
       - brokers-upstreams
       - claude-brokers-uptime
-
-  # Keycloak's admin API as an MCP server (mcp/keycloak/Dockerfile:
-  # shigechika/keycloak-mcp behind mcp/stdio_bridge.py), for the brokers to
-  # relay as the `keycloak` broker (brokers/upstream.py). It logs in to
-  # Keycloak as a service account (client credentials), whose secret is in
-  # .keycloak_mcp_env and nowhere else; that account's realm-management roles
-  # are what any agent could ever do in Keycloak. Every call an agent makes
-  # through it waits for a person's approval. Only the brokers can reach it
-  # (brokers-upstreams is internal), and they must send the shared token
-  # (MCP_BRIDGE_TOKEN here, KEYCLOAK_MCP_TOKEN in .brokers_env); it reaches
-  # Keycloak, and only Keycloak, over claude-keycloak-mcp.
-  keycloak-mcp:
-    build:
-      context: ./mcp
-      dockerfile: keycloak/Dockerfile
-    container_name: keycloak-mcp
-    restart: unless-stopped
-    env_file:
-      - path: .keycloak_mcp_env
-        required: true
-    environment:
-      KEYCLOAK_URL: http://keycloak:8080
-      KEYCLOAK_REALM: acbc.house
-    read_only: true
-    tmpfs:
-      - /tmp
-    cap_drop: [ALL]
-    security_opt: [no-new-privileges]
-    mem_limit: 256m
-    pids_limit: 64
-    networks:
-      - brokers-upstreams
-      - claude-keycloak-mcp
+      - claude-brokers-keycloak
 
   # The brokers' way to the proving daemon: the rootless Docker the proving
   # user runs (../proving/README.md), where proving stacks live. It runs as
@@ -262,7 +239,7 @@ networks:
   proving-api:
     name: proving-api
     internal: true
-  # Only the brokers and the MCP servers they relay (keycloak-mcp).
+  # Only the brokers and the MCP servers they relay (agents/mcp-servers.yaml).
   brokers-upstreams:
     name: brokers-upstreams
     internal: true
@@ -270,10 +247,7 @@ networks:
   # Create it once: docker network create --internal claude-brokers-uptime
   claude-brokers-uptime:
     external: true
-  # Only keycloak-mcp and Keycloak (../keycloak/compose.yaml joins it), so
-  # the MCP server, which holds Keycloak admin credentials, reaches Keycloak
-  # and nothing else: not the internet, not the services on caddy, and none
-  # of them can reach it.
+  # Only the brokers and Keycloak, for its admin API.
   # ../keycloak/compose.yaml creates it: start Keycloak first.
-  claude-keycloak-mcp:
+  claude-brokers-keycloak:
     external: true

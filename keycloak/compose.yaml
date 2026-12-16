@@ -16,9 +16,9 @@ services:
     networks:
       - caddy
       - postgres
-      # The Claude agents' keycloak-mcp (claude-dispatcher/compose.yaml)
-      # reaches the admin API over this network, and only over this one.
-      - claude-keycloak-mcp
+      # The Claude agents' brokers (claude-dispatcher/compose.yaml) create
+      # and read clients over the admin API on this network.
+      - claude-brokers-keycloak
     labels:
       caddy_0: "*.acbc.house"
       caddy_0.@keycloak.host: "sso.acbc.house"
@@ -39,8 +39,8 @@ networks:
     external: true
   postgres:
     external: true
-  # Only Keycloak and the Claude agents' keycloak-mcp, which joins it as
-  # external: created here, so start Keycloak before the dispatcher.
-  claude-keycloak-mcp:
-    name: claude-keycloak-mcp
+  # Only Keycloak and the Claude agents' brokers, which join it as external:
+  # created here, so start Keycloak before the dispatcher.
+  claude-brokers-keycloak:
+    name: claude-brokers-keycloak
     internal: true

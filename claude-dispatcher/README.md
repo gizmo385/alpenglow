@@ -172,7 +172,7 @@ daemon, Uptime Kuma, Keycloak. The **brokers** service
 (`app/dispatcher/brokers/`) holds that access and offers a few narrow actions
 as MCP tools; an agent's `brokers:` grant says which, and over what
 (agents/README.md). Whatever changes the server (start, stop or restart a
-container, change a monitor) and every Keycloak call waits for a person's
+container, change a monitor, create a Keycloak client) waits for a person's
 yes on each call: see [Actions](#actions).
 
 How a job reaches them, and what stops it doing more:
@@ -251,7 +251,7 @@ have three actions waiting at once; more are refused, so cards don't pile
 up to be allowed by habit. When an allowed call fails, the database and
 Discord record only "failed"; why goes to the conversation.
 
-### Relayed MCP servers (Keycloak)
+### Relayed MCP servers
 
 A third-party MCP server can be offered as a broker
 (`app/dispatcher/brokers/upstream.py`). It runs in a container of its own,
@@ -265,15 +265,10 @@ lists the server's tools (narrowed by the grant's `allow`, minus any in its
 `never` list) and relays calls, with the usual token, grant, budget,
 redaction and untrusted label, and every call is an action, reads included.
 
-`keycloak-mcp` (`mcp/keycloak/Dockerfile`,
-[shigechika/keycloak-mcp](https://github.com/shigechika/keycloak-mcp)) is the
-first: Keycloak's admin API through a service account with client
-credentials. It reaches Keycloak over `claude-keycloak-mcp`, an internal
-network only it and Keycloak share, so it has no way to the internet and
-no service on `caddy` can reach it. `reset_password` is never offered: it
-takes the new password from the agent, which can reach the internet. That account's realm-management roles are the most any agent
-can ever do there, so give it only what you'd approve (see
-`keycloak_mcp.env.example`). Adding another server needs no code: an entry in
+None is relayed today: a server runs with its credentials, so it has to be
+one you'd trust with them, and the Keycloak MCP servers around are all small
+one-person projects, so Keycloak is a native broker instead (below). Adding
+a server needs no code: an entry in
 `agents/mcp-servers.yaml` (its name, title, URL, token and tools never to
 offer), its container in `compose.yaml` on `brokers-upstreams`, and a grant
 in an agent's `agent.yaml`.
@@ -286,6 +281,26 @@ from agents with private reads that don't ask, even approved), or neither. Confi
 /brokers/catalogue` (the agent editor's list of what can be granted) all
 read it. agents/README.md, "Adding a broker", has the steps for a native
 one.
+
+### Keycloak
+
+The keycloak broker (`app/dispatcher/brokers/keycloak.py`) sets up logins for
+new services: it lists the realm's clients and reads one (never a secret),
+and creates an OpenID Connect client, which is an action. A new client has a
+fixed shape: the standard browser login only, PKCE if it's public, the
+realm's default client scopes, and URLs that must be https on
+`KEYCLOAK_DOMAINS` (acbc.house), so an agent can't send a login anywhere
+else. A confidential client's secret never reaches the agent: it gives the
+person a link to the client's Credentials tab to copy it from.
+
+It calls Keycloak itself, as a service account with only realm-management's
+`create-client` and `view-clients`, over `claude-brokers-keycloak`, an
+internal network only the brokers and Keycloak share. It creates clients
+through Keycloak's client registration service, which is what
+`create-client` allows; the admin API's own create would need
+`manage-clients`, which could change or delete any client. Checked against
+Keycloak 26.8.2: the account can create and read clients, and changing or
+deleting a client, reading its secret or listing users all come back 403.
 
 ### Uptime Kuma
 
@@ -354,16 +369,26 @@ For Uptime Kuma and Keycloak:
 
 ```sh
 sudo docker network create --internal claude-brokers-uptime   # then restart uptime_kuma
-cp keycloak_mcp.env.example .keycloak_mcp_env && chmod 600 .keycloak_mcp_env
-(cd ../keycloak && sudo docker compose up -d)   # creates claude-keycloak-mcp; before the dispatcher
+(cd ../keycloak && sudo docker compose up -d)   # creates claude-brokers-keycloak; before the dispatcher
 ```
 
-Put Uptime Kuma's login and TOTP secret in `.brokers_env`. In Keycloak's
-`acbc.house` realm, create a confidential client with only service accounts
-on, give its service account the realm-management roles agents may use, and
-put its id and secret in `.keycloak_mcp_env`. Generate a token
-(`openssl rand -hex 32`) and put it in both files, as `MCP_BRIDGE_TOKEN` and
-`KEYCLOAK_MCP_TOKEN`.
+Put Uptime Kuma's login in `.brokers_env` (and its TOTP secret, if its
+two-factor is on). In Keycloak's `acbc.house` realm, create the brokers'
+client (`claude-brokers`):
+
+1. Clients, Create client: Client authentication on, and of the
+   authentication flows only Service accounts roles.
+2. Its Service account roles tab: assign `create-client` and `view-clients`
+   from `realm-management`, nothing else.
+3. Its Client scopes tab: add `kc-admin-api` as Default (Keycloak 26.8.2's
+   admin API refuses tokens without it).
+4. Its Credentials tab: copy the secret into `.brokers_env` as
+   `KEYCLOAK_CLIENT_SECRET`.
+
+For services that read group names (for admin rights, say), make the
+realm's `groups` client scope a default one (Client scopes, set its type
+to Default), so every new client gets the claim: Keycloak's registration
+policy won't let the broker add the mapper itself.
 
 ## Models
 

@@ -52,7 +52,7 @@ from .. import config as config_mod
 from ..broker_specs import Registry
 from ..config import SENSITIVE_TOOLS, Config, Profile
 from . import actions as actions_mod
-from . import docker_read, policy, proving, signoz, tokens, upstream, uptime
+from . import docker_read, keycloak, policy, proving, signoz, tokens, upstream, uptime
 
 log = logging.getLogger("brokers")
 
@@ -241,7 +241,8 @@ def instructions(state: State, broker: str) -> str:
 
 # The native brokers' code: name -> tools(Tool, ToolError). A relayed MCP
 # server needs none (upstream.py); broker_specs.py lists both.
-MAKERS = {"signoz": signoz.tools, "docker": docker_read.tools, "proving": proving.tools, "uptime": uptime.tools}
+MAKERS = {"signoz": signoz.tools, "docker": docker_read.tools, "proving": proving.tools, "uptime": uptime.tools,
+          "keycloak": keycloak.tools}
 
 # Which brokers this process serves (BROKERS, comma-separated; empty: every
 # one the registry has).

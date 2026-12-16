@@ -1,8 +1,8 @@
-"""Relayed MCP servers: a third-party MCP server (Keycloak's, say) offered to
+"""Relayed MCP servers: a third-party MCP server offered to
 agents as a broker, with its credentials kept away from them.
 
 The server runs in a container of its own next to the brokers
-(``compose.yaml``, ``keycloak-mcp``), holding its own credentials, on a
+(``compose.yaml``), holding its own credentials, on a
 network only the brokers share with it. The brokers speak to it over MCP's
 streamable HTTP transport; a server that only speaks stdio gets
 ``mcp/stdio_bridge.py`` in front of it. Agents reach it the way they reach

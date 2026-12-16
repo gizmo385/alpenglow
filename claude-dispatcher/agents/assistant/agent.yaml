@@ -55,13 +55,13 @@ inputs:
 # (brokers/proving.py, ../../proving/README.md). Only its own stacks, only
 # within the proving rules, and the proving firewall keeps them off the LAN.
 #
-# Uptime Kuma, Keycloak and starting/stopping containers: actions
+# Uptime Kuma, Keycloak clients and starting/stopping containers: actions
 # (app/dispatcher/brokers/actions.py). Each call of a tool in `approve` holds
 # until a person taps Allow or Keep blocked on the run page or in Discord, so
 # nothing changes, and nothing private is read, on this agent's say-so alone.
 # Write tools have to be listed in `approve`; a relayed MCP server's tools
-# (keycloak) always are. This agent has web access, so it may only read
-# something private (Keycloak's users, a container's logs) behind a yes too.
+# always are. This agent has web access, so it may only read something
+# private (a container's logs) behind a yes too.
 brokers:
   proving:
     allow: [up, ps, logs, restart, down]
@@ -77,11 +77,12 @@ brokers:
     allow: [containers, start, stop, restart]
     containers: ["*"]
     approve: [start, stop, restart]
-  # Keycloak's admin API (mcp/keycloak, relayed by brokers/upstream.py), as
-  # its service account's roles allow. Every call asks, reads included.
+  # Keycloak's clients (brokers/keycloak.py): read freely (no secrets, no
+  # users), and create one for a new service with a person's yes. Its
+  # service account can create and read clients, nothing else.
   keycloak:
-    allow: ["*"]
-    approve: ["*"]
+    allow: [clients, client, create_client]
+    approve: [create_client]
 
 # Mentions of the Discord bot (`@bot why did ...`) come here when the router
 # picks this agent (app/dispatcher/router.py). `when` and `examples` are how it
@@ -92,8 +93,8 @@ routing:
     files, config, which services exist and how they connect), and changes
     to that repo: adding or changing a service, fixing config, pinning a
     version, writing a script. Also trying a new service out in a throwaway
-    proving stack, adding or changing Uptime Kuma monitors, Keycloak users
-    and groups, and starting, stopping or restarting a container (each with
+    proving stack, adding or changing Uptime Kuma monitors, creating a
+    Keycloak client for a service's login, and starting, stopping or restarting a container (each with
     a person's approval). Every request to change something goes here, including a
     container's limits, restart policy, networks or exposure. Not for what
     happened on the running server (logs, restarts, errors) or for rating an
@@ -110,5 +111,5 @@ routing:
     - is vikunja exposed to the internet or only on the tailnet?
     - how does pihole get its upstream DNS servers in our config?
     - add an uptime monitor for the new linkwarden
-    - disable the keycloak user bob and log out his sessions
+    - create a keycloak client for audiobookshelf
     - restart the freshrss container

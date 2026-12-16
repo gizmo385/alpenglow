@@ -1,6 +1,6 @@
 """Broker calls that wait for a person (brokers/actions.py), and the brokers
-that need them: container writes, Uptime Kuma and relayed MCP servers
-(Keycloak)."""
+that need them: container writes, Uptime Kuma, Keycloak clients and relayed
+MCP servers."""
 
 from __future__ import annotations
 
@@ -15,12 +15,27 @@ from pathlib import Path
 import httpx
 import pytest
 from fastapi.testclient import TestClient
+from test_brokers import CONTAINERS, SECRET, Runs
 
 from dispatcher import broker_specs, config
-from dispatcher.brokers import actions, docker_read, policy, server, tokens, upstream, uptime
-from dispatcher.config import Brokers, Config, DockerGrant, Profile, UpstreamGrant, UptimeGrant
+from dispatcher.brokers import (
+    actions,
+    docker_read,
+    policy,
+    server,
+    tokens,
+    upstream,
+    uptime,
+)
+from dispatcher.config import (
+    Brokers,
+    Config,
+    DockerGrant,
+    Profile,
+    UpstreamGrant,
+    UptimeGrant,
+)
 from dispatcher.jobs import command, container_options
-from test_brokers import CONTAINERS, SECRET, Runs
 
 
 @pytest.fixture
@@ -47,8 +62,16 @@ def docker_calls(monkeypatch):
 # ── grants ──────────────────────────────────────────────────────────────────
 
 
-KEYCLOAK_SPEC = broker_specs.load_relayed(Path(__file__).resolve().parents[2] / "agents" / "mcp-servers.yaml")[0]
-REGISTRY = broker_specs.Registry(relayed=(KEYCLOAK_SPEC,))
+# A relayed MCP server, as agents/mcp-servers.yaml would list it.
+WIKI_SPEC = broker_specs.load_relayed_text("""
+wiki:
+  title: Wiki
+  instructions: The home wiki's pages and users.
+  url: http://wiki-mcp:8000/mcp
+  token_env: WIKI_MCP_TOKEN
+  never: [reset_passwords_batch]
+""")[0]
+REGISTRY = broker_specs.Registry(relayed=(WIKI_SPEC,))
 
 
 def load(tmp_path, text: str) -> Profile:
@@ -80,15 +103,15 @@ def test_approvals_need_a_conversation(tmp_path):
 
 
 def test_a_relayed_server_always_asks(tmp_path):
-    p = load(tmp_path, SESSION + 'brokers: {keycloak: {allow: ["*"]}}')
-    assert p.brokers.keycloak == UpstreamGrant(("*",), ("*",))
-    assert p.brokers.allows("keycloak", "get_user") and p.brokers.needs_approval("keycloak", "get_user")
+    p = load(tmp_path, SESSION + 'brokers: {wiki: {allow: ["*"]}}')
+    assert p.brokers.wiki == UpstreamGrant(("*",), ("*",))
+    assert p.brokers.allows("wiki", "get_user") and p.brokers.needs_approval("wiki", "get_user")
     with pytest.raises(ValueError, match='it must be \\["\\*"\\]'):
-        load(tmp_path, SESSION + 'brokers: {keycloak: {allow: ["*"], approve: [search_users]}}')
+        load(tmp_path, SESSION + 'brokers: {wiki: {allow: ["*"], approve: [search_users]}}')
     with pytest.raises(ValueError, match="not both"):
-        load(tmp_path, SESSION + 'brokers: {keycloak: {allow: ["*", get_user]}}')
-    narrow = load(tmp_path, SESSION + "brokers: {keycloak: {allow: [search_users]}}")
-    assert narrow.brokers.allows("keycloak", "search_users") and not narrow.brokers.allows("keycloak", "logout_user")
+        load(tmp_path, SESSION + 'brokers: {wiki: {allow: ["*", get_user]}}')
+    narrow = load(tmp_path, SESSION + "brokers: {wiki: {allow: [search_users]}}")
+    assert narrow.brokers.allows("wiki", "search_users") and not narrow.brokers.allows("wiki", "logout_user")
 
 
 def test_private_reads_on_an_agent_that_can_send_things_out_must_ask(tmp_path):
@@ -117,7 +140,8 @@ def test_the_real_agents_load():
     a, o = cfg.profiles["assistant"], cfg.profiles["ops"]
     assert a.brokers.names == ("docker", "proving", "uptime", "keycloak")
     assert a.brokers.free_sensitive == () and a.approvals
-    assert "keycloak.*" in a.brokers.gated and "docker.restart" in a.brokers.gated
+    assert "keycloak.create_client" in a.brokers.gated and "docker.restart" in a.brokers.gated
+    assert not a.brokers.needs_approval("keycloak", "clients") and not a.brokers.relayed_names
     assert not a.brokers.needs_approval("uptime", "monitors") and a.brokers.needs_approval("uptime", "edit_monitor")
     assert o.brokers.gated == ("docker.start", "docker.stop", "docker.restart")
     assert not o.brokers.allows("uptime", "edit_monitor") and o.brokers.allows("uptime", "monitors")
@@ -125,10 +149,10 @@ def test_the_real_agents_load():
 
 def test_the_job_is_told_to_wait_and_a_relayed_server_is_allowed_whole():
     p = Profile(name="assistant", sessions=True, brokers=Brokers(
-        keycloak=UpstreamGrant(("*",)), docker=DockerGrant(("containers", "restart"), ("*",), approve=("restart",))))
+        wiki=UpstreamGrant(("*",)), docker=DockerGrant(("containers", "restart"), ("*",), approve=("restart",))))
     cmd = command(p, broker_token="t")
     allowed = cmd[cmd.index("--allowedTools") + 1].split(",")
-    assert "mcp__keycloak" in allowed and "mcp__docker__restart" in allowed
+    assert "mcp__wiki" in allowed and "mcp__docker__restart" in allowed
     assert container_options(p, "t", "img")["environment"]["MCP_TOOL_TIMEOUT"] == "100000"
     assert "MCP_TOOL_TIMEOUT" not in container_options(Profile(name="x"), "t", "img")["environment"]
     # Its proxy relays every broker it has (egress-proxy.js only takes [a-z]+ names).
@@ -518,18 +542,18 @@ class FakeServer:
         return httpx.Response(200, text=body, headers={"content-type": "text/event-stream", **(headers or {})})
 
 
-KEYCLOAK = Profile(name="assistant", sessions=True, manual=True,
-                   brokers=Brokers(keycloak=UpstreamGrant(("search_users", "logout_user"))))
+WIKI = Profile(name="assistant", sessions=True, manual=True,
+                   brokers=Brokers(wiki=UpstreamGrant(("search_users", "logout_user"))))
 
 
-def relayed(fake: FakeServer, profile=KEYCLOAK, wait=5.0):
+def relayed(fake: FakeServer, profile=WIKI, wait=5.0):
     acts = actions.Actions(actions.MemoryActionLog(), wait_seconds=wait)
     runs = Runs()
     runs.rows[RUN] = ("running", profile.name)
-    kc = upstream.UpstreamTools(KEYCLOAK_SPEC, server.Tool, server.ToolError,
+    kc = upstream.UpstreamTools(WIKI_SPEC, server.Tool, server.ToolError,
                                 client=upstream.Client("http://kc/mcp", transport=httpx.MockTransport(fake)))
     st = server.State(cfg=Config(profiles={profile.name: profile}, registry=REGISTRY), secret=SECRET, run_lookup=runs,
-                      brokers={"keycloak": kc}, budgets=policy.Budgets(), actions=acts)
+                      brokers={"wiki": kc}, budgets=policy.Budgets(), actions=acts)
     return TestClient(server.create_app(st)), acts
 
 
@@ -537,17 +561,17 @@ def test_a_relayed_servers_tools_narrowed_to_the_grant():
     fake = FakeServer()
     c, _ = relayed(fake)
     with c:
-        h = agent_headers(KEYCLOAK)
-        init = c.post("/broker/keycloak/mcp", json={"jsonrpc": "2.0", "id": 1, "method": "initialize"}, headers=h)
+        h = agent_headers(WIKI)
+        init = c.post("/broker/wiki/mcp", json={"jsonrpc": "2.0", "id": 1, "method": "initialize"}, headers=h)
         assert "every call, reads included, waits" in init.json()["result"]["instructions"].lower()
-        listed = c.post("/broker/keycloak/mcp", json={"jsonrpc": "2.0", "id": 2, "method": "tools/list"},
+        listed = c.post("/broker/wiki/mcp", json={"jsonrpc": "2.0", "id": 2, "method": "tools/list"},
                         headers=h).json()["result"]["tools"]
     assert [t["name"] for t in listed] == ["search_users", "logout_user"]
     assert all("approval" in t["description"] for t in listed)
-    everything = Profile(name="assistant", sessions=True, brokers=Brokers(keycloak=UpstreamGrant(("*",))))
+    everything = Profile(name="assistant", sessions=True, brokers=Brokers(wiki=UpstreamGrant(("*",))))
     c, _ = relayed(FakeServer(), everything)
     with c:
-        listed = c.post("/broker/keycloak/mcp", json={"jsonrpc": "2.0", "id": 2, "method": "tools/list"},
+        listed = c.post("/broker/wiki/mcp", json={"jsonrpc": "2.0", "id": 2, "method": "tools/list"},
                         headers=agent_headers(everything)).json()["result"]["tools"]
     # A bulk change from a file never gets through, whatever the grant says.
     assert [t["name"] for t in listed] == ["search_users", "logout_user"]
@@ -559,7 +583,7 @@ def test_every_relayed_call_asks_and_its_answer_is_redacted():
     with c:
         msg = {"jsonrpc": "2.0", "id": 1, "method": "tools/call",
                "params": {"name": "search_users", "arguments": {"query": "bob"}}}
-        res = c.post("/broker/keycloak/mcp", json=msg, headers=agent_headers(KEYCLOAK)).json()["result"]
+        res = c.post("/broker/wiki/mcp", json=msg, headers=agent_headers(WIKI)).json()["result"]
         assert res["isError"] and "still waiting" in res["content"][0]["text"]
         assert not any(m == "tools/call" for m, _ in fake.seen)
         row = acts.of_runs([RUN])[0]
@@ -686,10 +710,12 @@ def test_answering_an_action_from_its_conversation(tmp_path):
     import asyncio
     import dataclasses
 
+    from test_dispatcher import SECRET as WEBHOOK
+    from test_dispatcher import make
+
     from dispatcher.jobs import JobResult
     from dispatcher.main import create_app
     from dispatcher.sessions import SessionFiles
-    from test_dispatcher import SECRET as WEBHOOK, make
 
     d, _, r = make(manual=True, sessions=True)
     d.sessions = SessionFiles(tmp_path / "sessions")
@@ -758,17 +784,19 @@ def test_answering_an_action_from_its_conversation(tmp_path):
 
 def test_the_catalogue_says_what_each_tool_is():
     cat = {b["name"]: b for b in REGISTRY.catalogue()}
-    assert list(cat) == ["signoz", "docker", "proving", "uptime", "keycloak"]
+    assert list(cat) == ["signoz", "docker", "proving", "uptime", "keycloak", "wiki"]
     assert cat["docker"] == {"name": "docker", "title": "Docker",
                              "description": "Containers: list, inspect, logs, start, stop and restart",
                              "tools": ["containers", "inspect", "logs", "start", "stop", "restart"],
                              "writeTools": ["restart", "start", "stop"], "sensitiveTools": ["inspect", "logs"],
                              "outboundTools": [], "relayed": False, "scope": "containers"}
     assert cat["uptime"]["outboundTools"] == ["add_monitor", "edit_monitor"]
-    assert cat["keycloak"]["relayed"] and cat["keycloak"]["tools"] == ["*"] and cat["keycloak"]["title"] == "Keycloak"
-    assert "every call, reads included, waits" in KEYCLOAK_SPEC.instructions.lower()
-    assert KEYCLOAK_SPEC.never == {"reset_passwords_batch", "reset_password"}
-    assert KEYCLOAK_SPEC.token_env == "KEYCLOAK_MCP_TOKEN"
+    assert cat["keycloak"]["writeTools"] == ["create_client"] and not cat["keycloak"]["relayed"]
+    assert cat["wiki"]["relayed"] and cat["wiki"]["tools"] == ["*"] and cat["wiki"]["title"] == "Wiki"
+    assert "every call, reads included, waits" in WIKI_SPEC.instructions.lower()
+    assert WIKI_SPEC.never == {"reset_passwords_batch"} and WIKI_SPEC.token_env == "WIKI_MCP_TOKEN"
+    # The repo lists none now; the file still loads.
+    assert broker_specs.load_relayed(Path(__file__).resolve().parents[2] / "agents" / "mcp-servers.yaml") == ()
 
 
 def test_a_new_relayed_server_is_config_only(tmp_path):
@@ -802,3 +830,149 @@ def test_a_grant_for_a_broker_that_doesnt_exist(tmp_path):
         load(tmp_path, SESSION + "brokers: {grafana: {allow: [x]}}")
     with pytest.raises(ValueError, match="proving asks a person for links itself"):
         load(tmp_path, SESSION + "brokers: {proving: {allow: [up], approve: [up]}}")
+
+
+# ── Keycloak clients ────────────────────────────────────────────────────────
+
+
+class FakeKeycloak:
+    """Keycloak's token endpoint and the bits of its admin API the broker
+    uses."""
+
+    def __init__(self):
+        self.clients = [
+            {"id": "u-acct", "clientId": "account", "enabled": True},
+            {"id": "u-immich", "clientId": "immich", "name": "Immich", "enabled": True, "publicClient": False,
+             "rootUrl": "https://photos.acbc.house", "redirectUris": ["https://photos.acbc.house/*"],
+             "secret": "s3cret-s3cret", "attributes": {"post.logout.redirect.uris": "+"},
+             "protocolMappers": [{"name": "groups"}]},
+        ]
+        self.created, self.tokens, self.strict = [], 0, False
+
+    def __call__(self, request: httpx.Request):
+        path = request.url.path
+        if path == "/realms/acbc.house/protocol/openid-connect/token":
+            self.tokens += 1
+            form = dict(x.split("=") for x in request.content.decode().split("&"))
+            if form.get("client_secret") != "brokers-secret":
+                return httpx.Response(401)
+            return httpx.Response(200, json={"access_token": "tok", "expires_in": 300})
+        if request.headers.get("authorization") != "Bearer tok":
+            return httpx.Response(401)
+        if path == "/admin/realms/acbc.house/clients" and request.method == "GET":
+            want = request.url.params.get("clientId")
+            return httpx.Response(200, json=[c for c in self.clients if want in (None, c["clientId"])])
+        if path == "/realms/acbc.house/clients-registrations/default" and request.method == "POST":
+            body = json.loads(request.content)
+            if self.strict:
+                return httpx.Response(403, json={"error": "insufficient_scope", "error_description":
+                                                 "Policy 'Allowed Protocol Mapper Types' rejected request to "
+                                                 "client-registration service. Details: ProtocolMapper type not "
+                                                 "allowed"})
+            self.created.append(body)
+            self.clients.append({**body, "id": "u-new"})
+            return httpx.Response(201, json={**body, "id": "u-new", "secret": "new-s3cret-value",
+                                             "registrationAccessToken": "rat-value"})
+        return httpx.Response(404)
+
+
+KC_AGENT = Profile(name="assistant", sessions=True,
+                   brokers=Brokers(keycloak=UptimeGrant(("clients", "client", "create_client"), ("create_client",))))
+
+
+def keycloak_tools(fake: FakeKeycloak):
+    from dispatcher.brokers import keycloak
+
+    kc = keycloak.Admin("http://keycloak:8080", "acbc.house", "claude-brokers", "brokers-secret",
+                        transport=httpx.MockTransport(fake))
+    return {t.name: t for t in keycloak.tools(server.Tool, server.ToolError, connect=lambda: kc)}
+
+
+def test_keycloak_reads_never_show_a_secret():
+    fake = FakeKeycloak()
+    t = keycloak_tools(fake)
+    listing = t["clients"].run(KC_AGENT, {})
+    assert "immich\tImmich\tconfidential\tenabled\thttps://photos.acbc.house" in listing
+    assert "account" not in listing  # Keycloak's own
+    one = json.loads(t["client"].run(KC_AGENT, {"client_id": "immich"}))
+    assert "secret" not in one and "s3cret" not in json.dumps(one) and one["protocolMappers"] == ["groups"]
+    assert one["console"].endswith("/admin/master/console/#/acbc.house/clients/u-immich/settings")
+    with pytest.raises(server.ToolError, match="no client 'nope'"):
+        t["client"].run(KC_AGENT, {"client_id": "nope"})
+    assert fake.tokens == 0 or fake.tokens >= 1  # each Admin keeps its token
+
+
+def test_creating_a_keycloak_client():
+    fake = FakeKeycloak()
+    t = keycloak_tools(fake)
+    args = {"client_id": "audiobookshelf", "name": "Audiobookshelf", "root_url": "https://abs.acbc.house",
+            "redirect_uris": ["https://abs.acbc.house/auth/openid/callback", "https://abs.acbc.house/*"]}
+    assert t["create_client"].describe(args) == \
+        'Create the confidential Keycloak client "audiobookshelf" for https://abs.acbc.house'
+    out = t["create_client"].run(KC_AGENT, args)
+    assert "Credentials tab" in out and "/clients/u-new/credentials" in out
+    assert "new-s3cret" not in out and "rat-value" not in out  # Keycloak's answer holds both
+    new = fake.created[0]
+    assert (new["clientId"], new["publicClient"], new["standardFlowEnabled"], new["directAccessGrantsEnabled"],
+            new["serviceAccountsEnabled"], new["implicitFlowEnabled"]) == ("audiobookshelf", False, True, False,
+                                                                          False, False)
+    assert "protocolMappers" not in new  # Keycloak's registration policy refuses most; the realm's scopes add them
+    with pytest.raises(server.ToolError, match="already a client 'audiobookshelf'"):
+        t["create_client"].run(KC_AGENT, args)
+    public = t["create_client"].run(KC_AGENT, {"client_id": "spa", "root_url": "https://spa.acbc.house",
+                                               "redirect_uris": ["https://spa.acbc.house/"], "public": True})
+    assert "PKCE" in public and fake.created[-1]["attributes"]["pkce.code.challenge.method"] == "S256"
+    assert "unknown argument(s): groups_claim" in server.check_args(t["create_client"].schema,
+                                                                     {**args, "groups_claim": True})
+    fake.strict = True
+    with pytest.raises(server.ToolError, match="didn't create it \\(403: Policy"):
+        t["create_client"].run(KC_AGENT, {**args, "client_id": "other"})
+
+
+@pytest.mark.parametrize("bad", [
+    {"redirect_uris": ["https://evil.example/cb"]},
+    {"redirect_uris": ["http://abs.acbc.house/cb"]},
+    {"redirect_uris": ["https://acbc.house.evil.example/cb"]},
+    {"redirect_uris": ["*"]},
+    {"redirect_uris": ["https://*.acbc.house/cb"]},
+    {"redirect_uris": ["https://user@abs.acbc.house/cb"]},
+    {"redirect_uris": []},
+    {"root_url": "https://evil.example"},
+    {"web_origins": ["https://evil.example"]},
+    {"client_id": "Bad Name"},
+])
+def test_a_keycloak_client_only_points_at_the_home_server(bad):
+    fake = FakeKeycloak()
+    args = {"client_id": "abs", "root_url": "https://abs.acbc.house", "redirect_uris": ["https://abs.acbc.house/*"],
+            **bad}
+    with pytest.raises(server.ToolError):
+        keycloak_tools(fake)["create_client"].run(KC_AGENT, args)
+    assert fake.created == []
+
+
+def test_creating_a_client_waits_for_a_person():
+    from dispatcher.brokers import keycloak
+
+    fake = FakeKeycloak()
+    acts = actions.Actions(actions.MemoryActionLog(), wait_seconds=0.05)
+    runs = Runs()
+    runs.rows[RUN] = ("running", KC_AGENT.name)
+    kc = keycloak.Admin("http://keycloak:8080", "acbc.house", "claude-brokers", "brokers-secret",
+                        transport=httpx.MockTransport(fake))
+    tools = {t.name: t for t in keycloak.tools(server.Tool, server.ToolError, connect=lambda: kc)}
+    st = server.State(cfg=Config(profiles={KC_AGENT.name: KC_AGENT}, registry=REGISTRY), secret=SECRET,
+                      run_lookup=runs, brokers={"keycloak": tools}, budgets=policy.Budgets(), actions=acts)
+    with TestClient(server.create_app(st)) as c:
+        h = agent_headers(KC_AGENT)
+        listed = mcp_call_raw(c, "keycloak", "clients", {}, h)
+        assert not listed["isError"] and "immich" in listed["content"][0]["text"]
+        held = mcp_call_raw(c, "keycloak", "create_client", {"client_id": "abs", "root_url": "https://abs.acbc.house",
+                                                             "redirect_uris": ["https://abs.acbc.house/*"]}, h)
+        assert held["isError"] and "still waiting" in held["content"][0]["text"] and fake.created == []
+        out = c.post("/actions/1/answer", json={"answer": "allow", "by": "Chris"}, headers=DISPATCHER).json()
+    assert "Created the confidential client abs" in out["result"] and fake.created[0]["clientId"] == "abs"
+
+
+def mcp_call_raw(c, broker, tool, args, headers):
+    msg = {"jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": {"name": tool, "arguments": args}}
+    return c.post(f"/broker/{broker}/mcp", json=msg, headers=headers).json()["result"]

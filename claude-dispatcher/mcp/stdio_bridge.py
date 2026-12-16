@@ -5,7 +5,7 @@ Many MCP servers only speak stdio: the client starts them and talks
 JSON-RPC over their stdin and stdout. The brokers don't start programs, so a
 server like that runs in its own container behind this bridge:
 
-    python stdio_bridge.py --port 8000 -- keycloak-mcp
+    python stdio_bridge.py --port 8000 -- some-mcp-server
 
 It starts the command once, keeps it running, and answers ``POST /mcp`` with
 one JSON-RPC message in and its answer out, as JSON (MCP's streamable HTTP
