@@ -59,20 +59,13 @@ brokers:                             # credential brokers (../README.md#brokers)
     # metrics: ["container.*"]       # with metric_names or metrics in allow: which metrics
     max_hours: 24                    # how far back one query may reach
   docker:
-    allow: [containers, logs]        # of containers, inspect, logs, start, stop, restart; required
+    allow: [containers, logs]        # of containers, inspect, logs; required
     containers: ["immich*"]          # required; same "*" rule
     log_lines: 300                   # the most lines one call returns
-    # approve: [restart]             # tools that wait for a person on each call (Actions below);
-                                     # start, stop and restart must be listed
+    # approve: [logs]                # tools that wait for a person on each call (Actions below)
   # uptime:                          # Uptime Kuma's monitors
   #   allow: [monitors, monitor, add_monitor, edit_monitor, pause_monitor, resume_monitor, delete_monitor]
   #   approve: [add_monitor, edit_monitor, pause_monitor, resume_monitor, delete_monitor]  # every write
-  # keycloak:                        # Keycloak's clients, for new services' logins
-  #   allow: [clients, client, create_client]
-  #   approve: [create_client]       # a write: must be listed
-  # <relayed>:                       # a relayed MCP server (Relayed servers below)
-  #   allow: ["*"]                   # its tools by name, or "*"
-  #   approve: ["*"]                 # always: every call waits for a person
   # proving:                         # proving stacks; not with signoz or docker (see Brokers)
   #   allow: [up, ps, logs, restart, down]
   #   max_stacks: 3                  # how many it may have at once (1-10)
@@ -112,7 +105,7 @@ after changing a block.
 ## Brokers
 
 `brokers:` gives an agent tools for things it can't reach itself: `signoz`,
-`docker`, `uptime`, `keycloak` and `proving` (below). Each grant says three
+`docker`, `uptime` and `proving` (below). Each grant says three
 things:
 
 - **which tools** (`allow`): SigNoz has `services` (which services logged in a
@@ -120,10 +113,9 @@ things:
   metric summarised over a window: min, avg, max and when, last, and a short
   series per group); Docker has `containers` (list),
   `inspect` (state, health, restarts, image, mounts; never the environment),
-  `logs`, and `start`, `stop` and `restart`; Uptime Kuma has `monitors`,
+  and `logs`; Uptime Kuma has `monitors`,
   `monitor`, and `add_monitor`, `edit_monitor`, `pause_monitor`,
-  `resume_monitor` and `delete_monitor`; Keycloak has `clients`, `client`
-  and `create_client`; a relayed server has whatever tools it lists. Tools left out aren't listed to the agent, are refused by the
+  `resume_monitor` and `delete_monitor`. Tools left out aren't listed to the agent, are refused by the
   broker, and aren't in the job's allowed tools.
 - **on what** (`services` or `containers`, and `metrics` for metric names:
   host, Caddy and Pi-hole metrics have no service, so they're granted by name.
@@ -132,10 +124,9 @@ things:
 - **how much**: `max_hours` caps how far back a SigNoz query reaches, and
   `log_lines` caps how many lines one Docker call returns.
 
-The tools that change something (`docker` start, stop and restart, the
-`uptime` writes and `keycloak` create_client) are always actions: every
-call waits for a person (below).
-There's no exec, create or remove in the Docker broker. `"*"` covers
+The tools that change something (the `uptime` writes) are always actions:
+every call waits for a person (below).
+The Docker broker only reads: no start, stop, exec, create or remove. `"*"` covers
 everything except the sensitive services and containers in
 `app/dispatcher/brokers/policy.py` (Claude Code sessions, the dispatcher,
 Keycloak, the oauth2-proxies, sudo, sshd, Postgres, docker-proxy and so on),
@@ -144,8 +135,7 @@ which have to be named one by one.
 An agent with brokers reads text anyone can write (access logs, SSH
 usernames, another service's output), so build it as if it's always
 prompt-injected. A *sensitive* tool returns something private: all of
-SigNoz, Docker `inspect` and `logs`, every relayed server's tool
-(`config.SENSITIVE_TOOLS`). An agent that can call one without asking may
+SigNoz, Docker `inspect` and `logs` (`config.SENSITIVE_TOOLS`). An agent that can call one without asking may
 have no way to send what it reads anywhere but its answer: no web tools, no
 `egress`, no proving. The dispatcher enforces this when it loads the agent:
 `tools` must be set (the default includes WebSearch) and may not include
@@ -165,31 +155,12 @@ what it would do and its exact arguments, with **Allow this once** and
 just goes through; kept blocked, the agent is told so. Unanswered, the agent
 is told to stop and say what it asked for, and the action waits on the page
 for a day; allowing it then runs it and continues the conversation with the
-result. Write tools must be listed in `approve`, and a relayed server's
-`approve` is always `["*"]`. An agent with `approve` needs `sessions: true`,
+result. Write tools must be listed in `approve`. An agent with `approve` needs `sessions: true`,
 since a person answers on the conversation's page.
-
-### Relayed servers
-
-A relayed server is a third-party MCP server running next to the brokers
-with its own credentials, relayed by `app/dispatcher/brokers/upstream.py`.
-They're listed in `mcp-servers.yaml` in this folder (none yet). A grant's
-`allow` names its tools or is `"*"`; every call asks. What it can do at all
-is what its own credentials allow (../README.md, Relayed MCP servers).
-
-To connect another service that has an MCP server: run it in a container on
-the `brokers-upstreams` network and no network other services share
-(`../compose.yaml`; a stdio-only server goes behind `../mcp/stdio_bridge.py`:
-copy it into the server's image and run the server as its command), give it and the brokers the same
-token, add an entry to `mcp-servers.yaml`, grant it in an agent's
-`agent.yaml`, and restart the dispatcher and the brokers. No code. Prefer
-naming the tools an agent needs in `allow` over `"*"`, so a server upgrade
-can't add tools without a config change.
 
 ### Adding a broker
 
-For a service with no MCP server worth relaying, write a native broker
-(`keycloak.py` and `uptime.py` are examples):
+To connect another service, write a broker (`uptime.py` is the example):
 
 1. `app/dispatcher/brokers/<name>.py` with `tools(Tool, ToolError)`
    returning its tools. Each `Tool` has a name, a description, a JSON schema,

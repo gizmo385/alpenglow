@@ -18,8 +18,8 @@ A call is served only if all of these hold:
 - the agent's ``brokers:`` grants this broker, and the run is within its
   budget (policy.py).
 
-A tool the grant puts behind a person's yes (``approve``, and every write and
-relayed tool) is an action (actions.py): the call holds until a person
+A tool the grant puts behind a person's yes (``approve``, and every write
+tool) is an action (actions.py): the call holds until a person
 answers on the run page, or tells the agent it's waiting.
 
 What a call returns is redacted and labelled as untrusted. Each call is
@@ -52,7 +52,7 @@ from .. import config as config_mod
 from ..broker_specs import Registry
 from ..config import SENSITIVE_TOOLS, Config, Profile
 from . import actions as actions_mod
-from . import docker_read, keycloak, policy, proving, signoz, tokens, upstream, uptime
+from . import docker_read, policy, proving, signoz, tokens, uptime
 
 log = logging.getLogger("brokers")
 
@@ -138,7 +138,7 @@ def handle_rpc(state: State, broker: str, profile: Profile, run_id: str, msg: di
             elif gated:
                 text, is_error = state.actions.ask(
                     run_id, profile.name, broker, name, args, describe(tool, args),
-                    name in SENSITIVE_TOOLS.get(broker, ()) or broker in profile.brokers.relayed_names,
+                    name in SENSITIVE_TOOLS.get(broker, ()),
                     lambda: run_tool(broker, tool, profile, run_id, args))
             else:
                 text, is_error = run_tool(broker, tool, profile, run_id, args)
@@ -239,10 +239,9 @@ def instructions(state: State, broker: str) -> str:
     return spec.instructions if spec else ""
 
 
-# The native brokers' code: name -> tools(Tool, ToolError). A relayed MCP
-# server needs none (upstream.py); broker_specs.py lists both.
-MAKERS = {"signoz": signoz.tools, "docker": docker_read.tools, "proving": proving.tools, "uptime": uptime.tools,
-          "keycloak": keycloak.tools}
+# Each broker's code: name -> tools(Tool, ToolError). broker_specs.py says
+# what each tool is.
+MAKERS = {"signoz": signoz.tools, "docker": docker_read.tools, "proving": proving.tools, "uptime": uptime.tools}
 
 # Which brokers this process serves (BROKERS, comma-separated; empty: every
 # one the registry has).
@@ -279,25 +278,19 @@ class RunTable:
 
 
 def build_brokers(enabled: str = DEFAULT_BROKERS, registry: Registry | None = None) -> dict:
-    """Each broker's tools by name. A relayed MCP server's (upstream.py) are
-    whatever that server lists, read when asked: a mapping, not a dict."""
+    """Each broker's tools by name."""
     registry = registry or Registry()
     names = [n.strip() for n in enabled.split(",") if n.strip()] or list(registry.names)
     if unknown := [n for n in names if registry.get(n) is None]:
         raise ValueError(f"BROKERS: no broker {', '.join(unknown)}")
-    if missing := [n for n in names if not registry.get(n).relayed and n not in MAKERS]:
+    if missing := [n for n in names if n not in MAKERS]:
         raise ValueError(f"BROKERS: no code for {', '.join(missing)} (server.MAKERS)")
-    out = {}
-    for n in names:
-        spec = registry.get(n)
-        out[n] = (upstream.UpstreamTools(spec, Tool, ToolError) if spec.relayed
-                  else {t.name: t for t in MAKERS[n](Tool, ToolError)})
-    return out
+    return {n: {t.name: t for t in MAKERS[n](Tool, ToolError)} for n in names}
 
 
 def _logged_args(broker: str, args: dict) -> dict:
     """Arguments as logged: a proving stack's files by path and size only, and
-    anything credential-shaped redacted (a password a Keycloak call sets)."""
+    anything credential-shaped redacted."""
     if broker == "proving" and isinstance(args.get("files"), dict):
         return {**args, "files": {str(k): len(str(v)) for k, v in args["files"].items()}}
     if broker == "proving":

@@ -4,13 +4,12 @@ A grant's ``approve`` (agents/README.md, Brokers) names tools that never run
 on an agent's say-so alone: every call becomes an action that a person allows
 or keeps blocked from the run page or the Discord bot, through the same
 permission card as sites and links (``dispatcher/permissions.py``, kind
-``action``). Write tools (restart a container, change a monitor) and every
-tool of a relayed MCP server (Keycloak) are always actions, whatever the grant
-says.
+``action``). Write tools (change a monitor) are always actions, whatever the
+grant says.
 
 How one goes::
 
-    agent calls mcp__docker__restart {container: immich-server}
+    agent calls mcp__uptime__pause_monitor {id: 4}
       -> the broker records the action (state waiting) and holds the call
          for up to WAIT_SECONDS, which is under the egress proxy's relay
          timeout (egress-proxy.js BROKER_TIMEOUT_MS)
@@ -85,7 +84,7 @@ def subject(action_id: int, broker: str, tool: str) -> str:
 
 
 def parse_subject(text: str) -> int | None:
-    """The action's id from its subject ("#12 docker.restart"), or None."""
+    """The action's id from its subject ("#12 uptime.pause_monitor"), or None."""
     head = text.strip().split(" ", 1)[0]
     if head.startswith("#") and head[1:].isdigit():
         return int(head[1:])
@@ -329,7 +328,7 @@ class Actions:
 
     def _record(self, action_id: int, text: str, is_error: bool) -> None:
         # Only whether it worked, never what it returned or why it failed:
-        # either can be private (a Keycloak error names users). The
+        # either can be private (an error can name a host or a user). The
         # conversation has the text.
         try:
             self.log.outcome(action_id, "failed" if is_error else "ran")

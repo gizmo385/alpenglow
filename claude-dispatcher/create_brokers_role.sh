@@ -1,7 +1,8 @@
 #!/bin/bash
 # Create the claude_brokers database role: it may log in to claude_dispatcher,
 # read the id, status and profile of runs, and keep the proving tables and the
-# broker actions that wait for a person, and nothing else. The brokers use it to check that a token's run is still
+# broker actions that wait for a person, and nothing else. The brokers use it
+# to check that a token's run is still
 # running (README "Brokers"), and to keep proving stacks' files and history.
 # The dispatcher grants the proving tables again on every start, so an
 # existing role needs no rerun.

@@ -20,7 +20,7 @@ from pathlib import Path
 
 import yaml
 
-from .broker_specs import NATIVE_BY_NAME, RELAYED_FILE, TOOL_NAME, Registry, load_relayed
+from .broker_specs import NATIVE_BY_NAME, Registry
 
 # Always reachable: the model API. Everything else is per agent.
 BASE_EGRESS = ("api.anthropic.com",)
@@ -54,14 +54,13 @@ PROVING_TOOLS = NATIVE_BY_NAME["proving"].tool_names
 UPTIME_TOOLS = NATIVE_BY_NAME["uptime"].tool_names
 # Tools that change something on the server: they always wait for a person's
 # yes (brokers/actions.py), whichever agent has them, and `approve` must list
-# them. Every relayed server's tools do too.
+# them.
 WRITE_TOOLS = {b.name: b.write_tools for b in NATIVE_BY_NAME.values() if b.write_tools}
 # Tools that return private things (logs anyone can write into, which also
 # carry credentials and personal data; a container's health-check output).
 # An agent that can send things out (egress, web or write tools, proving
 # stacks) may only have these behind a person's yes, so that a person
-# decides, call by call, what it gets to see. Relayed servers' tools always
-# ask, so they never come up here.
+# decides, call by call, what it gets to see.
 SENSITIVE_TOOLS = {b.name: b.sensitive_tools for b in NATIVE_BY_NAME.values() if b.sensitive_tools}
 # Tools that make a service send requests where the agent says.
 OUTBOUND_TOOLS = {b.name: b.outbound_tools for b in NATIVE_BY_NAME.values() if b.outbound_tools}
@@ -141,19 +140,8 @@ class ToolGrant:
     approve: tuple[str, ...] = ()
 
 
-@dataclass(frozen=True)
-class RelayedGrant:
-    """A third-party MCP server, relayed by the brokers (brokers/upstream.py).
-    ``allow`` names its tools, or is ``("*",)`` for every one it lists;
-    ``approve`` is always ``("*",)``."""
-
-    allow: tuple[str, ...] = ()
-    approve: tuple[str, ...] = ("*",)
-
-
-# The names grants had before the registry.
+# The name Uptime Kuma's grant had before the registry.
 UptimeGrant = ToolGrant
-UpstreamGrant = RelayedGrant
 
 
 @dataclass(frozen=True)
@@ -209,14 +197,14 @@ class Brokers:
         grant = getattr(self, broker, None) if isinstance(broker, str) else None
         if grant is None:
             return False
-        return tool in grant.allow or (isinstance(grant, RelayedGrant) and "*" in grant.allow)
+        return tool in grant.allow
 
     def needs_approval(self, broker: str, tool: str) -> bool:
         """Whether each call of ``tool`` waits for a person (brokers/actions.py).
-        Write tools and relayed servers' tools always do, whatever the grant
-        says; config loading refuses a grant that says otherwise anyway."""
+        Write tools always do, whatever the grant says; config loading
+        refuses a grant that says otherwise anyway."""
         grant = getattr(self, broker, None)
-        if isinstance(grant, RelayedGrant) or tool in WRITE_TOOLS.get(broker, ()):
+        if tool in WRITE_TOOLS.get(broker, ()):
             return True
         approve = getattr(grant, "approve", ())
         return tool in approve or "*" in approve
@@ -247,10 +235,6 @@ class Brokers:
     def read_names(self) -> tuple[str, ...]:
         """The brokers with a sensitive tool granted without approval."""
         return tuple(dict.fromkeys(t.split(".")[0] for t in self.free_sensitive))
-
-    @property
-    def relayed_names(self) -> tuple[str, ...]:
-        return tuple(n for n, g in self._grants if isinstance(g, RelayedGrant))
 
     def digest(self) -> str:
         """A short hash of the grants. It goes in each run's broker token, so
@@ -329,7 +313,7 @@ class Profile:
 class Config:
     profiles: dict[str, Profile]
     projects: dict[int, str] = field(default_factory=dict)
-    # The brokers that exist: the native ones and mcp-servers.yaml's.
+    # The brokers that exist (broker_specs.py).
     registry: Registry = field(default_factory=Registry)
 
     def profile_for(self, project_id: int | None) -> Profile | None:
@@ -413,21 +397,6 @@ def _approve(raw, where: str, broker: str, allow: tuple[str, ...]) -> tuple[str,
     return tuple(t for t in allow if t in approve)
 
 
-def _relayed(raw, name: str) -> RelayedGrant:
-    where = f"brokers.{name}"
-    u = _mapping(raw, where, GRANT_KEYS)
-    allow = _tuple(u.get("allow"))
-    if not allow:
-        raise ValueError(f'{where}.allow: list the tools it may call, by the name its server gives them, or "*"')
-    if "*" in allow and len(allow) > 1:
-        raise ValueError(f'{where}.allow: "*" or a list of tools, not both')
-    if any(not TOOL_NAME.fullmatch(t) for t in allow if t != "*"):
-        raise ValueError(f"{where}.allow: tool names are letters, digits, _ and -")
-    if _tuple(u.get("approve", ["*"])) != ("*",):
-        raise ValueError(f'{where}.approve: every tool of a relayed MCP server waits for a person; it must be ["*"]')
-    return RelayedGrant(allow=allow, approve=("*",))
-
-
 def _brokers(raw, registry: Registry | None = None) -> Brokers:
     """An agent's ``brokers:``, checked against the brokers that exist."""
     registry = registry or Registry()
@@ -438,9 +407,6 @@ def _brokers(raw, registry: Registry | None = None) -> Brokers:
     for name, value in raw.items():
         spec = registry.get(name)
         where = f"brokers.{name}"
-        if spec.relayed:
-            grants[name] = _relayed(value, name)
-            continue
         g = _mapping(value, where, GRANT_KEYS | spec.keys)
         allow = _allow(g.get("allow"), where, spec.tool_names)
         approve = _approve(g.get("approve"), where, name, allow)
@@ -630,7 +596,7 @@ def load(path: Path) -> Config:
         raise ConfigError(f"{path} isn't a folder of agents")
     try:
         defaults = _mapping(_read_yaml(path / DEFAULTS_FILE), DEFAULTS_FILE, DEFAULTS_KEYS)
-        registry = Registry(relayed=load_relayed(path / RELAYED_FILE))
+        registry = Registry()
     except (ValueError, yaml.YAMLError) as err:
         raise ConfigError(str(err)) from err
     profiles: dict[str, Profile] = {}

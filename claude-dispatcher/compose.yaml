@@ -67,12 +67,10 @@ services:
       # jobs never get this network.
       ai:
 
-  # Credential brokers (app/dispatcher/brokers/): SigNoz, Docker (reads, and
-  # start/stop/restart only with a person's approval per call), Uptime Kuma,
-  # Keycloak's clients (creating one with a person's approval), any relayed
-  # MCP servers (agents/mcp-servers.yaml) and proving stacks (on their
-  # own daemon, through proving-api below), for agents whose agent.yaml grants
-  # them. Calls that wait for a person are kept in broker_actions
+  # Credential brokers (app/dispatcher/brokers/): read-only SigNoz and Docker,
+  # Uptime Kuma (changes only with a person's approval per call) and proving
+  # stacks (on their own daemon, through proving-api below), for agents whose
+  # agent.yaml grants them. Calls that wait for a person are kept in broker_actions
   # (brokers/actions.py). Its own uid, its own env file (only
   # BROKER_SECRET and its database password) and a database role that can read
   # three columns of the run table. It serves a unix socket in
@@ -80,8 +78,7 @@ services:
   # egress proxies; jobs never reach it any other way.
   brokers:
     extends:
-      # containers list, inspect and logs, and start/stop/restart, through
-      # docker-proxy; nothing else
+      # containers list, inspect and logs through docker-proxy, nothing else
       file: ../docker-proxy/profiles.yaml
       service: docker-broker
     build: ./app
@@ -111,16 +108,6 @@ services:
       # Uptime Kuma, over its Socket.IO API (brokers/uptime.py). Its login is
       # UPTIME_KUMA_USERNAME and UPTIME_KUMA_PASSWORD in .brokers_env.
       UPTIME_KUMA_URL: http://uptime_kuma:3001
-      # Keycloak's admin API (brokers/keycloak.py), as a service account that
-      # can only create and read clients: KEYCLOAK_CLIENT_ID and
-      # KEYCLOAK_CLIENT_SECRET in .brokers_env.
-      KEYCLOAK_URL: http://keycloak:8080
-      KEYCLOAK_REALM: acbc.house
-      KEYCLOAK_PUBLIC_URL: https://sso.acbc.house
-      # A new client's URLs must be https on these domains or their subdomains.
-      KEYCLOAK_DOMAINS: acbc.house
-      # Relayed MCP servers, if any, are listed with their URLs in
-      # agents/mcp-servers.yaml. The brokers hold none of their credentials.
     volumes:
       - ./agents:/config/agents:ro
       - /var/lib/claude-brokers:/run/brokers
@@ -134,9 +121,7 @@ services:
       - signoz-network
       - postgres
       - proving-api
-      - brokers-upstreams
       - claude-brokers-uptime
-      - claude-brokers-keycloak
 
   # The brokers' way to the proving daemon: the rootless Docker the proving
   # user runs (../proving/README.md), where proving stacks live. It runs as
@@ -239,15 +224,7 @@ networks:
   proving-api:
     name: proving-api
     internal: true
-  # Only the brokers and the MCP servers they relay (agents/mcp-servers.yaml).
-  brokers-upstreams:
-    name: brokers-upstreams
-    internal: true
   # Only the brokers and Uptime Kuma (../uptime_kuma/compose.yaml joins it).
   # Create it once: docker network create --internal claude-brokers-uptime
   claude-brokers-uptime:
-    external: true
-  # Only the brokers and Keycloak, for its admin API.
-  # ../keycloak/compose.yaml creates it: start Keycloak first.
-  claude-brokers-keycloak:
     external: true

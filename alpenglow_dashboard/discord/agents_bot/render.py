@@ -261,13 +261,13 @@ def link_text(link: dict) -> str:
 # Allow button (action_fits) and points to the run page instead.
 ARGS_MAX = 1200
 
-BROKER_NAMES = {"docker": "Docker", "uptime": "Uptime Kuma", "keycloak": "Keycloak", "signoz": "SigNoz"}
+BROKER_NAMES = {"docker": "Docker", "uptime": "Uptime Kuma", "signoz": "SigNoz"}
 FENCE = "`" * 3
 
 
 def action_text(act: dict) -> str:
-    """A broker call an agent is waiting on a person for (restart a
-    container, change a monitor, any Keycloak call): what it would do, its
+    """A broker call an agent is waiting on a person for (change a monitor,
+    say): what it would do, its
     exact arguments, and what allowing does."""
     d = act.get("detail") or {}
     broker = str(d.get("broker") or "?")
