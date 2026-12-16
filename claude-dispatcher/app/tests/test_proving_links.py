@@ -624,7 +624,7 @@ def dataclasses_replace_brokers(profile):
 
     fields = {f.name for f in dataclasses.fields(ProvingGrant)}
     grant = ProvingGrant(**{k: v for k, v in {"allow": (), "max_stacks": 3, "ttl_days": 7}.items() if k in fields})
-    return dataclasses.replace(profile, brokers=dataclasses.replace(profile.brokers, proving=grant))
+    return dataclasses.replace(profile, brokers=profile.brokers.replace(proving=grant))
 
 
 # ── Postgres, as the brokers' role ───────────────────────────────────────

@@ -17,22 +17,22 @@ is what lets an agent with web access have it at all (config.py,
 _check_broker_agent).
 
 The server's tool list is read from it when an agent asks (and kept for a
-few minutes), then narrowed to the grant's ``allow``. A new upstream is an
-entry in UPSTREAMS, a broker name in config.UPSTREAM_BROKERS and
-config.BROKER_KEYS, and its container in compose.yaml.
+few minutes), minus its ``never`` tools, then narrowed to the grant's
+``allow``. A new one is an entry in ``agents/mcp-servers.yaml``
+(broker_specs.load_relayed) and its container in compose.yaml: no code.
 """
 
 from __future__ import annotations
 
 import json
 import logging
-import os
 import threading
 import time
 from collections.abc import Iterator
-from dataclasses import dataclass
 
 import httpx
+
+from ..broker_specs import BrokerSpec
 
 log = logging.getLogger("brokers.upstream")
 
@@ -40,30 +40,6 @@ PROTOCOL_VERSION = "2025-06-18"
 LIST_TTL = 300  # seconds a server's tool list is kept
 TEXT_MAX = 60_000
 CALL_TIMEOUT = 60
-
-
-@dataclass(frozen=True)
-class Upstream:
-    name: str  # the broker's name: mcp__<name>__<tool>
-    url_env: str  # the variable that holds its URL
-    default_url: str
-    # Tools never offered, whatever a grant says: a server's own way around
-    # the dispatcher's rules (bulk changes from a file, say).
-    never: frozenset[str] = frozenset()
-
-    @property
-    def url(self) -> str:
-        return os.environ.get(self.url_env) or self.default_url
-
-
-UPSTREAMS = {
-    "keycloak": Upstream(
-        name="keycloak", url_env="KEYCLOAK_MCP_URL", default_url="http://keycloak-mcp:8000/mcp",
-        # Resets many passwords from a CSV in one call: one approval for many
-        # changes a person can't read on a card.
-        never=frozenset({"reset_passwords_batch"}),
-    ),
-}
 
 
 class UpstreamError(Exception):
@@ -176,7 +152,7 @@ class UpstreamTools:
     """A relayed server's tools, shaped like a broker's ``{name: Tool}``
     (server.py only calls ``get`` and ``values``)."""
 
-    def __init__(self, upstream: Upstream, Tool, ToolError, client: Client | None = None):  # noqa: N803
+    def __init__(self, upstream: BrokerSpec, Tool, ToolError, client: Client | None = None):  # noqa: N803
         self.upstream, self.Tool, self.ToolError = upstream, Tool, ToolError
         self.client = client or Client(upstream.url)
         self.cached: tuple[float, dict] | None = None

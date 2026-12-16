@@ -20,6 +20,8 @@ from pathlib import Path
 
 import yaml
 
+from .broker_specs import NATIVE_BY_NAME, RELAYED_FILE, TOOL_NAME, Registry, load_relayed
+
 # Always reachable: the model API. Everything else is per agent.
 BASE_EGRESS = ("api.anthropic.com",)
 
@@ -40,39 +42,27 @@ OUTPUT_KEYS = {"vikunja"}
 VIKUNJA_OUTPUT_KEYS = {"buckets", "verdicts"}
 BUCKET_KEYS = {"working", "replied"}
 INPUTS_KEYS = {"repo"}
-BROKER_KEYS = {"signoz", "docker", "proving", "uptime", "keycloak"}
-SIGNOZ_KEYS = {"allow", "services", "metrics", "max_hours", "approve"}
-DOCKER_KEYS = {"allow", "containers", "log_lines", "approve"}
-PROVING_KEYS = {"allow", "max_stacks", "ttl_days"}
-UPTIME_KEYS = {"allow", "approve"}
-UPSTREAM_KEYS = {"allow", "approve"}
-# The tools each broker has; a grant's `allow` picks from these.
-SIGNOZ_TOOLS = ("services", "logs", "traces", "metric_names", "metrics")
+# Grant keys every broker takes; a broker's own extras are its spec's `keys`
+# (broker_specs.py).
+GRANT_KEYS = {"allow", "approve"}
+# The native brokers' tools, by name (broker_specs.NATIVE has them, with what
+# each one is). Kept as names for the code that predates the registry.
+SIGNOZ_TOOLS = NATIVE_BY_NAME["signoz"].tool_names
 SIGNOZ_METRIC_TOOLS = {"metric_names", "metrics"}
-DOCKER_TOOLS = ("containers", "inspect", "logs", "start", "stop", "restart")
-PROVING_TOOLS = ("up", "ps", "logs", "restart", "down")
-UPTIME_TOOLS = ("monitors", "monitor", "add_monitor", "edit_monitor", "pause_monitor", "resume_monitor",
-                "delete_monitor")
-# Brokers that relay a third-party MCP server (brokers/upstream.py). Their
-# tools come from that server, so `allow` names them (or "*"), and every one of
-# them waits for a person: the dispatcher can't tell its reads from its writes.
-UPSTREAM_BROKERS = ("keycloak",)
-
-# Tools that change something on the server. They always wait for a person's
-# yes (brokers/actions.py), whichever agent has them: `approve` must list them.
-WRITE_TOOLS = {
-    "docker": frozenset({"start", "stop", "restart"}),
-    "uptime": frozenset({"add_monitor", "edit_monitor", "pause_monitor", "resume_monitor", "delete_monitor"}),
-}
+DOCKER_TOOLS = NATIVE_BY_NAME["docker"].tool_names
+PROVING_TOOLS = NATIVE_BY_NAME["proving"].tool_names
+UPTIME_TOOLS = NATIVE_BY_NAME["uptime"].tool_names
+# Tools that change something on the server: they always wait for a person's
+# yes (brokers/actions.py), whichever agent has them, and `approve` must list
+# them. Every relayed server's tools do too.
+WRITE_TOOLS = {b.name: b.write_tools for b in NATIVE_BY_NAME.values() if b.write_tools}
 # Tools that return private things (logs anyone can write into, which also
-# carry credentials and personal data; a container's health-check output; a
-# relayed server's records). An agent that can send things out (egress, web
-# or write tools, proving stacks) may only have these behind a person's yes,
-# so that a person decides, call by call, what it gets to see.
-SENSITIVE_TOOLS = {
-    "signoz": frozenset(SIGNOZ_TOOLS),
-    "docker": frozenset({"inspect", "logs"}),
-}
+# carry credentials and personal data; a container's health-check output).
+# An agent that can send things out (egress, web or write tools, proving
+# stacks) may only have these behind a person's yes, so that a person
+# decides, call by call, what it gets to see. Relayed servers' tools always
+# ask, so they never come up here.
+SENSITIVE_TOOLS = {b.name: b.sensitive_tools for b in NATIVE_BY_NAME.values() if b.sensitive_tools}
 REPO_KEYS = {"name", "ref", "paths"}
 ROUTING_KEYS = {"when", "examples"}
 ROUTING_MAX_EXAMPLES = 20
@@ -141,23 +131,27 @@ class ProvingGrant:
 
 
 @dataclass(frozen=True)
-class UptimeGrant:
-    """Uptime Kuma's monitors (brokers/uptime.py): list them and read one,
-    and add, change, pause, resume or delete one, each of those only once a
-    person says yes."""
+class ToolGrant:
+    """A broker with nothing to say beyond which tools (Uptime Kuma, and any
+    native broker without extra keys)."""
 
     allow: tuple[str, ...] = ()
     approve: tuple[str, ...] = ()
 
 
 @dataclass(frozen=True)
-class UpstreamGrant:
+class RelayedGrant:
     """A third-party MCP server, relayed by the brokers (brokers/upstream.py).
     ``allow`` names its tools, or is ``("*",)`` for every one it lists;
     ``approve`` is always ``("*",)``."""
 
     allow: tuple[str, ...] = ()
     approve: tuple[str, ...] = ("*",)
+
+
+# The names grants had before the registry.
+UptimeGrant = ToolGrant
+UpstreamGrant = RelayedGrant
 
 
 @dataclass(frozen=True)
@@ -170,46 +164,66 @@ class Routing:
     examples: tuple[str, ...] = ()  # requests it should get
 
 
-BROKER_NAMES = ("signoz", "docker", "proving", "uptime", "keycloak")
-
-
-@dataclass(frozen=True)
 class Brokers:
-    signoz: SignozGrant | None = None
-    docker: DockerGrant | None = None
-    proving: ProvingGrant | None = None
-    uptime: UptimeGrant | None = None
-    keycloak: UpstreamGrant | None = None
+    """An agent's broker grants, by broker name: ``brokers.docker`` is its
+    Docker grant, or None. Built from agent.yaml against the registry
+    (broker_specs.py), so it holds only brokers that exist."""
+
+    __slots__ = ("_grants",)
+
+    def __init__(self, **grants):
+        native = [n for n in NATIVE_BY_NAME if grants.get(n) is not None]
+        others = [n for n in grants if n not in NATIVE_BY_NAME and grants[n] is not None]
+        object.__setattr__(self, "_grants", tuple((n, grants[n]) for n in native + others))
+
+    def __getattr__(self, name: str):
+        if name.startswith("_"):
+            raise AttributeError(name)
+        return dict(self._grants).get(name)
+
+    def __setattr__(self, name, value):
+        raise AttributeError("Brokers is immutable")
+
+    def __eq__(self, other) -> bool:
+        return isinstance(other, Brokers) and self._grants == other._grants
+
+    def __hash__(self) -> int:
+        return hash(self._grants)
+
+    def __repr__(self) -> str:
+        return "Brokers(" + ", ".join(f"{n}={g!r}" for n, g in self._grants) + ")"
+
+    def items(self) -> tuple:
+        return self._grants
+
+    def replace(self, **grants) -> Brokers:
+        return Brokers(**{**dict(self._grants), **grants})
 
     @property
     def names(self) -> tuple[str, ...]:
-        return tuple(n for n in BROKER_NAMES if getattr(self, n) is not None)
+        return tuple(n for n, _ in self._grants)
 
     def allows(self, broker: str, tool: str) -> bool:
-        grant = getattr(self, broker, None) if broker in BROKER_NAMES else None
+        grant = getattr(self, broker, None) if isinstance(broker, str) else None
         if grant is None:
             return False
-        return tool in grant.allow or (broker in UPSTREAM_BROKERS and "*" in grant.allow)
+        return tool in grant.allow or (isinstance(grant, RelayedGrant) and "*" in grant.allow)
 
     def needs_approval(self, broker: str, tool: str) -> bool:
         """Whether each call of ``tool`` waits for a person (brokers/actions.py).
         Write tools and relayed servers' tools always do, whatever the grant
         says; config loading refuses a grant that says otherwise anyway."""
-        if broker in UPSTREAM_BROKERS or tool in WRITE_TOOLS.get(broker, ()):
+        grant = getattr(self, broker, None)
+        if isinstance(grant, RelayedGrant) or tool in WRITE_TOOLS.get(broker, ()):
             return True
-        approve = getattr(getattr(self, broker, None), "approve", ())
+        approve = getattr(grant, "approve", ())
         return tool in approve or "*" in approve
 
     @property
     def gated(self) -> tuple[str, ...]:
         """``broker.tool`` for every granted tool that waits for a person."""
-        out = []
-        for name in self.names:
-            grant = getattr(self, name)
-            for tool in grant.allow:
-                if self.needs_approval(name, tool):
-                    out.append(f"{name}.{tool}")
-        return tuple(out)
+        return tuple(f"{name}.{tool}" for name, grant in self._grants for tool in grant.allow
+                     if self.needs_approval(name, tool))
 
     @property
     def free_sensitive(self) -> tuple[str, ...]:
@@ -217,13 +231,17 @@ class Brokers:
         private without a person's yes on the call. An agent with any is
         assumed prompt-injected and kept from sending anything out
         (_check_broker_agent)."""
-        return tuple(f"{name}.{tool}" for name in self.names for tool in getattr(self, name).allow
+        return tuple(f"{name}.{tool}" for name, grant in self._grants for tool in grant.allow
                      if tool in SENSITIVE_TOOLS.get(name, ()) and not self.needs_approval(name, tool))
 
     @property
     def read_names(self) -> tuple[str, ...]:
         """The brokers with a sensitive tool granted without approval."""
         return tuple(dict.fromkeys(t.split(".")[0] for t in self.free_sensitive))
+
+    @property
+    def relayed_names(self) -> tuple[str, ...]:
+        return tuple(n for n, g in self._grants if isinstance(g, RelayedGrant))
 
     def digest(self) -> str:
         """A short hash of the grants. It goes in each run's broker token, so
@@ -302,6 +320,8 @@ class Profile:
 class Config:
     profiles: dict[str, Profile]
     projects: dict[int, str] = field(default_factory=dict)
+    # The brokers that exist: the native ones and mcp-servers.yaml's.
+    registry: Registry = field(default_factory=Registry)
 
     def profile_for(self, project_id: int | None) -> Profile | None:
         name = self.projects.get(project_id or -1)
@@ -384,69 +404,68 @@ def _approve(raw, where: str, broker: str, allow: tuple[str, ...]) -> tuple[str,
     return tuple(t for t in allow if t in approve)
 
 
-def _upstream(raw, name: str) -> UpstreamGrant:
+def _relayed(raw, name: str) -> RelayedGrant:
     where = f"brokers.{name}"
-    u = _mapping(raw, where, UPSTREAM_KEYS)
+    u = _mapping(raw, where, GRANT_KEYS)
     allow = _tuple(u.get("allow"))
     if not allow:
         raise ValueError(f'{where}.allow: list the tools it may call, by the name its server gives them, or "*"')
     if "*" in allow and len(allow) > 1:
         raise ValueError(f'{where}.allow: "*" or a list of tools, not both')
-    if any(not re.fullmatch(r"[A-Za-z0-9_-]{1,64}", t) for t in allow if t != "*"):
+    if any(not TOOL_NAME.fullmatch(t) for t in allow if t != "*"):
         raise ValueError(f"{where}.allow: tool names are letters, digits, _ and -")
     if _tuple(u.get("approve", ["*"])) != ("*",):
         raise ValueError(f'{where}.approve: every tool of a relayed MCP server waits for a person; it must be ["*"]')
-    return UpstreamGrant(allow=allow, approve=("*",))
+    return RelayedGrant(allow=allow, approve=("*",))
 
 
-def _brokers(raw) -> Brokers:
+def _brokers(raw, registry: Registry | None = None) -> Brokers:
+    """An agent's ``brokers:``, checked against the brokers that exist."""
+    registry = registry or Registry()
     if raw is None or raw == []:  # `brokers: []`, as every agent had before brokers existed
         return Brokers()
-    raw = _mapping(raw, "brokers", BROKER_KEYS)
-    signoz = docker = proving = uptime = keycloak = None
-    if "signoz" in raw:
-        s = _mapping(raw["signoz"], "brokers.signoz", SIGNOZ_KEYS)
-        services = _tuple(s.get("services"))
-        if not services:
-            raise ValueError('brokers.signoz.services: list the services it may read (globs; "*" for all)')
-        allow = _allow(s.get("allow"), "brokers.signoz", SIGNOZ_TOOLS)
-        metrics = _tuple(s.get("metrics"))
-        if SIGNOZ_METRIC_TOOLS & set(allow) and not metrics:
-            raise ValueError('brokers.signoz.metrics: list the metrics it may read (globs; "*" for all)')
-        if metrics and not SIGNOZ_METRIC_TOOLS & set(allow):
-            raise ValueError("brokers.signoz.metrics: allow metric_names or metrics too, or leave it out")
-        signoz = SignozGrant(
-            allow=allow,
-            services=services,
-            metrics=metrics,
-            max_hours=_int(s.get("max_hours", 24), "brokers.signoz.max_hours", 1, 24 * 14),
-            approve=_approve(s.get("approve"), "brokers.signoz", "signoz", allow),
-        )
-    if "docker" in raw:
-        d = _mapping(raw["docker"], "brokers.docker", DOCKER_KEYS)
-        containers = _tuple(d.get("containers"))
-        if not containers:
-            raise ValueError('brokers.docker.containers: list the containers it may see (globs; "*" for all)')
-        allow = _allow(d.get("allow"), "brokers.docker", DOCKER_TOOLS)
-        docker = DockerGrant(
-            allow=allow,
-            containers=containers, log_lines=_int(d.get("log_lines", 300), "brokers.docker.log_lines", 1, 2000),
-            approve=_approve(d.get("approve"), "brokers.docker", "docker", allow),
-        )
-    if "proving" in raw:
-        p = _mapping(raw["proving"], "brokers.proving", PROVING_KEYS)
-        proving = ProvingGrant(
-            allow=_allow(p.get("allow"), "brokers.proving", PROVING_TOOLS),
-            max_stacks=_int(p.get("max_stacks", 3), "brokers.proving.max_stacks", 1, 10),
-            ttl_days=_int(p.get("ttl_days", 7), "brokers.proving.ttl_days", 1, 30),
-        )
-    if "uptime" in raw:
-        u = _mapping(raw["uptime"], "brokers.uptime", UPTIME_KEYS)
-        allow = _allow(u.get("allow"), "brokers.uptime", UPTIME_TOOLS)
-        uptime = UptimeGrant(allow=allow, approve=_approve(u.get("approve"), "brokers.uptime", "uptime", allow))
-    if "keycloak" in raw:
-        keycloak = _upstream(raw["keycloak"], "keycloak")
-    return Brokers(signoz=signoz, docker=docker, proving=proving, uptime=uptime, keycloak=keycloak)
+    raw = _mapping(raw, "brokers", set(registry.names))
+    grants = {}
+    for name, value in raw.items():
+        spec = registry.get(name)
+        where = f"brokers.{name}"
+        if spec.relayed:
+            grants[name] = _relayed(value, name)
+            continue
+        g = _mapping(value, where, GRANT_KEYS | spec.keys)
+        allow = _allow(g.get("allow"), where, spec.tool_names)
+        approve = _approve(g.get("approve"), where, name, allow)
+        if name == "signoz":
+            services = _tuple(g.get("services"))
+            if not services:
+                raise ValueError('brokers.signoz.services: list the services it may read (globs; "*" for all)')
+            metrics = _tuple(g.get("metrics"))
+            if SIGNOZ_METRIC_TOOLS & set(allow) and not metrics:
+                raise ValueError('brokers.signoz.metrics: list the metrics it may read (globs; "*" for all)')
+            if metrics and not SIGNOZ_METRIC_TOOLS & set(allow):
+                raise ValueError("brokers.signoz.metrics: allow metric_names or metrics too, or leave it out")
+            grants[name] = SignozGrant(
+                allow=allow, services=services, metrics=metrics,
+                max_hours=_int(g.get("max_hours", 24), "brokers.signoz.max_hours", 1, 24 * 14), approve=approve)
+        elif name == "docker":
+            containers = _tuple(g.get("containers"))
+            if not containers:
+                raise ValueError('brokers.docker.containers: list the containers it may see (globs; "*" for all)')
+            grants[name] = DockerGrant(
+                allow=allow, containers=containers,
+                log_lines=_int(g.get("log_lines", 300), "brokers.docker.log_lines", 1, 2000), approve=approve)
+        elif name == "proving":
+            if approve:
+                raise ValueError("brokers.proving.approve: proving asks a person for links itself; leave it out")
+            grants[name] = ProvingGrant(
+                allow=allow,
+                max_stacks=_int(g.get("max_stacks", 3), "brokers.proving.max_stacks", 1, 10),
+                ttl_days=_int(g.get("ttl_days", 7), "brokers.proving.ttl_days", 1, 30))
+        else:
+            # A native broker with no keys of its own: which tools, and
+            # which of them ask.
+            grants[name] = ToolGrant(allow=allow, approve=approve)
+    return Brokers(**grants)
 
 
 def _routing(raw) -> Routing | None:
@@ -525,8 +544,9 @@ def _models(raw) -> tuple[str, ...]:
     return models
 
 
-def load_agent(folder: Path, defaults: dict) -> tuple[Profile, tuple[int, ...]]:
-    """One agent and the Vikunja projects that start it."""
+def load_agent(folder: Path, defaults: dict, registry: Registry | None = None) -> tuple[Profile, tuple[int, ...]]:
+    """One agent and the Vikunja projects that start it. ``registry``: the
+    brokers that exist (the native ones if unset)."""
     name = folder.name
     if not _AGENT_NAME.fullmatch(name):
         raise ValueError("an agent's folder name must be lowercase letters, digits, - and _")
@@ -567,7 +587,7 @@ def load_agent(folder: Path, defaults: dict) -> tuple[Profile, tuple[int, ...]]:
         max_concurrent=int(limits.get("max_concurrent", Profile.max_concurrent)),
         manual=_bool(triggers.get("manual", False), "triggers.manual"),
         repo=_repo_input(inputs),
-        brokers=_brokers(raw.get("brokers")),
+        brokers=_brokers(raw.get("brokers"), registry),
         sessions=_bool(raw.get("sessions", False), "sessions"),
         direct_apply=_bool(raw.get("direct_apply", False), "direct_apply"),
         routing=_routing(raw.get("routing")),
@@ -597,13 +617,14 @@ def load(path: Path) -> Config:
         raise ConfigError(f"{path} isn't a folder of agents")
     try:
         defaults = _mapping(_read_yaml(path / DEFAULTS_FILE), DEFAULTS_FILE, DEFAULTS_KEYS)
-    except ValueError as err:
+        registry = Registry(relayed=load_relayed(path / RELAYED_FILE))
+    except (ValueError, yaml.YAMLError) as err:
         raise ConfigError(str(err)) from err
     profiles: dict[str, Profile] = {}
     projects: dict[int, str] = {}
     for folder in sorted(p for p in path.iterdir() if (p / AGENT_FILE).is_file()):
         try:
-            profile, agent_projects = load_agent(folder, defaults)
+            profile, agent_projects = load_agent(folder, defaults, registry)
         except (TypeError, ValueError, yaml.YAMLError) as err:
             raise ConfigError(f"agent {folder.name}: {err}") from err
         profiles[profile.name] = profile
@@ -613,4 +634,4 @@ def load(path: Path) -> Config:
                     f"project {project_id} starts both {projects[project_id]} and {profile.name}; a project picks one agent"
                 )
             projects[project_id] = profile.name
-    return Config(profiles=profiles, projects=projects)
+    return Config(profiles=profiles, projects=projects, registry=registry)

@@ -1,0 +1,35 @@
+# Third-party MCP servers the brokers relay to agents (app/dispatcher/
+# brokers/upstream.py), each a broker an agent.yaml can grant by this name:
+#
+#   brokers:
+#     keycloak:
+#       allow: ["*"]          # or some of its tools, by the names it gives them
+#       approve: ["*"]        # always: every call waits for a person
+#
+# Each one runs in a container of its own next to the brokers
+# (../compose.yaml), holding its own credentials, on the brokers-upstreams
+# network that only the brokers share with it. The brokers reach it at `url`,
+# over MCP's streamable HTTP; a stdio-only server goes behind
+# ../mcp/stdio_bridge.py. Its tools are whatever it lists, minus `never`.
+#
+# Adding one: an entry here, its container in ../compose.yaml, and a grant in
+# an agent.yaml. Restart the dispatcher and the brokers to pick it up.
+#
+#   <name>:                   2-32 lowercase letters; the tools are mcp__<name>__<tool>
+#     title: Shown in the dashboard
+#     description: One line, for the agent editor
+#     instructions: What Claude is told about it (a note that every call asks is added)
+#     url: http://<container>:<port>/mcp
+#     never: [tools, never, offered]
+
+keycloak:
+  title: Keycloak
+  description: Users, groups, sessions and login events, through its admin API
+  instructions: >-
+    Keycloak, the home server's single sign-on (realm acbc.house), through its
+    admin API: users, groups, sessions and login events.
+  # shigechika/keycloak-mcp behind the stdio bridge (../mcp/keycloak).
+  url: http://keycloak-mcp:8000/mcp
+  # Resets many passwords from a CSV in one call: one approval for many
+  # changes a person can't read on a card.
+  never: [reset_passwords_batch]

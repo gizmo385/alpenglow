@@ -59,7 +59,7 @@ from requests.exceptions import ConnectionError as RequestsConnectionError
 from requests.exceptions import ReadTimeout
 
 from .brokers import tokens
-from .config import UPSTREAM_BROKERS, Profile
+from .config import Profile, RelayedGrant
 from .holds import NOT_ALLOWED, SiteHolds
 from .images import Images
 from .steps import Step, steps_from_line
@@ -201,7 +201,7 @@ def command(profile: Profile, broker_token: str | None = None, resume: str | Non
         # it lists, and the broker still lists and serves only those.
         for name in profile.brokers.names:
             grant = getattr(profile.brokers, name)
-            if name in UPSTREAM_BROKERS and "*" in grant.allow:
+            if isinstance(grant, RelayedGrant) and "*" in grant.allow:
                 allowed.append(f"mcp__{name}")
             else:
                 allowed += [f"mcp__{name}__{tool}" for tool in grant.allow]

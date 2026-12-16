@@ -258,9 +258,18 @@ redaction and untrusted label, and every call is an action, reads included.
 first: Keycloak's admin API through a service account with client
 credentials. That account's realm-management roles are the most any agent
 can ever do there, so give it only what you'd approve (see
-`keycloak_mcp.env.example`). Adding another server: an entry in
-`upstream.UPSTREAMS`, its name in `config.UPSTREAM_BROKERS` and
-`config.BROKER_KEYS`, and its container in `compose.yaml`.
+`keycloak_mcp.env.example`). Adding another server needs no code: an entry in
+`agents/mcp-servers.yaml` (its name, title, URL and tools never to offer), its
+container in `compose.yaml` on `brokers-upstreams`, and a grant in an
+agent's `agent.yaml`.
+
+Every broker, native or relayed, is listed in one registry
+(`app/dispatcher/broker_specs.py`), with what each of its tools is: a write
+(always asks), sensitive (asks on an agent that can send things out), or
+neither. Config checks, the brokers' server, the agents list and `GET
+/brokers/catalogue` (the agent editor's list of what can be granted) all
+read it. agents/README.md, "Adding a broker", has the steps for a native
+one.
 
 ### Uptime Kuma
 

@@ -4,7 +4,7 @@ or restart one once a person says yes.
 It reaches Docker through docker-proxy with the ``docker-broker`` profile
 (``../docker-proxy/profiles.yaml``): containers list, inspect and logs, and
 start, stop and restart, and nothing else. The three writes are always
-actions (actions.py, config.WRITE_TOOLS): each call waits for a person. On top of that, it only shows containers whose names the
+actions (actions.py, broker_specs.py marks them write): each call waits for a person. On top of that, it only shows containers whose names the
 agent's ``brokers.docker.containers`` grant covers (policy.py keeps the
 sensitive ones out of ``"*"``), never returns environment variables (compose
 files put secrets there), and caps what logs return.

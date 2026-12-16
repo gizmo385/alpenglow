@@ -110,9 +110,8 @@ services:
       # Uptime Kuma, over its Socket.IO API (brokers/uptime.py). Its login is
       # UPTIME_KUMA_USERNAME and UPTIME_KUMA_PASSWORD in .brokers_env.
       UPTIME_KUMA_URL: http://uptime_kuma:3001
-      # Keycloak's MCP server (keycloak-mcp below), relayed by
-      # brokers/upstream.py. The brokers hold no Keycloak credential.
-      KEYCLOAK_MCP_URL: http://keycloak-mcp:8000/mcp
+      # Relayed MCP servers (keycloak-mcp below) are listed, with their URLs,
+      # in agents/mcp-servers.yaml. The brokers hold none of their credentials.
     volumes:
       - ./agents:/config/agents:ro
       - /var/lib/claude-brokers:/run/brokers

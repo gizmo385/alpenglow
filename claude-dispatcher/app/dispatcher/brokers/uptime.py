@@ -10,7 +10,7 @@ Kuma (``claude-brokers-uptime``, compose.yaml). One connection per call.
 What an agent gets is curated, not Uptime Kuma's whole record: never a
 monitor's credentials, headers, body, or notification settings. What it may
 change is a short list of fields on a few monitor types (EDITABLE), and
-every change is an action (actions.py, config.WRITE_TOOLS).
+every change is an action (actions.py, broker_specs.py marks them write).
 
 Built against Uptime Kuma 2.x's socket events (``login``, ``monitorList``,
 ``heartbeatList``, ``add``, ``editMonitor``, ``getMonitor``,

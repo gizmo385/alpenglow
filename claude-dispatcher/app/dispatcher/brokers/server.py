@@ -49,7 +49,8 @@ from fastapi import FastAPI, HTTPException, Request, Response
 from fastapi.concurrency import run_in_threadpool
 
 from .. import config as config_mod
-from ..config import SENSITIVE_TOOLS, UPSTREAM_BROKERS, Config, Profile
+from ..broker_specs import Registry
+from ..config import SENSITIVE_TOOLS, Config, Profile
 from . import actions as actions_mod
 from . import docker_read, policy, proving, signoz, tokens, upstream, uptime
 
@@ -107,7 +108,7 @@ def handle_rpc(state: State, broker: str, profile: Profile, run_id: str, msg: di
             "protocolVersion": params.get("protocolVersion") or PROTOCOL_VERSION,
             "capabilities": {"tools": {"listChanged": False}},
             "serverInfo": {"name": f"claude-broker-{broker}", "version": "1"},
-            "instructions": BROKER_INSTRUCTIONS[broker],
+            "instructions": instructions(state, broker),
         })
     if method == "ping":
         return _rpc_result(rid, {})
@@ -135,7 +136,7 @@ def handle_rpc(state: State, broker: str, profile: Profile, run_id: str, msg: di
             elif gated:
                 text, is_error = state.actions.ask(
                     run_id, profile.name, broker, name, args, describe(tool, args),
-                    name in SENSITIVE_TOOLS.get(broker, ()) or broker in UPSTREAM_BROKERS,
+                    name in SENSITIVE_TOOLS.get(broker, ()) or broker in profile.brokers.relayed_names,
                     lambda: run_tool(broker, tool, profile, run_id, args))
             else:
                 text, is_error = run_tool(broker, tool, profile, run_id, args)
@@ -198,27 +199,18 @@ def execute_late(state: State, agent: str, broker: str, tool_name: str, args: di
     return finish(text, is_error), is_error
 
 
-BROKER_INSTRUCTIONS = {
-    "signoz": "Read-only access to the home server's logs, traces and metrics in SigNoz. Start with `services` "
-              "to see what's there, then narrow `logs` or `traces` by service, time window and a filter. For "
-              "numbers, find a metric with `metric_names` and summarise it with `metrics`.",
-    "docker": "The home server's containers on the main Docker daemon: list them, inspect one (environment "
-              "variables are removed) and read its recent logs, and, each only once a person approves the call, "
-              "start, stop or restart one.",
-    "uptime": "Uptime Kuma, which watches whether the home server's services are up: list its monitors and read "
-              "one with its recent checks. Adding, changing, pausing, resuming or deleting a monitor waits for a "
-              "person's approval on each call.",
-    "keycloak": "Keycloak, the home server's single sign-on (realm acbc.house), through its admin API: users, "
-                "groups, sessions and login events. Every call, reads included, waits for a person's approval, "
-                "so ask for what you need in as few calls as you can, and say why before you call.",
-    "proving": "Start throwaway trials of a service (proving stacks) at https://<name>.proving.acbc.house from a "
-               "compose file, then check on them, read their logs and take them down. `up` returns the URL. "
-               "Trials reach the internet but not the home network, and expire on their own. `link` asks a "
-               "person to let a trial reach one port of a real service.",
-}
+def instructions(state: State, broker: str) -> str:
+    spec = state.cfg.registry.get(broker)
+    return spec.instructions if spec else ""
 
-# Which brokers this process serves (BROKERS, comma-separated; default all).
-DEFAULT_BROKERS = "signoz,docker,proving,uptime,keycloak"
+
+# The native brokers' code: name -> tools(Tool, ToolError). A relayed MCP
+# server needs none (upstream.py); broker_specs.py lists both.
+MAKERS = {"signoz": signoz.tools, "docker": docker_read.tools, "proving": proving.tools, "uptime": uptime.tools}
+
+# Which brokers this process serves (BROKERS, comma-separated; empty: every
+# one the registry has).
+DEFAULT_BROKERS = ""
 
 
 class RunTable:
@@ -250,25 +242,31 @@ class RunTable:
         return None
 
 
-def build_brokers(enabled: str = DEFAULT_BROKERS) -> dict:
+def build_brokers(enabled: str = DEFAULT_BROKERS, registry: Registry | None = None) -> dict:
     """Each broker's tools by name. A relayed MCP server's (upstream.py) are
     whatever that server lists, read when asked: a mapping, not a dict."""
-    makers = {"signoz": signoz.tools, "docker": docker_read.tools, "proving": proving.tools, "uptime": uptime.tools}
-    names = [n.strip() for n in enabled.split(",") if n.strip()]
-    if unknown := [n for n in names if n not in makers and n not in upstream.UPSTREAMS]:
+    registry = registry or Registry()
+    names = [n.strip() for n in enabled.split(",") if n.strip()] or list(registry.names)
+    if unknown := [n for n in names if registry.get(n) is None]:
         raise ValueError(f"BROKERS: no broker {', '.join(unknown)}")
-    return {n: (upstream.UpstreamTools(upstream.UPSTREAMS[n], Tool, ToolError) if n in upstream.UPSTREAMS
-                else {t.name: t for t in makers[n](Tool, ToolError)}) for n in names}
+    if missing := [n for n in names if not registry.get(n).relayed and n not in MAKERS]:
+        raise ValueError(f"BROKERS: no code for {', '.join(missing)} (server.MAKERS)")
+    out = {}
+    for n in names:
+        spec = registry.get(n)
+        out[n] = (upstream.UpstreamTools(spec, Tool, ToolError) if spec.relayed
+                  else {t.name: t for t in MAKERS[n](Tool, ToolError)})
+    return out
 
 
 def _logged_args(broker: str, args: dict) -> dict:
     """Arguments as logged: a proving stack's files by path and size only, and
     anything credential-shaped redacted (a password a Keycloak call sets)."""
-    if broker in UPSTREAM_BROKERS or broker == "uptime":
-        return {"redacted": actions_mod.shown_args(args)}
     if broker == "proving" and isinstance(args.get("files"), dict):
         return {**args, "files": {str(k): len(str(v)) for k, v in args["files"].items()}}
-    return args
+    if broker == "proving":
+        return args
+    return {"redacted": actions_mod.shown_args(args)}
 
 
 def create_app(state: State | None = None) -> FastAPI:
@@ -277,11 +275,12 @@ def create_app(state: State | None = None) -> FastAPI:
     @contextlib.asynccontextmanager
     async def lifespan(_app: FastAPI):
         if holder["state"] is None:
+            cfg = config_mod.load(Path(os.environ.get("AGENTS_PATH", "/config/agents")))
             holder["state"] = State(
-                cfg=config_mod.load(Path(os.environ.get("AGENTS_PATH", "/config/agents"))),
+                cfg=cfg,
                 secret=os.environ.get("BROKER_SECRET", ""),
                 run_lookup=RunTable().lookup,
-                brokers=build_brokers(os.environ.get("BROKERS", DEFAULT_BROKERS)),
+                brokers=build_brokers(os.environ.get("BROKERS", DEFAULT_BROKERS), cfg.registry),
                 budgets=policy.Budgets(),
                 actions=actions_mod.Actions(actions_mod.ActionLog()),
             )

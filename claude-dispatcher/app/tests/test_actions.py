@@ -16,7 +16,7 @@ import httpx
 import pytest
 from fastapi.testclient import TestClient
 
-from dispatcher import config
+from dispatcher import broker_specs, config
 from dispatcher.brokers import actions, docker_read, policy, server, tokens, upstream, uptime
 from dispatcher.config import Brokers, Config, DockerGrant, Profile, UpstreamGrant, UptimeGrant
 from dispatcher.jobs import command, container_options
@@ -47,11 +47,15 @@ def docker_calls(monkeypatch):
 # ── grants ──────────────────────────────────────────────────────────────────
 
 
+KEYCLOAK_SPEC = broker_specs.load_relayed(Path(__file__).resolve().parents[2] / "agents" / "mcp-servers.yaml")[0]
+REGISTRY = broker_specs.Registry(relayed=(KEYCLOAK_SPEC,))
+
+
 def load(tmp_path, text: str) -> Profile:
     folder = tmp_path / "a"
     folder.mkdir(exist_ok=True)
     (folder / "agent.yaml").write_text(textwrap.dedent(text))
-    return config.load_agent(folder, {})[0]
+    return config.load_agent(folder, {}, REGISTRY)[0]
 
 
 SESSION = "tools: [Read]\ntriggers: {manual: true}\nsessions: true\n"
@@ -122,7 +126,7 @@ def test_the_job_is_told_to_wait_and_a_relayed_server_is_allowed_whole():
     assert container_options(p, "t", "img")["environment"]["MCP_TOOL_TIMEOUT"] == "100000"
     assert "MCP_TOOL_TIMEOUT" not in container_options(Profile(name="x"), "t", "img")["environment"]
     # Its proxy relays every broker it has (egress-proxy.js only takes [a-z]+ names).
-    assert all(n.isalpha() and n.islower() for n in config.BROKER_NAMES)
+    assert all(broker_specs.NAME.fullmatch(n) for n in REGISTRY.names)
 
 
 # ── waiting for an answer ───────────────────────────────────────────────────
@@ -461,9 +465,9 @@ def relayed(fake: FakeServer, profile=KEYCLOAK, wait=5.0):
     acts = actions.Actions(actions.MemoryActionLog(), wait_seconds=wait)
     runs = Runs()
     runs.rows[RUN] = ("running", profile.name)
-    kc = upstream.UpstreamTools(upstream.UPSTREAMS["keycloak"], server.Tool, server.ToolError,
+    kc = upstream.UpstreamTools(KEYCLOAK_SPEC, server.Tool, server.ToolError,
                                 client=upstream.Client("http://kc/mcp", transport=httpx.MockTransport(fake)))
-    st = server.State(cfg=Config(profiles={profile.name: profile}), secret=SECRET, run_lookup=runs,
+    st = server.State(cfg=Config(profiles={profile.name: profile}, registry=REGISTRY), secret=SECRET, run_lookup=runs,
                       brokers={"keycloak": kc}, budgets=policy.Budgets(), actions=acts)
     return TestClient(server.create_app(st)), acts
 
@@ -674,3 +678,50 @@ def test_answering_an_action_from_its_conversation(tmp_path):
         answered = c.get(f"/sessions/{run.session_id}", headers=auth).json()["permissions"]
         assert answered == [{"kind": "action", "subject": "#4 docker.restart", "state": "allowed",
                              "since": "2026-12-14T00:00:00+00:00", "until": None, "by": "chris"}]
+
+
+# ── the registry ────────────────────────────────────────────────────────────
+
+
+def test_the_catalogue_says_what_each_tool_is():
+    cat = {b["name"]: b for b in REGISTRY.catalogue()}
+    assert list(cat) == ["signoz", "docker", "proving", "uptime", "keycloak"]
+    assert cat["docker"] == {"name": "docker", "title": "Docker",
+                             "description": "Containers: list, inspect, logs, start, stop and restart",
+                             "tools": ["containers", "inspect", "logs", "start", "stop", "restart"],
+                             "writeTools": ["restart", "start", "stop"], "sensitiveTools": ["inspect", "logs"],
+                             "relayed": False, "scope": "containers"}
+    assert cat["keycloak"]["relayed"] and cat["keycloak"]["tools"] == ["*"] and cat["keycloak"]["title"] == "Keycloak"
+    assert "every call, reads included, waits" in KEYCLOAK_SPEC.instructions.lower()
+    assert KEYCLOAK_SPEC.never == {"reset_passwords_batch"}
+
+
+def test_a_new_relayed_server_is_config_only(tmp_path):
+    agents = tmp_path / "agents"
+    (agents / "a").mkdir(parents=True)
+    (agents / "mcp-servers.yaml").write_text(textwrap.dedent("""
+        grafana:
+          title: Grafana
+          url: http://grafana-mcp:8000/mcp
+          never: [delete_dashboard]
+    """))
+    (agents / "a" / "agent.yaml").write_text(SESSION + "brokers: {grafana: {allow: [search_dashboards]}}\n")
+    cfg = config.load(agents)
+    a = cfg.profiles["a"]
+    assert cfg.registry.names[-1] == "grafana" and a.brokers.gated == ("grafana.search_dashboards",)
+    assert "grafana" in server.build_brokers("", cfg.registry)
+    cmd = command(a, broker_token="t")
+    assert "mcp__grafana__search_dashboards" in cmd[cmd.index("--allowedTools") + 1].split(",")
+    for bad, why in (("docker: {url: http://x/mcp}", "native broker"), ("Bad: {url: http://x}", "lowercase"),
+                     ("x1: {url: http://x}", "lowercase"), ("gr: {url: ftp://x}", "url:"),
+                     ("gr: {url: http://x, port: 1}", "unknown key")):
+        (agents / "mcp-servers.yaml").write_text(bad)
+        with pytest.raises(config.ConfigError, match=why):
+            config.load(agents)
+
+
+def test_a_grant_for_a_broker_that_doesnt_exist(tmp_path):
+    with pytest.raises(ValueError, match="unknown key.*grafana"):
+        load(tmp_path, SESSION + "brokers: {grafana: {allow: [x]}}")
+    with pytest.raises(ValueError, match="proving asks a person for links itself"):
+        load(tmp_path, SESSION + "brokers: {proving: {allow: [up], approve: [up]}}")

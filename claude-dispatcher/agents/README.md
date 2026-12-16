@@ -167,12 +167,46 @@ since a person answers on the conversation's page.
 
 ### Relayed servers
 
-`keycloak` is a third-party MCP server
-([shigechika/keycloak-mcp](https://github.com/shigechika/keycloak-mcp))
-running next to the brokers with its own credentials, relayed by
-`app/dispatcher/brokers/upstream.py`. `allow` names its tools or is `"*"`;
-every call asks. What it can do at all is what its Keycloak service
-account's roles allow (../README.md, Relayed MCP servers).
+A relayed server is a third-party MCP server running next to the brokers
+with its own credentials, relayed by `app/dispatcher/brokers/upstream.py`.
+They're listed in `mcp-servers.yaml` in this folder; `keycloak`
+([shigechika/keycloak-mcp](https://github.com/shigechika/keycloak-mcp)) is
+the first. A grant's `allow` names its tools or is `"*"`; every call asks.
+What it can do at all is what its own credentials allow (for Keycloak, its
+service account's roles; ../README.md, Relayed MCP servers).
+
+To connect another service that has an MCP server: run it in a container on
+the `brokers-upstreams` network (`../compose.yaml`; a stdio-only server goes
+behind `../mcp/stdio_bridge.py`, as `../mcp/keycloak/Dockerfile` does), add
+an entry to `mcp-servers.yaml`, grant it in an agent's `agent.yaml`, and
+restart the dispatcher and the brokers. No code.
+
+### Adding a broker
+
+For a service with no MCP server worth relaying, write a native broker:
+
+1. `app/dispatcher/brokers/<name>.py` with `tools(Tool, ToolError)`
+   returning its tools. Each `Tool` has a name, a description, a JSON schema,
+   `run(profile, args) -> str` (raise `ToolError` for a refusal), and
+   optionally `describe(args) -> str`, the line a person reads on the
+   approval card. `uptime.py` is a small example. Return only what an agent
+   needs, never credentials; the server redacts and labels what it returns
+   anyway.
+2. Its `BrokerSpec` in `app/dispatcher/broker_specs.py` (`NATIVE`): name,
+   title, description, what Claude is told about it, and its tools, each
+   marked `write` (changes something: always asks) and/or `sensitive`
+   (returns something private: asks on an agent that can send things out).
+3. Its `tools` function in `MAKERS` in `app/dispatcher/brokers/server.py`.
+4. If its grant needs keys beyond `allow` and `approve` (what it covers,
+   limits), list them in the spec's `keys`, add a grant dataclass in
+   `config.py` and parse it in `_brokers`, as `docker` does. Otherwise its
+   grant is a `ToolGrant` and there's nothing to add.
+5. Its credentials in `.brokers_env` and, if it needs a network path to the
+   service, a network shared by only the brokers and that service
+   (`claude-brokers-uptime` is the example).
+
+Config checks, the approval card, the agents list and the agent editor's
+catalogue (`GET /brokers/catalogue`) pick it up from the spec.
 
 ### Proving
 
