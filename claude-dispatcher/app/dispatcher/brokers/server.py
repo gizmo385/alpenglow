@@ -345,6 +345,22 @@ def create_app(state: State | None = None) -> FastAPI:
             raise HTTPException(status_code=401)
         return st
 
+    @app.post("/agents/reload")
+    async def reload_agents(request: Request) -> dict:
+        """Read agents/ again, when the dispatcher did (the dashboard's agent
+        editor saved a change). A run started before keeps its token, whose
+        grants no longer match if its agent's changed: its calls are refused
+        until its next reply, which gets a new token."""
+        st = dispatcher_only(request)
+        try:
+            cfg = await run_in_threadpool(config_mod.load, Path(os.environ.get("AGENTS_PATH", "/config/agents")))
+        except config_mod.ConfigError as err:
+            raise HTTPException(status_code=422, detail=str(err)) from None
+        st.cfg = cfg
+        if st.proving_admin is not None:
+            st.proving_admin.cfg = cfg
+        return {"ok": True}
+
     # ── actions, for the dispatcher (the run page's approval card) ──────
 
     @app.get("/actions")

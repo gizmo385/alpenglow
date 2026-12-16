@@ -18,7 +18,7 @@ import httpx
 from fastapi import FastAPI, HTTPException, Request, Response
 
 from . import config as config_mod
-from . import repos
+from . import editing, repos
 from .cards import (
     MAX_CONTEXT_COMMENTS,
     VERDICT_PREFIX,
@@ -390,6 +390,21 @@ class Dispatcher:
         log.info("session %s: %s pull request #%d for %s", session_id, "opened" if pr.created else "updated",
                  pr.number, requested_by)
         return 200, ("opened" if pr.created else "updated"), {"number": pr.number, "url": pr.url, "created": pr.created}
+
+
+    def reload(self, cfg: Config) -> list[str]:
+        """Use ``cfg`` (agents/ read again) from the next run on. Runs going
+        now keep the profile they started with. Returns the agents whose
+        settings changed."""
+        changed = [n for n in sorted(set(cfg.profiles) | set(self.cfg.profiles))
+                   if cfg.profiles.get(n) != self.cfg.profiles.get(n)]
+        for name, p in cfg.profiles.items():
+            old = self.cfg.profiles.get(name)
+            if old is None or old.max_concurrent != p.max_concurrent:
+                # Runs holding the old slot release it there; new ones queue here.
+                self.profile_slots[name] = asyncio.Semaphore(p.max_concurrent)
+        self.cfg = cfg
+        return changed
 
     def pending_patch(self, session_id: str) -> tuple[int, str, dict | None]:
         """What Apply to server would put on the server's checkout: the
@@ -941,6 +956,105 @@ def create_app(
                 **d.store.active(),
             },
         }
+
+    # ── the agent editor (the dashboard's Edit on an agent) ─────────────
+    # Only the dashboard's token: the Discord bot reads agents but never
+    # changes them. The dispatcher writes nothing to agents/ itself; the
+    # dashboard commits to the server's checkout, then asks it to reload.
+
+    def check_dashboard_auth(request: Request) -> Dispatcher:
+        if not state["runs_token"]:
+            raise HTTPException(status_code=404)
+        if not bearer_ok(state["runs_token"], request.headers.get("Authorization")):
+            raise HTTPException(status_code=401)
+        return state["dispatcher"]
+
+    def agents_path() -> Path:
+        return Path(os.environ.get("AGENTS_PATH", "/config/agents"))
+
+    async def edit_body(request: Request) -> tuple[str, dict[str, str]]:
+        try:
+            body = await request.json()
+        except ValueError:
+            raise HTTPException(status_code=400, detail="expected JSON") from None
+        files = body.get("files") if isinstance(body, dict) else None
+        if not isinstance(body.get("name"), str) or not isinstance(files, dict) or not all(
+                isinstance(k, str) and isinstance(v, str) for k, v in files.items()):
+            raise HTTPException(status_code=422, detail="expected {name, files: {agent.yaml, prompt.md?}}")
+        return body["name"], files
+
+    @app.get("/agents/catalogue")
+    async def agent_catalogue(request: Request) -> dict:
+        check_dashboard_auth(request)
+        return editing.catalogue()
+
+    @app.post("/agents/validate")
+    async def validate_agent(request: Request) -> dict:
+        """Would the dispatcher load this agent? ``files`` replace the
+        agent's own (a new name is a new agent). Writes nothing."""
+        d = check_dashboard_auth(request)
+        name, files = await edit_body(request)
+        profile, why = await asyncio.to_thread(editing.validate, agents_path(), name, files)
+        current = d.cfg.profiles.get(name)
+        return {
+            "ok": profile is not None,
+            "error": why,
+            "permissions": editing.permissions(profile) if profile else None,
+            "current": editing.permissions(current) if current else [],
+        }
+
+    @app.post("/agents/reload")
+    async def reload_agents(request: Request) -> dict:
+        """Read agents/ again, after the dashboard committed a change. If it
+        doesn't load, nothing changes and the reason comes back. The brokers
+        read it again too: their grants must match the dispatcher's."""
+        d = check_dashboard_auth(request)
+        try:
+            cfg = await asyncio.to_thread(config_mod.load, agents_path())
+        except config_mod.ConfigError as err:
+            raise HTTPException(status_code=422, detail=f"agents/ doesn't load, so nothing changed: {err}") from None
+        changed = d.reload(cfg)
+        brokers_ok, brokers_detail = True, None
+        try:
+            resp = await brokers("POST", "/agents/reload")
+            if resp.status_code != 200:
+                brokers_ok, brokers_detail = False, resp.text[:300]
+        except HTTPException as err:
+            brokers_ok, brokers_detail = False, str(err.detail)
+        if not brokers_ok:
+            log.warning("agents reloaded here but not by the brokers: %s", brokers_detail)
+        log.info("agents reloaded: %s changed", ", ".join(changed) or "nothing")
+        return {"changed": changed, "brokers": {"ok": brokers_ok, "detail": brokers_detail}}
+
+    @app.post("/agents/pull-request")
+    async def agent_pull_request(request: Request) -> dict:
+        """A draft pull request that sets one agent's files, for the agent
+        editor's Open a pull request. Checked like a save first."""
+        d = check_dashboard_auth(request)
+        name, files = await edit_body(request)
+        try:
+            body = await request.json()
+        except ValueError:
+            body = {}
+        profile, why = await asyncio.to_thread(editing.validate, agents_path(), name, files)
+        if profile is None:
+            raise HTTPException(status_code=422, detail=why)
+        if d.github is None:
+            raise HTTPException(status_code=409, detail="the GitHub App isn't set up (README \"Pull requests\")")
+        repo = os.environ.get("AGENTS_REPO", "gizmo385/alpenglow")
+        prefix = os.environ.get("AGENTS_REPO_PATH", "claude-dispatcher/agents").strip("/")
+        title = str(body.get("title") or f"Agents: change {name}")[:200]
+        text = str(body.get("description") or "")[:20000]
+        by = body.get("requested_by") if isinstance(body.get("requested_by"), str) else None
+        if by:
+            text += f"\n\nFrom the dashboard's agent editor, by {by}."
+        branch = f"claude/agent-{name}-{dt.datetime.now(dt.UTC).strftime('%Y%m%d%H%M%S')}"
+        try:
+            pr = await asyncio.to_thread(d.github.open_files, repo, branch,
+                                         {f"{prefix}/{name}/{f}": c.encode() for f, c in files.items()}, title, text)
+        except GitHubError as err:
+            raise HTTPException(status_code=502, detail=str(err)) from None
+        return {"number": pr.number, "url": pr.url, "branch": pr.branch}
 
     @app.get("/runs")
     async def list_runs(request: Request, profile: str | None = None, status: str | None = None, limit: int = 50) -> dict:
