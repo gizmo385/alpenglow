@@ -354,8 +354,8 @@ For Uptime Kuma and Keycloak:
 
 ```sh
 sudo docker network create --internal claude-brokers-uptime   # then restart uptime_kuma
-sudo docker network create --internal claude-keycloak-mcp     # then restart keycloak
 cp keycloak_mcp.env.example .keycloak_mcp_env && chmod 600 .keycloak_mcp_env
+(cd ../keycloak && sudo docker compose up -d)   # creates claude-keycloak-mcp; before the dispatcher
 ```
 
 Put Uptime Kuma's login and TOTP secret in `.brokers_env`. In Keycloak's

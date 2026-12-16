@@ -39,5 +39,8 @@ networks:
     external: true
   postgres:
     external: true
+  # Only Keycloak and the Claude agents' keycloak-mcp, which joins it as
+  # external: created here, so start Keycloak before the dispatcher.
   claude-keycloak-mcp:
-    external: true
+    name: claude-keycloak-mcp
+    internal: true

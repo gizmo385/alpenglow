@@ -274,6 +274,6 @@ networks:
   # the MCP server, which holds Keycloak admin credentials, reaches Keycloak
   # and nothing else: not the internet, not the services on caddy, and none
   # of them can reach it.
-  # Create it once: docker network create --internal claude-keycloak-mcp
+  # ../keycloak/compose.yaml creates it: start Keycloak first.
   claude-keycloak-mcp:
     external: true
