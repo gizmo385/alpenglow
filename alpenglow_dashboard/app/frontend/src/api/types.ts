@@ -527,6 +527,8 @@ export interface AgentRun {
   request?: string | null;
   /** Sessions: the repo copy's change so far, as a diff. Detail call only. */
   changes?: string | null;
+  /** Sessions: what this turn alone changed in the repo copy, as a diff. */
+  turnChanges?: string | null;
   /** Sites its egress proxy refused during the run, with how often. */
   blocked?: Record<string, number> | null;
   /** Links to real services it asked for (agents with a proving grant). */

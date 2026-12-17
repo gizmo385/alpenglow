@@ -8,7 +8,7 @@
  * fills in while the run is going. Tool inputs are cut to the argument that
  * matters; SigNoz has the full prompts, inputs, results and egress decisions. */
 
-import { Fragment, useEffect, useRef, useState, type ReactNode } from "react";
+import { Fragment, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { Link, useNavigate, useParams } from "react-router-dom";
 import {
   ArrowLeftIcon,
@@ -20,6 +20,7 @@ import {
   CheckCircleIcon,
   CheckIcon,
   CubeIcon,
+  FileCodeIcon,
   HardDrivesIcon,
   ArrowClockwiseIcon,
   WarningIcon,
@@ -54,7 +55,7 @@ import type {
 import { Card } from "../components";
 import { relativeAgo } from "../lib/format";
 import { Markdown } from "../lib/markdown";
-import { Diff } from "./agents/Diff";
+import { Diff, parseDiff } from "./agents/Diff";
 import { AgentIcon, RunStatusPill, Trigger, Verdict, agentTitle, cost, took, triggerOf } from "./agents/bits";
 import styles from "./agents/agents.module.css";
 import views from "./views.module.css";
@@ -207,6 +208,21 @@ function LazySteps({ runId }: { runId: string }) {
   return data.steps.length ? <StepList steps={data.steps} /> : <p className={styles.stepNote}>No steps recorded.</p>;
 }
 
+/** Files and lines a diff touches, for a turn's chip and the picker. */
+function diffCounts(diff: string) {
+  const files = parseDiff(diff);
+  const lines = files.flatMap((f) => f.hunks.flatMap((h) => h.lines));
+  return {
+    files: files.length,
+    added: lines.filter((l) => l.kind === "add").length,
+    removed: lines.filter((l) => l.kind === "del").length,
+  };
+}
+
+/** A session turn that changed the repo copy: its number in the
+ *  conversation, what was asked, and its own diff. */
+type TurnDiff = { id: string; no: number; ask: string; diff: string };
+
 /** One message in a session and what came back: the request, a fold with
  *  the steps it took, and the answer. */
 function Turn({
@@ -215,7 +231,13 @@ function Turn({
   open: startOpen,
   hasBrokers,
   focused,
+  no,
+  shown,
+  onShowChanges,
 }: {
+  no: number;
+  shown: boolean;
+  onShowChanges: () => void;
   r: AgentRunT;
   steps: AgentStep[] | null; // known for the page's own run; others load on demand
   open: boolean;
@@ -252,11 +274,33 @@ function Turn({
           <p className={views.placeholder}>{r.status === "failed" ? "This run failed." : "No answer was recorded."}</p>
         )}
       </div>
+      {r.turnChanges && (
+        <TurnChip diff={r.turnChanges} shown={shown} onClick={onShowChanges} />
+      )}
       <span className={styles.turnLink}>
-        run {r.id}
+        turn {no} · run {r.id}
         {meta.length ? ` · ${meta.join(" · ")}` : ""}
       </span>
     </li>
+  );
+}
+
+/** Under a turn's answer: what that turn changed, and a way to see just that. */
+function TurnChip({ diff, shown, onClick }: { diff: string; shown: boolean; onClick: () => void }) {
+  const c = useMemo(() => diffCounts(diff), [diff]);
+  const paths = useMemo(() => parseDiff(diff).map((f) => f.path.split("/").slice(-2).join("/")), [diff]);
+  return (
+    <button className={`${styles.turnChip} ${shown ? styles.turnChipOn : ""}`} onClick={onClick}>
+      <FileCodeIcon size={13} />
+      <span>
+        Changed {c.files} file{c.files === 1 ? "" : "s"}
+      </span>
+      <span className={styles.turnChipCounts}>
+        <span className={styles.plusText}>+{c.added}</span> <span className={styles.minusText}>−{c.removed}</span>
+      </span>
+      <span className={styles.turnChipPaths}>{paths.join(", ")}</span>
+      <span className={styles.turnChipGo}>{shown ? "Shown below" : "Show these changes"}</span>
+    </button>
   );
 }
 
@@ -290,6 +334,19 @@ function SessionThread({
     if (run.changes) setLastChanges(run.changes);
   }, [run.changes]);
   const changes = run.changes ?? lastChanges;
+  const turnDiffs: TurnDiff[] = runs.flatMap((r, i) =>
+    r.turnChanges ? [{ id: r.id, no: i + 1, ask: r.request ?? r.title, diff: r.turnChanges }] : [],
+  );
+  // Which changes the diff card shows: everything so far, or one turn's own.
+  // Starts on the newest turn's, since that's the one to read next.
+  const [pick, setPick] = useState<string>("latest");
+  const lastTurn = turnDiffs[turnDiffs.length - 1];
+  const picked = pick === "latest" ? (turnDiffs.length > 1 ? lastTurn?.id ?? "all" : "all") : pick;
+  const changesRef = useRef<HTMLDivElement>(null);
+  const showTurn = (id: string) => {
+    setPick(id);
+    requestAnimationFrame(() => changesRef.current?.scrollIntoView({ block: "start", behavior: "smooth" }));
+  };
   const navigate = useNavigate();
   const endRef = useRef<HTMLDivElement>(null);
 
@@ -321,9 +378,12 @@ function SessionThread({
       <Card className={styles.resultCard}>
         <div className="card-kicker">Conversation</div>
         <ol className={styles.turns}>
-          {runs.map((r) => (
+          {runs.map((r, i) => (
             <Turn
               key={r.id}
+              no={i + 1}
+              shown={picked === r.id}
+              onShowChanges={() => showTurn(r.id)}
               r={r}
               steps={r.id === run.id ? steps : null}
               open={r.id === run.id && (r.status === "running" || r.status === "queued")}
@@ -346,7 +406,19 @@ function SessionThread({
         {agent?.sessions && <ReplyBox agent={agent} sessionId={session.session.id} busy={busy} onSent={sent} />}
         <div ref={endRef} />
       </Card>
-      {changes && <Changes diff={changes} session={session} busy={busy} onChange={refresh} />}
+      {changes && (
+        <div ref={changesRef}>
+          <Changes
+            diff={changes}
+            turns={turnDiffs}
+            picked={picked}
+            onPick={setPick}
+            session={session}
+            busy={busy}
+            onChange={refresh}
+          />
+        </div>
+      )}
     </>
   );
 }
@@ -711,16 +783,25 @@ function Sites({
 
 /** A session's change to its repo copy so far. */
 function Changes({
-  diff,
+  diff: total,
+  turns,
+  picked,
+  onPick,
   session,
   busy,
   onChange,
 }: {
   diff: string;
+  turns: TurnDiff[];
+  picked: string;
+  onPick: (id: string) => void;
   session: AgentSession;
   busy: boolean;
   onChange: () => void;
 }) {
+  const turn = turns.find((t) => t.id === picked) ?? null;
+  const diff = turn ? turn.diff : total;
+  const all = useMemo(() => diffCounts(total), [total]);
   const [sending, setSending] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [note, setNote] = useState<string | null>(null);
@@ -751,7 +832,45 @@ function Changes({
   return (
     <Card className={styles.resultCard}>
       {/* The pull request controls sit above the diff, so a long one doesn't hide them. */}
-      <Diff diff={diff} title="Changes to its repo copy so far">
+      <Diff diff={diff} title={turn ? `Changes in turn ${turn.no}` : "Changes to its repo copy so far"}>
+        {turns.length > 1 && (
+          <div className={styles.turnPicker} role="group" aria-label="Which changes to show">
+            <button className={!turn ? styles.turnPickOn : ""} onClick={() => onPick("all")} aria-pressed={!turn}>
+              <span className={styles.turnPickName}>All so far</span>
+              <span className={styles.turnPickMeta}>
+                {all.files} file{all.files === 1 ? "" : "s"} · <span className={styles.plusText}>+{all.added}</span>{" "}
+                <span className={styles.minusText}>−{all.removed}</span>
+              </span>
+            </button>
+            {turns.map((t, i) => {
+              const c = diffCounts(t.diff);
+              return (
+                <button
+                  key={t.id}
+                  className={turn?.id === t.id ? styles.turnPickOn : ""}
+                  onClick={() => onPick(t.id)}
+                  aria-pressed={turn?.id === t.id}
+                  title={t.ask}
+                >
+                  <span className={styles.turnPickName}>
+                    Turn {t.no}
+                    {i === turns.length - 1 ? " · latest" : ""}
+                  </span>
+                  <span className={styles.turnPickMeta}>
+                    <span className={styles.plusText}>+{c.added}</span>{" "}
+                    <span className={styles.minusText}>−{c.removed}</span>
+                  </span>
+                </button>
+              );
+            })}
+          </div>
+        )}
+        {turn && (
+          <p className={styles.turnPickNote}>
+            Only what turn {turn.no} changed, after “{turn.ask}”.{" "}
+            {session.pullRequests ? "A pull request still gets all changes so far." : ""}
+          </p>
+        )}
         <div className={styles.prRow}>
           {pr && (
             <a href={pr.url} target="_blank" rel="noopener noreferrer" className={styles.prLink}>

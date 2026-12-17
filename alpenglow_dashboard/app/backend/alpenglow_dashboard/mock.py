@@ -673,6 +673,8 @@ _MOCK_RUNS = [
     # id, agent, title, status, minutes ago, took (s), turns, cost, verdict
     ("4f1c2a9b7e01", "security", "Servo: 46 open security findings", "running", 2, None, None, None, None),
     ("a83e5d10c2f4", "upgrade", "tandoor: 2.1.3 → 2.1.4", "queued", 1, None, None, None, None),
+    ("5a1b2c3d4e04", "assistant", "The pinned Linkwarden is 2.11 now, so drop the wget fallback there", "done", 2, 41, 5, 0.09, None),
+    ("5a1b2c3d4e03", "assistant", "Do the same for Tandoor, and have the script flag any service that doesn't ask its own health endpoint", "done", 4, 96, 11, 0.27, None),
     ("5a1b2c3d4e02", "assistant", "Fix it there too, and keep the old path as a fallback in case the API route is missing on older builds of the image we still pin", "done", 6, 74, 9, 0.21, None),
     ("5a1b2c3d4e01", "assistant", "Why does Linkwarden's healthcheck use wget? It looks like the image ships curl too, and the API has a /health route we could hit instead of the login page", "done", 12, 58, 7, 0.16, None),
     ("7c2e91d04ab5", "ops", "Why did Immich restart last night?", "done", 20, 96, 11, 0.42, None),
@@ -686,13 +688,15 @@ _MOCK_RUNS = [
 ]
 
 # Started with the Run button rather than from a card.
-_MOCK_MANUAL = {"a83e5d10c2f4", "9b20e4c7a1d3", "7c2e91d04ab5", "5a1b2c3d4e01", "5a1b2c3d4e02"}
+_MOCK_MANUAL = {"a83e5d10c2f4", "9b20e4c7a1d3", "7c2e91d04ab5", "5a1b2c3d4e01", "5a1b2c3d4e02", "5a1b2c3d4e03", "5a1b2c3d4e04"}
 
 # One assistant session: a question, then a follow-up asking for a change.
 _MOCK_SESSION = "5e55a1b2c3d4"
 _MOCK_REQUESTS = {
     "5a1b2c3d4e01": "Why does Linkwarden's healthcheck use wget? Could it use the API's /health instead?",
     "5a1b2c3d4e02": "Fix it there too, and keep the old path as a fallback",
+    "5a1b2c3d4e03": "Do the same for Tandoor, and have the script flag any service that doesn't ask its own health endpoint",
+    "5a1b2c3d4e04": "The pinned Linkwarden is 2.11 now, so drop the wget fallback there",
 }
 _MOCK_CHANGES = {
     "5a1b2c3d4e02": (
@@ -741,6 +745,135 @@ _MOCK_CHANGES = {
 
 # Sites the assistant was refused, and the ones allowed from its run page
 # (kept in memory, so the Allow button can be tried in mock mode).
+# What each turn changed on its own (mockup of per-turn diffs): turn 2 is the
+# whole of _MOCK_CHANGES["5a1b2c3d4e02"]; turns 3 and 4 build on it.
+_NODE_PROBE = ("node -e \\\"fetch('http://localhost:3000/api/v1/health')"
+               ".then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))\\\"")
+_TANDOOR = (
+    "diff --git a/tandoor/compose.yaml b/tandoor/compose.yaml\n"
+    "index 4c5d6e7..8a9b0c1 100644\n"
+    "--- a/tandoor/compose.yaml\n"
+    "+++ b/tandoor/compose.yaml\n"
+    "@@ -33,4 +33,6 @@ services:\n"
+    "     healthcheck:\n"
+    "-      test: [\"CMD\", \"wget\", \"-q\", \"--spider\", \"http://localhost:8080/\"]\n"
+    "+      test: [\"CMD-SHELL\", \"python -c \\\"import urllib.request as u; u.urlopen('http://localhost:8080/api/health/')\\\""
+    " || wget -q --spider http://localhost:8080/\"]\n"
+    "       interval: 30s\n"
+    "       timeout: 5s\n"
+    "+      start_period: 30s\n"
+)
+_TURN3_SCRIPT = (
+    "diff --git a/scripts/healthchecks.py b/scripts/healthchecks.py\n"
+    "index 5d6e7f8..b7c8d9e 100644\n"
+    "--- a/scripts/healthchecks.py\n"
+    "+++ b/scripts/healthchecks.py\n"
+    "@@ -24,13 +24,23 @@ def healthcheck_of(name: str, service: dict) -> list[str] | None:\n"
+    "     return test if isinstance(test, list) else None\n"
+    " \n"
+    " \n"
+    "+def missing_probe(name: str, test: list[str]) -> str | None:\n"
+    "+    \"\"\"Why a service's healthcheck doesn't ask its own health endpoint, if it doesn't.\"\"\"\n"
+    "+    path = PROBES.get(name)\n"
+    "+    if path is None or any(path in part for part in test):\n"
+    "+        return None\n"
+    "+    return f\"{name}: the healthcheck doesn't ask {path}\"\n"
+    "+\n"
+    "+\n"
+    " def main() -> int:\n"
+    "     problems = []\n"
+    "     for name, service in services():\n"
+    "         test = healthcheck_of(name, service)\n"
+    "         if test is None:\n"
+    "             problems.append(f\"{name}: no healthcheck\")\n"
+    "+        elif why := missing_probe(name, test):\n"
+    "+            problems.append(why)\n"
+    "     for p in problems:\n"
+    "         print(p)\n"
+    "     return 1 if problems else 0\n"
+)
+_TURN4 = (
+    "diff --git a/linkwarden/compose.yaml b/linkwarden/compose.yaml\n"
+    "index 9f8e7a6..2e3f4a5 100644\n"
+    "--- a/linkwarden/compose.yaml\n"
+    "+++ b/linkwarden/compose.yaml\n"
+    "@@ -21,5 +21,5 @@ services:\n"
+    "     healthcheck:\n"
+    f"-      test: [\"CMD-SHELL\", \"{_NODE_PROBE} || wget -q --spider http://localhost:3000/\"]\n"
+    f"+      test: [\"CMD-SHELL\", \"{_NODE_PROBE}\"]\n"
+    "       interval: 30s\n"
+    "       timeout: 5s\n"
+    "       start_period: 20s\n"
+)
+_SCRIPT_SO_FAR = (
+    "diff --git a/scripts/healthchecks.py b/scripts/healthchecks.py\n"
+    "index 1a2b3c4..b7c8d9e 100644\n"
+    "--- a/scripts/healthchecks.py\n"
+    "+++ b/scripts/healthchecks.py\n"
+    "@@ -8,25 +8,40 @@ from pathlib import Path\n"
+    " import yaml\n"
+    " \n"
+    " REPO = Path(__file__).resolve().parent.parent\n"
+    "-PROBE = \"wget -q --spider\"\n"
+    "+# Prefer each service's own health endpoint; `/` only proves the proxy answers.\n"
+    "+PROBES = {\n"
+    "+    \"linkwarden\": \"/api/v1/health\",\n"
+    "+    \"tandoor\": \"/api/health/\",\n"
+    "+}\n"
+    " \n"
+    " \n"
+    " def healthcheck_of(name: str, service: dict) -> list[str] | None:\n"
+    "     \"\"\"The compose healthcheck test for a service, if it has one.\"\"\"\n"
+    "-    test = service.get(\"healthcheck\", {}).get(\"test\")\n"
+    "-    return test if isinstance(test, list) else None\n"
+    "+    check = service.get(\"healthcheck\") or {}\n"
+    "+    test = check.get(\"test\")\n"
+    "+    if isinstance(test, str):\n"
+    "+        return [\"CMD-SHELL\", test]\n"
+    "+    return test if isinstance(test, list) else None\n"
+    "+\n"
+    "+\n"
+    "+def missing_probe(name: str, test: list[str]) -> str | None:\n"
+    "+    \"\"\"Why a service's healthcheck doesn't ask its own health endpoint, if it doesn't.\"\"\"\n"
+    "+    path = PROBES.get(name)\n"
+    "+    if path is None or any(path in part for part in test):\n"
+    "+        return None\n"
+    "+    return f\"{name}: the healthcheck doesn't ask {path}\"\n"
+    " \n"
+    " \n"
+    " def main() -> int:\n"
+    "     problems = []\n"
+    "     for name, service in services():\n"
+    "         test = healthcheck_of(name, service)\n"
+    "         if test is None:\n"
+    "             problems.append(f\"{name}: no healthcheck\")\n"
+    "+        elif why := missing_probe(name, test):\n"
+    "+            problems.append(why)\n"
+    "     for p in problems:\n"
+    "         print(p)\n"
+    "     return 1 if problems else 0\n"
+)
+_LINKWARDEN_SO_FAR = (
+    "diff --git a/linkwarden/compose.yaml b/linkwarden/compose.yaml\n"
+    "index 3b1c2d4..2e3f4a5 100644\n"
+    "--- a/linkwarden/compose.yaml\n"
+    "+++ b/linkwarden/compose.yaml\n"
+    "@@ -21,7 +21,8 @@ services:\n"
+    "     healthcheck:\n"
+    "-      test: [\"CMD\", \"wget\", \"-q\", \"--spider\", \"http://localhost:3000/\"]\n"
+    f"+      test: [\"CMD-SHELL\", \"{_NODE_PROBE}\"]\n"
+    "       interval: 30s\n"
+    "       timeout: 5s\n"
+    "+      start_period: 20s\n"
+)
+_MOCK_TURN_CHANGES = {
+    "5a1b2c3d4e02": _MOCK_CHANGES["5a1b2c3d4e02"],
+    "5a1b2c3d4e03": _TURN3_SCRIPT + _TANDOOR,
+    "5a1b2c3d4e04": _TURN4,
+}
+_MOCK_CHANGES["5a1b2c3d4e03"] = _MOCK_CHANGES["5a1b2c3d4e02"].split("diff --git a/scripts")[0] + _SCRIPT_SO_FAR + _TANDOOR
+_MOCK_CHANGES["5a1b2c3d4e04"] = _LINKWARDEN_SO_FAR + _SCRIPT_SO_FAR + _TANDOOR
+
 _MOCK_BLOCKED = {"5a1b2c3d4e02": {"ghcr.io": 2}}
 _MOCK_APPROVED: list[dict] = []
 _MOCK_KEPT_BLOCKED: list[dict] = []
@@ -799,6 +932,15 @@ _MOCK_RESULTS = {
         "  interval: 30s\n"
         "  start_period: 20s  # migrations\n"
         "```"
+    ),
+    "5a1b2c3d4e03": (
+        "Done: Tandoor's healthcheck now asks `/api/health/` with Python's `urllib`, falling back to `wget` on `/`, and "
+        "`scripts/healthchecks.py` flags any service in `PROBES` whose healthcheck doesn't ask its endpoint.\n\n"
+        "- Tandoor gets `start_period: 30s`; its first boot runs migrations too."
+    ),
+    "5a1b2c3d4e04": (
+        "Done: Linkwarden's healthcheck only asks `/api/v1/health` now. 2.11 has had the route since 2.9, so the "
+        "fallback could only hide a real failure."
     ),
     "7c2e91d04ab5": (
         "Immich's server ran out of memory at 2:14 AM Mountain (09:14 UTC) while generating thumbnails for a big "
@@ -958,7 +1100,8 @@ def agent_run(run_id: str) -> dict | None:
         session = {"session": {"id": _MOCK_SESSION, "profile": "assistant", "requestedBy": "chris@acbc.house",
                                "createdAt": _mock_run(mine[0], False)["createdAt"],
                                "updatedAt": _mock_run(mine[-1], False)["createdAt"]},
-                   "runs": [{**_mock_run(r, with_result=True), "changes": None} for r in mine],
+                   "runs": [{**_mock_run(r, with_result=True), "changes": None,
+                             "turnChanges": _MOCK_TURN_CHANGES.get(r[0])} for r in mine],
                    "sites": list(_MOCK_APPROVED), "blockedSites": list(_MOCK_KEPT_BLOCKED), "approvals": True, "pullRequests": True,
                    "actions": _mock_actions(),
                    "directApply": True}
