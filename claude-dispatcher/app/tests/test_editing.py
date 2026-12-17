@@ -105,6 +105,14 @@ def test_editor_routes_need_the_dashboards_token(tmp_path: Path, monkeypatch):
         assert client.request(method, path, headers={"Authorization": "Bearer b0t"}).status_code == 401
 
 
+def test_catalogue_route_lists_the_registry(tmp_path: Path, monkeypatch):
+    _, _, client = editor_client(tmp_path, monkeypatch)
+    resp = client.get("/agents/catalogue", headers=AUTH)
+    assert resp.status_code == 200
+    body = resp.json()
+    assert "uptime" in {b["name"] for b in body["brokers"]} and body["models"] == ["haiku", "sonnet", "opus"]
+
+
 def test_validate_route_returns_both_sides(tmp_path: Path, monkeypatch):
     d, _, client = editor_client(tmp_path, monkeypatch)
     f = files_of("ops")
