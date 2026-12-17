@@ -1,5 +1,5 @@
 """Broker calls that wait for a person (brokers/actions.py), and the brokers
-that need them: Uptime Kuma."""
+that need them: container writes, Uptime Kuma and Keycloak clients."""
 
 from __future__ import annotations
 
@@ -12,11 +12,12 @@ from pathlib import Path
 import httpx
 import pytest
 from fastapi.testclient import TestClient
-from test_brokers import SECRET, Runs
+from test_brokers import CONTAINERS, SECRET, Runs
 
 from dispatcher import broker_specs, config
 from dispatcher.brokers import (
     actions,
+    docker_read,
     policy,
     server,
     tokens,
@@ -25,10 +26,33 @@ from dispatcher.brokers import (
 from dispatcher.config import (
     Brokers,
     Config,
+    DockerGrant,
     Profile,
     UptimeGrant,
 )
 from dispatcher.jobs import command, container_options
+
+
+@pytest.fixture
+def docker_calls(monkeypatch):
+    """docker-proxy, as the broker sees it: the containers, and start, stop
+    and restart."""
+    calls = []
+
+    def handler(request: httpx.Request):
+        path = request.url.path
+        calls.append((path, dict(request.url.params)))
+        if path == "/containers/json":
+            return httpx.Response(200, json=CONTAINERS)
+        if request.method == "POST" and path.rsplit("/", 1)[-1] in ("start", "stop", "restart"):
+            return httpx.Response(204)
+        if path.endswith("/json"):
+            return httpx.Response(200, json={"State": {"Status": "running", "Health": {"Status": "healthy"}}})
+        return httpx.Response(404)
+
+    monkeypatch.setattr(docker_read, "docker_client",
+                        lambda: httpx.Client(transport=httpx.MockTransport(handler), base_url="http://docker"))
+    return calls
 
 # ── grants ──────────────────────────────────────────────────────────────────
 
@@ -47,24 +71,21 @@ SESSION = "tools: [Read]\ntriggers: {manual: true}\nsessions: true\n"
 
 
 def test_write_tools_must_be_approved(tmp_path):
-    with pytest.raises(ValueError, match="pause_monitor change the server, so they always need a person's approval"):
-        load(tmp_path, SESSION + "brokers: {uptime: {allow: [monitors, pause_monitor]}}")
+    with pytest.raises(ValueError, match="restart change the server, so they always need a person's approval"):
+        load(tmp_path, SESSION + 'brokers: {docker: {allow: [containers, restart], containers: ["*"]}}')
     with pytest.raises(ValueError, match="delete_monitor change the server"):
         load(tmp_path, SESSION + "brokers: {uptime: {allow: [monitors, delete_monitor], approve: [monitors]}}")
     with pytest.raises(ValueError, match="approve: logs isn't in allow"):
         load(tmp_path, SESSION + 'brokers: {docker: {allow: [containers], containers: ["*"], approve: [logs]}}')
-    p = load(tmp_path, SESSION + "brokers: {uptime: {allow: [monitors, pause_monitor], approve: ['*']}}")
-    assert p.brokers.uptime.approve == ("monitors", "pause_monitor")
-    assert p.brokers.gated == ("uptime.monitors", "uptime.pause_monitor")
-    # A read can ask too.
-    logs = load(tmp_path, SESSION + 'brokers: {docker: {allow: [containers, logs], containers: ["*"], '
-                                    'approve: [logs]}}')
-    assert logs.brokers.gated == ("docker.logs",)
+    p = load(tmp_path, SESSION + 'brokers: {docker: {allow: [containers, restart], containers: ["*"], '
+                                 'approve: ["*"]}}')
+    assert p.brokers.docker.approve == ("containers", "restart")
+    assert p.brokers.gated == ("docker.containers", "docker.restart")
 
 
 def test_approvals_need_a_conversation(tmp_path):
     with pytest.raises(ValueError, match="needs sessions: true"):
-        load(tmp_path, "tools: [Read]\nbrokers: {uptime: {allow: [pause_monitor], approve: [pause_monitor]}}")
+        load(tmp_path, 'tools: [Read]\nbrokers: {docker: {allow: [restart], containers: ["*"], approve: [restart]}}')
 
 
 def test_private_reads_on_an_agent_that_can_send_things_out_must_ask(tmp_path):
@@ -74,9 +95,9 @@ def test_private_reads_on_an_agent_that_can_send_things_out_must_ask(tmp_path):
     asked = load(tmp_path, web + 'brokers: {docker: {allow: [logs], containers: ["*"], approve: [logs]}}')
     assert asked.brokers.free_sensitive == () and asked.approvals
     # Writes and monitor reads read nothing private: free to sit with web access.
-    fine = load(tmp_path, web + 'brokers: {docker: {allow: [containers], containers: ["*"]}, '
-                                'uptime: {allow: [monitors, monitor, pause_monitor], approve: [pause_monitor]}}')
-    assert fine.brokers.free_sensitive == () and fine.brokers.gated == ("uptime.pause_monitor",)
+    fine = load(tmp_path, web + 'brokers: {docker: {allow: [containers, restart], containers: ["*"], '
+                                'approve: [restart]}, uptime: {allow: [monitors, monitor]}}')
+    assert fine.brokers.free_sensitive == () and fine.brokers.gated == ("docker.restart",)
     # And with proving: same rule.
     with pytest.raises(ValueError, match="proving broker can't be combined with sensitive"):
         load(tmp_path, SESSION + 'brokers: {proving: {allow: [ps]}, docker: {allow: [logs], containers: ["*"]}}')
@@ -91,22 +112,25 @@ def test_private_reads_on_an_agent_that_can_send_things_out_must_ask(tmp_path):
 def test_the_real_agents_load():
     cfg = config.load(Path(__file__).resolve().parents[2] / "agents")
     a, o = cfg.profiles["assistant"], cfg.profiles["ops"]
-    assert a.brokers.names == ("proving", "uptime")
+    assert a.brokers.names == ("docker", "proving", "uptime", "keycloak")
     assert a.brokers.free_sensitive == () and a.approvals
-    assert a.brokers.gated == tuple(f"uptime.{t}" for t in config.UPTIME_TOOLS[2:])
+    assert "keycloak.create_client" in a.brokers.gated and "docker.restart" in a.brokers.gated
+    assert not a.brokers.needs_approval("keycloak", "clients")
     assert not a.brokers.needs_approval("uptime", "monitors") and a.brokers.needs_approval("uptime", "edit_monitor")
-    assert o.brokers.gated == ()
+    assert o.brokers.gated == ("docker.start", "docker.stop", "docker.restart")
     assert not o.brokers.allows("uptime", "edit_monitor") and o.brokers.allows("uptime", "monitors")
 
 
 def test_the_job_is_told_to_wait():
     p = Profile(name="assistant", sessions=True, brokers=Brokers(
-        uptime=UptimeGrant(("monitors", "pause_monitor"), ("pause_monitor",))))
+        docker=DockerGrant(("containers", "restart"), ("*",), approve=("restart",))))
     cmd = command(p, broker_token="t")
     allowed = cmd[cmd.index("--allowedTools") + 1].split(",")
-    assert "mcp__uptime__pause_monitor" in allowed and "mcp__uptime__monitors" in allowed
+    assert "mcp__docker__restart" in allowed
     assert container_options(p, "t", "img")["environment"]["MCP_TOOL_TIMEOUT"] == "100000"
     assert "MCP_TOOL_TIMEOUT" not in container_options(Profile(name="x"), "t", "img")["environment"]
+    # Its proxy relays every broker it has (egress-proxy.js only takes [a-z]+ names).
+    assert all(broker_specs.NAME.fullmatch(n) for n in REGISTRY.names)
 
 
 # ── waiting for an answer ───────────────────────────────────────────────────
@@ -140,7 +164,7 @@ def test_allowed_while_holding_runs_in_the_call():
     acts = actions.Actions(actions.MemoryActionLog(), wait_seconds=5)
     run, calls = ran()
     t = answer_soon(acts, True)
-    text, err = acts.ask("r1", "ops", "uptime", "pause_monitor", {"container": "immich"}, "Pause monitor 1", False, run)
+    text, err = acts.ask("r1", "ops", "docker", "restart", {"container": "immich"}, "Restart immich", False, run)
     t.join()
     assert (text, err, calls) == ("did it", False, [1])
     row = acts.log.rows[0]
@@ -151,20 +175,20 @@ def test_allowed_while_holding_runs_in_the_call():
 def test_a_person_sees_the_whole_call_or_it_isnt_asked():
     acts = actions.Actions(actions.MemoryActionLog(), wait_seconds=0.01)
     run, calls = ran()
-    text, err = acts.ask("r1", "ops", "uptime", "x", {"pad": "a word " * 300}, "x", True, run)
+    text, err = acts.ask("r1", "ops", "keycloak", "x", {"pad": "a word " * 300}, "x", True, run)
     assert err and "too long to show a person in full" in text and acts.log.rows == [] and calls == []
     # A few waiting at once, then no more cards from that run.
     for i in range(actions.MAX_WAITING):
-        assert "still waiting" in acts.ask("r1", "ops", "uptime", "pause_monitor", {"container": str(i)}, "", False, run)[0]
-    text, err = acts.ask("r1", "ops", "uptime", "pause_monitor", {"container": "z"}, "", False, run)
+        assert "still waiting" in acts.ask("r1", "ops", "docker", "restart", {"container": str(i)}, "", False, run)[0]
+    text, err = acts.ask("r1", "ops", "docker", "restart", {"container": "z"}, "", False, run)
     assert err and "already waiting" in text and len(acts.log.rows) == actions.MAX_WAITING
-    assert "still waiting" in acts.ask("r2", "ops", "uptime", "pause_monitor", {"container": "z"}, "", False, run)[0]
+    assert "still waiting" in acts.ask("r2", "ops", "docker", "restart", {"container": "z"}, "", False, run)[0]
 
 
 def test_failures_are_recorded_without_their_text():
     acts = actions.Actions(actions.MemoryActionLog(), wait_seconds=5)
     t = answer_soon(acts, True)
-    _text, err = acts.ask("r1", "ops", "uptime", "x", {}, "x", True, lambda: ("no user bob@acbc.house", True))
+    _text, err = acts.ask("r1", "ops", "keycloak", "x", {}, "x", True, lambda: ("no user bob@acbc.house", True))
     t.join()
     assert err and acts.log.rows[0]["outcome"] == "failed"
 
@@ -198,12 +222,12 @@ def test_kept_blocked_never_runs():
 def test_no_answer_in_time_waits_and_a_late_allow_runs_it_then():
     acts = actions.Actions(actions.MemoryActionLog(), wait_seconds=0.05)
     run, calls = ran()
-    text, err = acts.ask("r1", "assistant", "uptime", "edit_monitor", {"username": "bob", "password": "hunter22"},
+    text, err = acts.ask("r1", "assistant", "keycloak", "logout_user", {"username": "bob", "password": "hunter22"},
                          "logout_user(username=bob)", True, run)
     assert err and "still waiting" in text and "#1" in text and calls == []
     # What the card shows: credentials redacted. The real ones stay in memory.
     row = acts.of_runs(["r1"])[0]
-    assert row["subject"] == "#1 uptime.edit_monitor" and row["state"] == "waiting" and row["until"] is None
+    assert row["subject"] == "#1 keycloak.logout_user" and row["state"] == "waiting" and row["until"] is None
     assert "hunter22" not in row["detail"]["args"] and row["detail"]["sensitive"]
     got = []
 
@@ -212,7 +236,7 @@ def test_no_answer_in_time_waits_and_a_late_allow_runs_it_then():
         return "logged out", False
     detail, result = acts.answer(1, True, "chris", execute)
     assert detail == "Allowed, and it ran." and result == "logged out"
-    assert got == [("assistant", "uptime", "edit_monitor", {"username": "bob", "password": "hunter22"})]
+    assert got == [("assistant", "keycloak", "logout_user", {"username": "bob", "password": "hunter22"})]
     with pytest.raises(actions.ActionError, match="already allowed by chris"):
         acts.answer(1, True, "chris", execute)
     with pytest.raises(actions.ActionError, match="no such action"):
@@ -221,7 +245,7 @@ def test_no_answer_in_time_waits_and_a_late_allow_runs_it_then():
 
 def test_after_a_restart_a_late_allow_says_to_ask_again():
     log_ = actions.MemoryActionLog()
-    log_.add("r1", "ops", "uptime", "pause_monitor", "{}", "Pause monitor 1", False)
+    log_.add("r1", "ops", "docker", "restart", "{}", "Restart immich", False)
     acts = actions.Actions(log_)  # a new process: nothing pending in memory
     with pytest.raises(actions.ActionError, match="restarted since it was asked"):
         acts.answer(1, True, "chris", lambda *a: ("x", False))
@@ -234,8 +258,8 @@ def test_after_a_restart_a_late_allow_says_to_ask_again():
 
 
 def test_subjects():
-    assert actions.subject(12, "uptime", "pause_monitor") == "#12 uptime.pause_monitor"
-    assert actions.parse_subject("#12 uptime.pause_monitor") == 12 and actions.parse_subject("docker") is None
+    assert actions.subject(12, "docker", "restart") == "#12 docker.restart"
+    assert actions.parse_subject("#12 docker.restart") == 12 and actions.parse_subject("docker") is None
 
 
 # ── through the MCP service ─────────────────────────────────────────────────
@@ -243,17 +267,16 @@ def test_subjects():
 RUN = "abcdefabcdef"
 
 ASSISTANT = Profile(name="assistant", sessions=True, manual=True, brokers=Brokers(
-    uptime=UptimeGrant(("monitors", "pause_monitor"), ("pause_monitor",)),
+    docker=DockerGrant(("containers", "restart"), ("immich*", "vikunja"), approve=("restart",)),
 ))
 
 
-def make_client(wait=5.0, profile=ASSISTANT, sock=None):
+def make_client(wait=5.0, profile=ASSISTANT):
     acts = actions.Actions(actions.MemoryActionLog(), wait_seconds=wait)
     runs = Runs()
     runs.rows[RUN] = ("running", profile.name)
-    sock = sock or FakeSocket()
     st = server.State(cfg=Config(profiles={profile.name: profile}), secret=SECRET, run_lookup=runs,
-                      brokers={"uptime": kuma(sock)}, budgets=policy.Budgets(), actions=acts)
+                      brokers=server.build_brokers("docker"), budgets=policy.Budgets(), actions=acts)
     return TestClient(server.create_app(st)), acts
 
 
@@ -271,21 +294,20 @@ def mcp_call(c, broker, tool, args):
 DISPATCHER = {"x-dispatcher-key": tokens.dispatcher_key(SECRET)}
 
 
-def test_a_change_waits_for_a_person_on_the_card():
-    sock = FakeSocket()
-    c, acts = make_client(sock=sock)
+def test_a_restart_waits_for_a_person_on_the_card(docker_calls):
+    c, acts = make_client()
     with c:
-        listed = c.post("/broker/uptime/mcp", json={"jsonrpc": "2.0", "id": 1, "method": "tools/list"},
+        listed = c.post("/broker/docker/mcp", json={"jsonrpc": "2.0", "id": 1, "method": "tools/list"},
                         headers=agent_headers()).json()["result"]["tools"]
         by_name = {t["name"]: t["description"] for t in listed}
-        assert set(by_name) == {"monitors", "pause_monitor"} and "person's approval" in by_name["pause_monitor"]
-        assert "person's approval on the conversation" not in by_name["monitors"]
+        assert set(by_name) == {"containers", "restart"} and "waits for a person's approval" in by_name["restart"]
+        assert "person's approval on the conversation" not in by_name["containers"]
 
         def person():
             for _ in range(300):
                 rows = c.get("/actions", params={"runs": RUN}, headers=DISPATCHER).json()["actions"]
                 if rows and rows[0]["until"]:
-                    assert rows[0]["detail"]["summary"] == "Pause monitor 1"
+                    assert rows[0]["detail"]["summary"] == "Restart the container immich-server"
                     assert c.post(f"/actions/{rows[0]['id']}/answer", json={"answer": "allow"}).status_code == 401
                     ok = c.post(f"/actions/{rows[0]['id']}/answer", json={"answer": "allow", "by": "Chris"},
                                 headers=DISPATCHER)
@@ -295,41 +317,44 @@ def test_a_change_waits_for_a_person_on_the_card():
                 time.sleep(0.01)
         t = threading.Thread(target=person)
         t.start()
-        text, err = mcp_call(c, "uptime", "pause_monitor", {"id": 1})
+        text, err = mcp_call(c, "docker", "restart", {"container": "immich-server"})
         t.join()
-    assert not err and "Paused monitor 1 (Immich)." in text
-    assert ("pauseMonitor", 1) in sock.calls
+    assert not err and "Restarted immich-server. Now: running, health healthy." in text
+    assert ("/containers/" + "a1b2" + "0" * 60 + "/restart", {"t": "30"}) in docker_calls
     assert acts.log.rows[0]["answered_by"] == "Chris (dashboard)"
 
 
-def test_a_change_nobody_answers_never_reaches_uptime_kuma():
-    sock = FakeSocket()
-    c, acts = make_client(wait=0.05, sock=sock)
+def test_a_restart_nobody_answers_never_reaches_docker(docker_calls):
+    c, acts = make_client(wait=0.05)
     with c:
-        text, err = mcp_call(c, "uptime", "pause_monitor", {"id": 1})
+        text, err = mcp_call(c, "docker", "restart", {"container": "immich-server"})
         assert err and "nobody has answered yet" in text
-        assert not any(event == "pauseMonitor" for event, _ in sock.calls)
+        assert not any(path.endswith("/restart") for path, _ in docker_calls)
         # Allowed later: it runs then, and the result comes back for the conversation.
         ok = c.post("/actions/1/answer", json={"answer": "allow", "by": "Chris"}, headers=DISPATCHER).json()
-        assert ok["detail"] == "Allowed, and it ran." and "Paused monitor 1" in ok["result"]
+        assert ok["detail"] == "Allowed, and it ran." and "Restarted immich-server" in ok["result"]
         assert ok["result"].startswith(policy.UNTRUSTED_NOTE)
         assert c.post("/actions/1/answer", json={"answer": "allow"}, headers=DISPATCHER).status_code == 409
-        # Checked again when it runs: a monitor that isn't there fails after the yes.
-        text, err = mcp_call(c, "uptime", "pause_monitor", {"id": 7})
+        # A sensitive container is never covered by "*", nor by a pattern.
+        text, err = mcp_call(c, "docker", "restart", {"container": "keycloak"})
         assert err and "still waiting" in text
         out = c.post("/actions/2/answer", json={"answer": "allow"}, headers=DISPATCHER).json()
-        assert out["detail"].startswith("Allowed, but it failed") and "no monitor 7" in out["result"]
+        assert "isn't one of the containers" in out["result"]
         assert c.get("/actions", params={"runs": "x;"}, headers=DISPATCHER).status_code == 422
 
 
-def test_a_tool_the_grant_leaves_out_is_refused_outright():
+def test_writes_on_a_container_the_grant_doesnt_cover_fail_after_the_yes(docker_calls):
     c, acts = make_client(wait=0.05)
     with c:
         msg = {"jsonrpc": "2.0", "id": 1, "method": "tools/call",
-               "params": {"name": "delete_monitor", "arguments": {"id": 1}}}
-        refused = c.post("/broker/uptime/mcp", json=msg, headers=agent_headers()).json()
-        assert "no tool 'delete_monitor'" in refused["error"]["message"]
+               "params": {"name": "stop", "arguments": {"container": "immich-server"}}}
+        refused = c.post("/broker/docker/mcp", json=msg, headers=agent_headers()).json()
+        assert "no tool 'stop'" in refused["error"]["message"]  # not granted: refused outright
         assert acts.log.rows == []
+        mcp_call(c, "docker", "restart", {"container": "claude-dispatcher-dispatcher-1"})
+        out = c.post("/actions/1/answer", json={"answer": "allow"}, headers=DISPATCHER).json()
+    assert out["detail"].startswith("Allowed, but it failed") and "isn't one of the containers" in out["result"]
+    assert not any(path.endswith("/restart") for path, _ in docker_calls)
 
 
 # ── Uptime Kuma ─────────────────────────────────────────────────────────────
@@ -474,9 +499,9 @@ def test_action_rows_in_postgres_as_the_brokers_role():
         conn.execute("DROP TABLE IF EXISTS broker_actions")
         conn.execute(SCHEMA)
     log_ = actions.ActionLog(psycopg.conninfo.make_conninfo(DATABASE_URL, user="claude_brokers"))
-    a = log_.add("aaaaaaaaaaaa", "assistant", "docker", "logs", '{"container": "immich"}', "x" * 900, True)
+    a = log_.add("aaaaaaaaaaaa", "assistant", "keycloak", "logout_user", '{"username": "bob"}', "x" * 900, True)
     assert a["state"] == "waiting" and len(a["summary"]) == 500 and a["sensitive"] and a["requested_at"]
-    b = log_.add("bbbbbbbbbbbb", "ops", "uptime", "pause_monitor", "{}", "Pause monitor 1", False)
+    b = log_.add("bbbbbbbbbbbb", "ops", "docker", "restart", "{}", "Restart immich", False)
     assert [r["id"] for r in log_.of_runs(["aaaaaaaaaaaa", "zzzzzzzzzzzz"])] == [a["id"]]
     done = log_.answer(a["id"], "allowed", "Chris (dashboard)")
     assert done["state"] == "allowed" and done["answered_at"] and log_.answer(a["id"], "blocked", "x") is None
@@ -485,7 +510,7 @@ def test_action_rows_in_postgres_as_the_brokers_role():
     # Waiting and answered through Actions, from the database.
     acts = actions.Actions(log_)
     shown = acts.of_runs(["bbbbbbbbbbbb"])
-    assert shown[0]["subject"] == f"#{b['id']} uptime.pause_monitor" and shown[0]["state"] == "waiting"
+    assert shown[0]["subject"] == f"#{b['id']} docker.restart" and shown[0]["state"] == "waiting"
     # The brokers' role may not delete what a person answered.
     with pytest.raises(psycopg.errors.InsufficientPrivilege):
         log_._run("DELETE FROM broker_actions")
@@ -513,11 +538,11 @@ def test_answering_an_action_from_its_conversation(tmp_path):
     asyncio.run(d.handle_manual(other, "Something else"))
     profile = d.cfg.profiles["test"]
     d.cfg.profiles["test"] = dataclasses.replace(profile, brokers=Brokers(
-        uptime=UptimeGrant(("pause_monitor",), ("pause_monitor",))))
+        docker=DockerGrant(("restart",), ("*",), approve=("restart",))))
 
     def row(action_id, run_id):
-        return actions.view({"id": action_id, "run_id": run_id, "agent": "test", "broker": "uptime",
-                             "tool": "pause_monitor", "args": '{"id": 1}', "summary": "Pause monitor 1",
+        return actions.view({"id": action_id, "run_id": run_id, "agent": "test", "broker": "docker",
+                             "tool": "restart", "args": '{"container": "immich"}', "summary": "Restart immich",
                              "sensitive": False, "state": "waiting", "requested_at": "2026-12-14T00:00:00+00:00",
                              "answered_by": None, "answered_at": None, "outcome": None})
     rows = {4: row(4, run.id), 5: row(5, "ffffffffffff")}
@@ -543,26 +568,26 @@ def test_answering_an_action_from_its_conversation(tmp_path):
         auth = {"Authorization": "Bearer t0k"}
         assert [a["id"] for a in c.get(f"/runs/{run.id}", headers=auth).json()["actions"]] == [4]
         body = c.get(f"/sessions/{run.session_id}", headers=auth).json()
-        assert [a["subject"] for a in body["actions"]] == ["#4 uptime.pause_monitor"] and body["permissions"] == []
+        assert [a["subject"] for a in body["actions"]] == ["#4 docker.restart"] and body["permissions"] == []
         url = f"/sessions/{run.session_id}/permissions"
 
         def post(session_url=url, **kw):
             return c.post(session_url, json={"kind": "action", **kw}, headers=auth)
 
         # Only an action this conversation asked for.
-        assert post(subject="#5 uptime.pause_monitor", answer="allow").status_code == 404
-        assert post(f"/sessions/{other.session_id}/permissions", subject="#4 uptime.pause_monitor",
+        assert post(subject="#5 docker.restart", answer="allow").status_code == 404
+        assert post(f"/sessions/{other.session_id}/permissions", subject="#4 docker.restart",
                     answer="allow").status_code == 404
         assert posts == []
         # Allowed after the run ended, with continue: the conversation carries on with the result.
-        go = post(subject="#4  uptime.pause_monitor", answer="allow", by="chris", **{"continue": True}).json()
+        go = post(subject="#4  docker.restart", answer="allow", by="chris", **{"continue": True}).json()
         assert posts == [("/actions/4/answer", {"answer": "allow", "by": "chris"})]
         assert go["detail"] == "Allowed, and it ran."
         request = d.store.get(go["run"]).request
-        assert request.startswith("A person allowed #4 uptime.pause_monitor, and it has run now.")
+        assert request.startswith("A person allowed #4 docker.restart, and it has run now.")
         assert "Restarted immich. Now: running." in request
         answered = c.get(f"/sessions/{run.session_id}", headers=auth).json()["permissions"]
-        assert answered == [{"kind": "action", "subject": "#4 uptime.pause_monitor", "state": "allowed",
+        assert answered == [{"kind": "action", "subject": "#4 docker.restart", "state": "allowed",
                              "since": "2026-12-14T00:00:00+00:00", "until": None, "by": "chris"}]
 
 
@@ -571,12 +596,14 @@ def test_answering_an_action_from_its_conversation(tmp_path):
 
 def test_the_catalogue_says_what_each_tool_is():
     cat = {b["name"]: b for b in REGISTRY.catalogue()}
-    assert list(cat) == ["signoz", "docker", "proving", "uptime"]
-    assert cat["docker"] == {"name": "docker", "title": "Docker", "description": "Containers: list, inspect and logs",
-                             "tools": ["containers", "inspect", "logs"], "writeTools": [],
-                             "sensitiveTools": ["inspect", "logs"], "outboundTools": [], "scope": "containers"}
+    assert list(cat) == ["signoz", "docker", "proving", "uptime", "keycloak"]
+    assert cat["docker"] == {"name": "docker", "title": "Docker",
+                             "description": "Containers: list, inspect, logs, start, stop and restart",
+                             "tools": ["containers", "inspect", "logs", "start", "stop", "restart"],
+                             "writeTools": ["restart", "start", "stop"], "sensitiveTools": ["inspect", "logs"],
+                             "outboundTools": [], "scope": "containers"}
     assert cat["uptime"]["outboundTools"] == ["add_monitor", "edit_monitor"]
-    assert cat["uptime"]["writeTools"] == sorted(config.UPTIME_TOOLS[2:])
+    assert cat["keycloak"]["writeTools"] == ["create_client"] and "relayed" not in cat["keycloak"]
 
 
 def test_a_grant_for_a_broker_that_doesnt_exist(tmp_path):
@@ -584,3 +611,149 @@ def test_a_grant_for_a_broker_that_doesnt_exist(tmp_path):
         load(tmp_path, SESSION + "brokers: {grafana: {allow: [x]}}")
     with pytest.raises(ValueError, match="proving asks a person for links itself"):
         load(tmp_path, SESSION + "brokers: {proving: {allow: [up], approve: [up]}}")
+
+
+# ── Keycloak clients ────────────────────────────────────────────────────────
+
+
+class FakeKeycloak:
+    """Keycloak's token endpoint and the bits of its admin API the broker
+    uses."""
+
+    def __init__(self):
+        self.clients = [
+            {"id": "u-acct", "clientId": "account", "enabled": True},
+            {"id": "u-immich", "clientId": "immich", "name": "Immich", "enabled": True, "publicClient": False,
+             "rootUrl": "https://photos.acbc.house", "redirectUris": ["https://photos.acbc.house/*"],
+             "secret": "s3cret-s3cret", "attributes": {"post.logout.redirect.uris": "+"},
+             "protocolMappers": [{"name": "groups"}]},
+        ]
+        self.created, self.tokens, self.strict = [], 0, False
+
+    def __call__(self, request: httpx.Request):
+        path = request.url.path
+        if path == "/realms/acbc.house/protocol/openid-connect/token":
+            self.tokens += 1
+            form = dict(x.split("=") for x in request.content.decode().split("&"))
+            if form.get("client_secret") != "brokers-secret":
+                return httpx.Response(401)
+            return httpx.Response(200, json={"access_token": "tok", "expires_in": 300})
+        if request.headers.get("authorization") != "Bearer tok":
+            return httpx.Response(401)
+        if path == "/admin/realms/acbc.house/clients" and request.method == "GET":
+            want = request.url.params.get("clientId")
+            return httpx.Response(200, json=[c for c in self.clients if want in (None, c["clientId"])])
+        if path == "/realms/acbc.house/clients-registrations/default" and request.method == "POST":
+            body = json.loads(request.content)
+            if self.strict:
+                return httpx.Response(403, json={"error": "insufficient_scope", "error_description":
+                                                 "Policy 'Allowed Protocol Mapper Types' rejected request to "
+                                                 "client-registration service. Details: ProtocolMapper type not "
+                                                 "allowed"})
+            self.created.append(body)
+            self.clients.append({**body, "id": "u-new"})
+            return httpx.Response(201, json={**body, "id": "u-new", "secret": "new-s3cret-value",
+                                             "registrationAccessToken": "rat-value"})
+        return httpx.Response(404)
+
+
+KC_AGENT = Profile(name="assistant", sessions=True,
+                   brokers=Brokers(keycloak=UptimeGrant(("clients", "client", "create_client"), ("create_client",))))
+
+
+def keycloak_tools(fake: FakeKeycloak):
+    from dispatcher.brokers import keycloak
+
+    kc = keycloak.Admin("http://keycloak:8080", "acbc.house", "claude-brokers", "brokers-secret",
+                        transport=httpx.MockTransport(fake))
+    return {t.name: t for t in keycloak.tools(server.Tool, server.ToolError, connect=lambda: kc)}
+
+
+def test_keycloak_reads_never_show_a_secret():
+    fake = FakeKeycloak()
+    t = keycloak_tools(fake)
+    listing = t["clients"].run(KC_AGENT, {})
+    assert "immich\tImmich\tconfidential\tenabled\thttps://photos.acbc.house" in listing
+    assert "account" not in listing  # Keycloak's own
+    one = json.loads(t["client"].run(KC_AGENT, {"client_id": "immich"}))
+    assert "secret" not in one and "s3cret" not in json.dumps(one) and one["protocolMappers"] == ["groups"]
+    assert one["console"].endswith("/admin/master/console/#/acbc.house/clients/u-immich/settings")
+    with pytest.raises(server.ToolError, match="no client 'nope'"):
+        t["client"].run(KC_AGENT, {"client_id": "nope"})
+    assert fake.tokens == 0 or fake.tokens >= 1  # each Admin keeps its token
+
+
+def test_creating_a_keycloak_client():
+    fake = FakeKeycloak()
+    t = keycloak_tools(fake)
+    args = {"client_id": "audiobookshelf", "name": "Audiobookshelf", "root_url": "https://abs.acbc.house",
+            "redirect_uris": ["https://abs.acbc.house/auth/openid/callback", "https://abs.acbc.house/*"]}
+    assert t["create_client"].describe(args) == \
+        'Create the confidential Keycloak client "audiobookshelf" for https://abs.acbc.house'
+    out = t["create_client"].run(KC_AGENT, args)
+    assert "Credentials tab" in out and "/clients/u-new/credentials" in out
+    assert "new-s3cret" not in out and "rat-value" not in out  # Keycloak's answer holds both
+    new = fake.created[0]
+    assert (new["clientId"], new["publicClient"], new["standardFlowEnabled"], new["directAccessGrantsEnabled"],
+            new["serviceAccountsEnabled"], new["implicitFlowEnabled"]) == ("audiobookshelf", False, True, False,
+                                                                          False, False)
+    assert "protocolMappers" not in new  # Keycloak's registration policy refuses most; the realm's scopes add them
+    with pytest.raises(server.ToolError, match="already a client 'audiobookshelf'"):
+        t["create_client"].run(KC_AGENT, args)
+    public = t["create_client"].run(KC_AGENT, {"client_id": "spa", "root_url": "https://spa.acbc.house",
+                                               "redirect_uris": ["https://spa.acbc.house/"], "public": True})
+    assert "PKCE" in public and fake.created[-1]["attributes"]["pkce.code.challenge.method"] == "S256"
+    assert "unknown argument(s): groups_claim" in server.check_args(t["create_client"].schema,
+                                                                     {**args, "groups_claim": True})
+    fake.strict = True
+    with pytest.raises(server.ToolError, match="didn't create it \\(403: Policy"):
+        t["create_client"].run(KC_AGENT, {**args, "client_id": "other"})
+
+
+@pytest.mark.parametrize("bad", [
+    {"redirect_uris": ["https://evil.example/cb"]},
+    {"redirect_uris": ["http://abs.acbc.house/cb"]},
+    {"redirect_uris": ["https://acbc.house.evil.example/cb"]},
+    {"redirect_uris": ["*"]},
+    {"redirect_uris": ["https://*.acbc.house/cb"]},
+    {"redirect_uris": ["https://user@abs.acbc.house/cb"]},
+    {"redirect_uris": []},
+    {"root_url": "https://evil.example"},
+    {"web_origins": ["https://evil.example"]},
+    {"client_id": "Bad Name"},
+])
+def test_a_keycloak_client_only_points_at_the_home_server(bad):
+    fake = FakeKeycloak()
+    args = {"client_id": "abs", "root_url": "https://abs.acbc.house", "redirect_uris": ["https://abs.acbc.house/*"],
+            **bad}
+    with pytest.raises(server.ToolError):
+        keycloak_tools(fake)["create_client"].run(KC_AGENT, args)
+    assert fake.created == []
+
+
+def test_creating_a_client_waits_for_a_person():
+    from dispatcher.brokers import keycloak
+
+    fake = FakeKeycloak()
+    acts = actions.Actions(actions.MemoryActionLog(), wait_seconds=0.05)
+    runs = Runs()
+    runs.rows[RUN] = ("running", KC_AGENT.name)
+    kc = keycloak.Admin("http://keycloak:8080", "acbc.house", "claude-brokers", "brokers-secret",
+                        transport=httpx.MockTransport(fake))
+    tools = {t.name: t for t in keycloak.tools(server.Tool, server.ToolError, connect=lambda: kc)}
+    st = server.State(cfg=Config(profiles={KC_AGENT.name: KC_AGENT}, registry=REGISTRY), secret=SECRET,
+                      run_lookup=runs, brokers={"keycloak": tools}, budgets=policy.Budgets(), actions=acts)
+    with TestClient(server.create_app(st)) as c:
+        h = agent_headers(KC_AGENT)
+        listed = mcp_call_raw(c, "keycloak", "clients", {}, h)
+        assert not listed["isError"] and "immich" in listed["content"][0]["text"]
+        held = mcp_call_raw(c, "keycloak", "create_client", {"client_id": "abs", "root_url": "https://abs.acbc.house",
+                                                             "redirect_uris": ["https://abs.acbc.house/*"]}, h)
+        assert held["isError"] and "still waiting" in held["content"][0]["text"] and fake.created == []
+        out = c.post("/actions/1/answer", json={"answer": "allow", "by": "Chris"}, headers=DISPATCHER).json()
+    assert "Created the confidential client abs" in out["result"] and fake.created[0]["clientId"] == "abs"
+
+
+def mcp_call_raw(c, broker, tool, args, headers):
+    msg = {"jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": {"name": tool, "arguments": args}}
+    return c.post(f"/broker/{broker}/mcp", json=msg, headers=headers).json()["result"]

@@ -577,8 +577,8 @@ export interface ProvingLink extends PermissionRequest {
 }
 
 /** A broker call that waits for a person's yes (claude-dispatcher
- *  brokers/actions.py): add, change, pause or delete an Uptime Kuma
- *  monitor, or any broker tool a grant's `approve` lists. `subject` is "#<id> <broker>.<tool>". Waiting while its call holds
+ *  brokers/actions.py): restart a container, change a monitor, create a
+ *  Keycloak client, or any broker tool a grant's `approve` lists. `subject` is "#<id> <broker>.<tool>". Waiting while its call holds
  *  (`until` set), then for up to a day after; allowing it then runs it. */
 export interface BrokerAction extends PermissionRequest {
   kind: "action";
@@ -730,6 +730,7 @@ export interface AgentInfo {
     signoz: { allow: string[]; services: string[]; metrics?: string[]; maxHours: number } | null;
     docker: { allow: string[]; containers: string[]; logLines: number; approve?: string[] } | null;
     uptime?: { allow: string[]; approve: string[] } | null;
+    keycloak?: { allow: string[]; approve: string[] } | null;
   };
   /** Every broker tool that waits for a person on each call, as "broker.tool". */
   approve?: string[];

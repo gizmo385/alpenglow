@@ -435,8 +435,8 @@ class AgentsBot(discord.Client):
         # Links to real services it asked for (proving stacks): one message
         # each, by the link's id. They wait for as long as it takes.
         asked: dict[int, tuple[object, str | None]] = {}
-        # Broker calls waiting for a person (change a monitor, say): one
-        # message each, by the action's id.
+        # Broker calls waiting for a person (restart a container, change a
+        # monitor, create a Keycloak client): one message each, by the action's id.
         acting: dict[int, tuple[object, str | None]] = {}
 
         async def watch(run: dict) -> None:

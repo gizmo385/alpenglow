@@ -8,8 +8,11 @@
 # every run. That's why it has no web tools and no egress beyond the model
 # API: its answer on the run page is its only way to say anything, and the
 # brokers redact credentials before it sees them. Don't add WebFetch,
-# WebSearch, egress or a write broker to this agent; make another one.
-description: Investigates the home server from its logs, traces, containers and Uptime Kuma. Read-only, no web access.
+# WebSearch or egress to this agent; make another one. The one thing it can
+# change is whether a container runs (start, stop, restart), and only as an
+# action: each call waits for a person to allow it on the run page, who sees
+# the container first.
+description: Investigates the home server from its logs, traces, containers and Uptime Kuma, and can restart a container with a person's approval. No web access.
 tools: [Read, Grep, Glob]
 # Models a person may pick for a run or a conversation (Run modal, /agents
 # model in a thread). Unset model: Claude Code\'s default, Sonnet.
@@ -48,9 +51,12 @@ brokers:
     metrics: ["*"]                    # metric names or globs; host, container, Caddy, Pi-hole, ...
     max_hours: 168                    # 7 days; SigNoz keeps logs/traces 15d, config caps this at 14d
   docker:
-    allow: [containers, inspect, logs]   # list, inspect (no environment), read logs
+    # list, inspect (no environment), read logs; start, stop and restart
+    # only with a person's approval on each call (brokers/actions.py)
+    allow: [containers, inspect, logs, start, stop, restart]
     containers: ["*"]
     log_lines: 300
+    approve: [start, stop, restart]
   # Uptime Kuma's monitors and their recent checks; it can't change them.
   uptime:
     allow: [monitors, monitor]
@@ -63,10 +69,10 @@ routing:
     Something happened or is happening on the running server and you want to
     know why: a container restarting or down, errors in a service's logs,
     slowness, high CPU, memory or disk, failed requests, what a service did
-    at some time. It only looks at logs, traces, metrics, containers and
-    Uptime Kuma's checks. It can't change anything: a request to change a
-    service, its compose file, limits, restart policy, config or monitors is
-    never for this agent.
+    at some time. It looks at logs, traces, metrics, containers and Uptime
+    Kuma's checks, and can restart a container it's investigating with a
+    person's approval. A request to change a service, its compose file,
+    limits, restart policy, config or monitors is never for this agent.
   examples:
     - why did immich restart last night?
     - is anything throwing errors since this morning?
