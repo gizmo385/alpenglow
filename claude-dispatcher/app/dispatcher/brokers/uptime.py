@@ -51,6 +51,7 @@ EDITABLE = {
     "port": {"type": "integer", "minimum": 1, "maximum": 65535},
     "interval": {"type": "integer", "minimum": 20, "maximum": 86400, "description": "Seconds between checks."},
     "maxretries": {"type": "integer", "minimum": 0, "maximum": 10},
+    "parent": {"type": "integer", "minimum": 1, "description": "The id of a group monitor to put it in."},
 }
 # Uptime Kuma 2.x's defaults for a new monitor (its edit page's), so the
 # server's validation finds every field it expects.
@@ -200,6 +201,12 @@ def tools(Tool, ToolError, connect: Callable[[], Session] = session) -> list:  #
             raise ToolError("interval: 20 to 86400 seconds")
         return out
 
+    def in_group(s: Session, change: dict) -> None:
+        if "parent" in change:
+            group = (s.monitors or {}).get(str(change["parent"]))
+            if group is None or group.get("type") != "group":
+                raise ToolError(f"parent: {change['parent']} isn't a group monitor (`monitors` lists them)")
+
     def monitors(s: Session, args: dict) -> str:
         rows = []
         for mid, m in sorted((s.monitors or {}).items(), key=lambda kv: int(kv[0])):
@@ -234,6 +241,7 @@ def tools(Tool, ToolError, connect: Callable[[], Session] = session) -> list:  #
         if kind not in TYPES:
             raise ToolError(f"type: one of {', '.join(TYPES)}")
         new = {**NEW_MONITOR, "type": kind, **fields(args)}
+        in_group(s, new)
         if not new.get("name"):
             raise ToolError("name: give it one")
         if kind in ("http", "keyword") and new["url"] == "https://":
@@ -253,6 +261,9 @@ def tools(Tool, ToolError, connect: Callable[[], Session] = session) -> list:  #
         change = fields(args)
         if not change:
             raise ToolError(f"nothing to change: give one or more of {', '.join(EDITABLE)}")
+        in_group(s, change)
+        if change.get("parent") == mid:
+            raise ToolError("parent: a monitor can't be in itself")
         current = s.call("getMonitor", mid).get("monitor") or {}
         s.call("editMonitor", {**current, **change, "id": mid})
         return f"Changed monitor {mid}: " + ", ".join(f"{k} = {json.dumps(v)}" for k, v in change.items()) + "."

@@ -72,13 +72,17 @@ brokers:                             # credential brokers (../README.md#brokers)
     # metrics: ["container.*"]       # with metric_names or metrics in allow: which metrics
     max_hours: 24                    # how far back one query may reach
   docker:
-    allow: [containers, logs]        # of containers, inspect, logs; required
+    allow: [containers, logs]        # of containers, inspect, logs, start, stop, restart; required
     containers: ["immich*"]          # required; same "*" rule
     log_lines: 300                   # the most lines one call returns
-    # approve: [logs]                # tools that wait for a person on each call (Actions below)
+    # approve: [restart]             # tools that wait for a person on each call (Actions below);
+                                     # start, stop and restart must be listed
   # uptime:                          # Uptime Kuma's monitors
   #   allow: [monitors, monitor, add_monitor, edit_monitor, pause_monitor, resume_monitor, delete_monitor]
   #   approve: [add_monitor, edit_monitor, pause_monitor, resume_monitor, delete_monitor]  # every write
+  # keycloak:                        # Keycloak's clients, for new services' logins
+  #   allow: [clients, client, create_client]
+  #   approve: [create_client]       # a write: must be listed
   # proving:                         # proving stacks; not with signoz or docker (see Brokers)
   #   allow: [up, ps, logs, restart, down]
   #   max_stacks: 3                  # how many it may have at once (1-10)
@@ -118,7 +122,7 @@ after changing a block.
 ## Brokers
 
 `brokers:` gives an agent tools for things it can't reach itself: `signoz`,
-`docker`, `uptime` and `proving` (below). Each grant says three
+`docker`, `uptime`, `keycloak` and `proving` (below). Each grant says three
 things:
 
 - **which tools** (`allow`): SigNoz has `services` (which services logged in a
@@ -126,9 +130,10 @@ things:
   metric summarised over a window: min, avg, max and when, last, and a short
   series per group); Docker has `containers` (list),
   `inspect` (state, health, restarts, image, mounts; never the environment),
-  and `logs`; Uptime Kuma has `monitors`,
+  `logs`, and `start`, `stop` and `restart`; Uptime Kuma has `monitors`,
   `monitor`, and `add_monitor`, `edit_monitor`, `pause_monitor`,
-  `resume_monitor` and `delete_monitor`. Tools left out aren't listed to the agent, are refused by the
+  `resume_monitor` and `delete_monitor`; Keycloak has `clients`, `client`
+  and `create_client`. Tools left out aren't listed to the agent, are refused by the
   broker, and aren't in the job's allowed tools.
 - **on what** (`services` or `containers`, and `metrics` for metric names:
   host, Caddy and Pi-hole metrics have no service, so they're granted by name.
@@ -137,9 +142,10 @@ things:
 - **how much**: `max_hours` caps how far back a SigNoz query reaches, and
   `log_lines` caps how many lines one Docker call returns.
 
-The tools that change something (the `uptime` writes) are always actions:
-every call waits for a person (below).
-The Docker broker only reads: no start, stop, exec, create or remove. `"*"` covers
+The tools that change something (`docker` start, stop and restart, the
+`uptime` writes and `keycloak` create_client) are always actions: every
+call waits for a person (below).
+There's no exec, create or remove in the Docker broker. `"*"` covers
 everything except the sensitive services and containers in
 `app/dispatcher/brokers/policy.py` (Claude Code sessions, the dispatcher,
 Keycloak, the oauth2-proxies, sudo, sshd, Postgres, docker-proxy and so on),
@@ -173,7 +179,8 @@ since a person answers on the conversation's page.
 
 ### Adding a broker
 
-To connect another service, write a broker (`uptime.py` is the example):
+To connect another service, write a broker (`keycloak.py` and `uptime.py`
+are examples):
 
 1. `app/dispatcher/brokers/<name>.py` with `tools(Tool, ToolError)`
    returning its tools. Each `Tool` has a name, a description, a JSON schema,

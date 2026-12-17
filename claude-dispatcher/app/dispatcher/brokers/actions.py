@@ -4,7 +4,8 @@ A grant's ``approve`` (agents/README.md, Brokers) names tools that never run
 on an agent's say-so alone: every call becomes an action that a person allows
 or keeps blocked from the run page or the Discord bot, through the same
 permission card as sites and links (``dispatcher/permissions.py``, kind
-``action``). Write tools (change a monitor) are always actions, whatever the
+``action``). Write tools (restart a container, change a monitor, create a
+Keycloak client) are always actions, whatever the
 grant says.
 
 How one goes::

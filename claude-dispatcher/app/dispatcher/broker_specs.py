@@ -109,10 +109,12 @@ NATIVE: tuple[BrokerSpec, ...] = (
         scope="services", keys=frozenset({"services", "metrics", "max_hours"}),
     ),
     BrokerSpec(
-        name="docker", title="Docker", description="Containers: list, inspect and logs",
-        instructions="Read-only access to the home server's containers on the main Docker daemon: list them, "
-                     "inspect one (environment variables are removed) and read its recent logs.",
-        tools=_tools("containers", "inspect:sensitive", "logs:sensitive"),
+        name="docker", title="Docker", description="Containers: list, inspect, logs, start, stop and restart",
+        instructions="The home server's containers on the main Docker daemon: list them, inspect one (environment "
+                     "variables are removed) and read its recent logs, and, each only once a person approves the "
+                     "call, start, stop or restart one.",
+        tools=_tools("containers", "inspect:sensitive", "logs:sensitive", "start:write", "stop:write",
+                     "restart:write"),
         scope="containers", keys=frozenset({"containers", "log_lines"}),
     ),
     BrokerSpec(
@@ -133,6 +135,15 @@ NATIVE: tuple[BrokerSpec, ...] = (
                      "waits for a person's approval on each call.",
         tools=_tools("monitors", "monitor", "add_monitor:write,outbound", "edit_monitor:write,outbound",
                      "pause_monitor:write", "resume_monitor:write", "delete_monitor:write"),
+    ),
+    BrokerSpec(
+        name="keycloak", title="Keycloak", description="Clients for new services: list, read and create",
+        instructions="Keycloak, the home server's single sign-on (realm acbc.house): list its clients and read "
+                     "one, and create an OpenID Connect client for a new service, which waits for a person's "
+                     "approval. A new client's URLs must be https on the home server's domains. You never see a "
+                     "client's secret: after creating a confidential client, give the person the link to its "
+                     "Credentials tab to copy it into the service's settings themselves.",
+        tools=_tools("clients", "client", "create_client:write"),
     ),
 )
 
