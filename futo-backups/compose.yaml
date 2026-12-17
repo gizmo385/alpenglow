@@ -22,6 +22,7 @@ services:
       # The app's own login is off: oauth2-proxy is the only way in.
       - YUCCA_DISABLE_AUTH=true
     volumes:
+      - /data:/data-to-backup:ro
       - ./data:/data
       # Add sources to back up read-only (drop :ro to restore into them) and
       # local destinations, e.g.:
