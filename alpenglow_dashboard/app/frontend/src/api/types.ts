@@ -610,6 +610,29 @@ export interface SiteHold extends Omit<PermissionRequest, "kind" | "subject"> {
   host: string;
 }
 
+/** Something that happened to a session's changes between turns: a pull
+ *  request opened, updated, merged or closed, or a commit to the server. */
+export interface SessionEvent {
+  kind: "pr-opened" | "pr-updated" | "pr-merged" | "pr-closed" | "applied";
+  /** The turn it came after. */
+  afterRun: string;
+  number?: number;
+  url?: string;
+  commit?: string;
+  by?: string | null;
+  at: string;
+}
+
+/** The change since the session's changes last went somewhere: the open
+ *  pull request, the merge of the last one, or the last commit to the server. */
+export interface SessionSince {
+  kind: "pr" | "merged" | "applied";
+  number?: number;
+  url?: string;
+  commit?: string;
+  diff: string;
+}
+
 export interface AgentSession {
   session: {
     id: string;
@@ -642,6 +665,9 @@ export interface AgentSession {
   pullRequests?: boolean;
   /** Whether its agent allows Apply to server (direct_apply). */
   directApply?: boolean;
+  /** What became of its changes, oldest first. */
+  events?: SessionEvent[];
+  since?: SessionSince | null;
 }
 
 /** What Apply to server would put on the server's checkout. */

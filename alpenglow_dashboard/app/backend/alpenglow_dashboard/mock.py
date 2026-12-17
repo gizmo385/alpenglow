@@ -687,8 +687,18 @@ _MOCK_RUNS = [
     ("7d5e3c1b9f40", "upgrade", "caddy: 2.10.2 → 2.11.0", "done", 4300, 205, 13, 0.55, "Hold"),
 ]
 
+# MOCK_SESSION_STATE picks what became of the assistant session's changes
+# (mockup of per-turn diffs): fresh (default), nochange (a 5th turn that
+# changed nothing), pr-open (#61 has turns 2-3, turn 4 is new), pr-nothing-new
+# (#61 has everything, turn 5 changed nothing), merged (#61 with turns 2-3 was
+# merged, turn 4 came after), applied (turns 2-3 committed to the server).
+_MOCK_SESSION_STATE = os.environ.get("MOCK_SESSION_STATE", "fresh")
+if _MOCK_SESSION_STATE in ("nochange", "pr-nothing-new"):
+    _MOCK_RUNS.insert(0, ("5a1b2c3d4e05", "assistant", "Does Tandoor's image have python, or should the check use wget only?",
+                          "done", 1, 33, 4, 0.06, None))
+
 # Started with the Run button rather than from a card.
-_MOCK_MANUAL = {"a83e5d10c2f4", "9b20e4c7a1d3", "7c2e91d04ab5", "5a1b2c3d4e01", "5a1b2c3d4e02", "5a1b2c3d4e03", "5a1b2c3d4e04"}
+_MOCK_MANUAL = {"a83e5d10c2f4", "9b20e4c7a1d3", "7c2e91d04ab5", "5a1b2c3d4e01", "5a1b2c3d4e02", "5a1b2c3d4e03", "5a1b2c3d4e04", "5a1b2c3d4e05"}
 
 # One assistant session: a question, then a follow-up asking for a change.
 _MOCK_SESSION = "5e55a1b2c3d4"
@@ -697,6 +707,7 @@ _MOCK_REQUESTS = {
     "5a1b2c3d4e02": "Fix it there too, and keep the old path as a fallback",
     "5a1b2c3d4e03": "Do the same for Tandoor, and have the script flag any service that doesn't ask its own health endpoint",
     "5a1b2c3d4e04": "The pinned Linkwarden is 2.11 now, so drop the wget fallback there",
+    "5a1b2c3d4e05": "Does Tandoor's image have python, or should the check use wget only?",
 }
 _MOCK_CHANGES = {
     "5a1b2c3d4e02": (
@@ -873,6 +884,36 @@ _MOCK_TURN_CHANGES = {
 }
 _MOCK_CHANGES["5a1b2c3d4e03"] = _MOCK_CHANGES["5a1b2c3d4e02"].split("diff --git a/scripts")[0] + _SCRIPT_SO_FAR + _TANDOOR
 _MOCK_CHANGES["5a1b2c3d4e04"] = _LINKWARDEN_SO_FAR + _SCRIPT_SO_FAR + _TANDOOR
+_MOCK_CHANGES["5a1b2c3d4e05"] = _MOCK_CHANGES["5a1b2c3d4e04"]
+if _MOCK_SESSION_STATE == "merged":
+    # #61 (turns 2-3) was merged, so the repo copy started over from main.
+    _MOCK_CHANGES["5a1b2c3d4e04"] = _TURN4
+
+
+def _mock_session_history() -> tuple[list[dict], dict | None, dict]:
+    """What became of the session's changes, per MOCK_SESSION_STATE: events
+    between turns, the change since the last pull request or server commit,
+    and the session fields that go with it."""
+    pr = {"number": 61, "url": "https://github.com/gizmo385/alpenglow/pull/61"}
+    by = "chris@acbc.house"
+    state = _MOCK_SESSION_STATE
+    if state == "pr-open":
+        return ([{"kind": "pr-opened", "afterRun": "5a1b2c3d4e03", **pr, "by": by, "at": _ago(minutes=3)}],
+                {"kind": "pr", **pr, "diff": _TURN4}, {"prNumber": 61, "prUrl": pr["url"]})
+    if state == "pr-nothing-new":
+        return ([{"kind": "pr-opened", "afterRun": "5a1b2c3d4e03", **pr, "by": by, "at": _ago(minutes=3)},
+                 {"kind": "pr-updated", "afterRun": "5a1b2c3d4e04", **pr, "by": by, "at": _ago(minutes=2)}],
+                {"kind": "pr", **pr, "diff": ""}, {"prNumber": 61, "prUrl": pr["url"]})
+    if state == "merged":
+        return ([{"kind": "pr-opened", "afterRun": "5a1b2c3d4e03", **pr, "by": by, "at": _ago(minutes=4)},
+                 {"kind": "pr-merged", "afterRun": "5a1b2c3d4e03", **pr, "by": "gizmo385", "at": _ago(minutes=3)}],
+                {"kind": "merged", **pr, "diff": _TURN4}, {})
+    if state == "applied":
+        return ([{"kind": "applied", "afterRun": "5a1b2c3d4e03", "commit": "c0ffee4d2b19a7", "by": by,
+                  "at": _ago(minutes=3)}],
+                {"kind": "applied", "commit": "c0ffee4d2b19a7", "diff": _TURN4},
+                {"appliedCommit": "c0ffee4d2b19a7", "appliedBy": by, "appliedAt": _ago(minutes=3)})
+    return [], None, {}
 
 _MOCK_BLOCKED = {"5a1b2c3d4e02": {"ghcr.io": 2}}
 _MOCK_APPROVED: list[dict] = []
@@ -941,6 +982,10 @@ _MOCK_RESULTS = {
     "5a1b2c3d4e04": (
         "Done: Linkwarden's healthcheck only asks `/api/v1/health` now. 2.11 has had the route since 2.9, so the "
         "fallback could only hide a real failure."
+    ),
+    "5a1b2c3d4e05": (
+        "It has python: Tandoor's image is `python:3.12-alpine` based, and `recipes/manage.py` runs at boot. "
+        "The `urllib` check is fine, and I didn't change anything."
     ),
     "7c2e91d04ab5": (
         "Immich's server ran out of memory at 2:14 AM Mountain (09:14 UTC) while generating thumbnails for a big "
@@ -1106,6 +1151,9 @@ def agent_run(run_id: str) -> dict | None:
                    "actions": _mock_actions(),
                    "directApply": True}
         session["session"].update(prNumber=_MOCK_PR.get("number"), prUrl=_MOCK_PR.get("url"))
+        events, since, fields = _mock_session_history()
+        session["session"].update(fields)
+        session.update(events=events, since=since)
     return {"enabled": True, "run": _mock_run(row, with_result=True), "agent": agent, "session": session,
             "steps": _mock_steps(row),
             "cardUrl": None if row[0] in _MOCK_MANUAL else f"https://board.example/tasks/{row[0][:3]}", "logsUrl": "https://monitoring.example/logs"}
