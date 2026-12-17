@@ -395,9 +395,27 @@ form.menu .menuHead {
   background: var(--color-neutral-900);
   color: var(--color-text);
 }
+.toolBtn:disabled { opacity: 0.4; cursor: default; background: none; }
+.toolSep { width: 1px; margin: 4px 8px; background: var(--color-neutral-800); }
+.modeSwitch { display: inline-flex; gap: 2px; }
+.modeSwitch button {
+  background: none; border: none; font: inherit; font-size: 13px; cursor: pointer;
+  color: var(--color-neutral-400); padding: 4px 10px; border-radius: var(--radius-sm);
+}
+.modeSwitch button:hover { color: var(--color-text); }
+.modeSwitch .modeOn { background: var(--color-neutral-900); color: var(--color-text); }
 .prompt {
   max-width: 1000px;
 }
+.promptPreview {
+  max-width: 760px;
+  padding: 18px 28px 24px;
+  font-size: 15px;
+  line-height: 1.65;
+  color: var(--color-neutral-200);
+}
+.promptPreview li + li { margin-top: 8px; }
+.promptPreview code { font-size: 0.86em; }
 
 /* Tables (history, permission changes) */
 .table {
