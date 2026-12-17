@@ -1,12 +1,12 @@
 # Trek's map view fetches a place photo per stop as /api/maps/place-photo/...,
 # a dozen or so distinct non-static URLs at once. That trips
-# crowdsecurity/http-crawl-non_statistics and bans the user from every public
-# site. Drop only those successful requests; real crawling elsewhere still
-# counts. Keep the path in sync with trek/compose.yaml's travel.acbc.house.
+# crowdsecurity/http-crawl-non_statics and bans the user from every public
+# site. Drop only those successful requests (2xx, plus 304 for cached photos
+# the browser revalidates); real crawling elsewhere still counts. Keep the path in sync with trek/compose.yaml's travel.acbc.house.
 name: acbc/trek-place-photo-whitelist
 description: "Don't count Trek's place-photo API calls as crawling"
 filter: "evt.Meta.log_type in ['http_access-log', 'http_error-log']"
 whitelist:
   reason: "Trek map place photos"
   expression:
-    - evt.Meta.http_status startsWith '2' && evt.Parsed.request startsWith '/api/maps/place-photo/'
+    - (evt.Meta.http_status startsWith '2' || evt.Meta.http_status == '304') && evt.Parsed.request startsWith '/api/maps/place-photo/'
