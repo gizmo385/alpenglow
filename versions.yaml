@@ -62,7 +62,7 @@ images:
     digest: sha256:ebf84972652c4cf5a7ef7d2359db35ddca46a5cf17714975abf5a8674b05935d
   copyparty/ac:
     tag: 1.20.29
-    digest: sha256:ffcff10d6af531bc237ab09a2df6e591fb46bfd580366e956f8c964f138d2a1c
+    digest: sha256:49ce86721f5506dbc4338c565a9a078c93d3ea5d582bfce6b2f0575cffa7b9b1
     policy: auto-eligible
     auto:
       max_bump: minor
@@ -100,8 +100,8 @@ images:
     tag: 0.44.0
     digest: sha256:7da31d62e6c46ee8b61280f872801e429ec6f3db81bb23aca11c83863939cade
   ghcr.io/music-assistant/server:
-    tag: 2.10.16
-    digest: sha256:438e425a7490754c6319e7fbacbbd409680922e22a10a991c6b4425101f9c3f6
+    tag: 2.11.0
+    digest: sha256:2cb55dec1724650df3c265bae5a5d9af259a32122b749ec39adbd2a6fb2d43fb
     policy: auto-eligible
     auto:
       max_bump: minor
@@ -111,8 +111,8 @@ images:
     tag: '12.4'
     digest: sha256:fea863d0cd9ec445985d9c75fc6ed64e38a1d2766cf0c250a33d553f4fc1b771
   lscr.io/linuxserver/ddclient:
-    tag: v4.0.0-ls240
-    digest: sha256:ce866e1719c640c3ff64d6db6dadacae225a92b9ea00e4aeeaf0dea07b7efbb9
+    tag: v4.0.0-ls241
+    digest: sha256:b0e50d12f5d4ff3c6387f2526d0a9dc103770b9449bfb43b00fc37b397e51dfd
   mauriceboe/trek:
     tag: 5.3.0
     digest: sha256:f65ad939cf6edc8528b5648bd065e554b252fc23a0664494fb891ecddceccf7d
@@ -136,8 +136,8 @@ images:
     tag: 2026.11.0
     digest: sha256:66c798d79a95c2691f280329c3611dba1746117c61c9f331907ca35a06a52778
   quay.io/keycloak/keycloak:
-    tag: 26.8.2
-    digest: sha256:b12c63c23040beff917078db3d32acfefae21383dc96362cd4b47dd7a9e3ec43
+    tag: 26.8.3
+    digest: sha256:d4b6ba7b426d96b94d4b47d631d6eaa435c86a4857785491522aec92c51bc222
   quay.io/oauth2-proxy/oauth2-proxy:
     tag: v7.15.6
     digest: sha256:c3415e8660af553f5e18f5d90db050614c02493c0ac6260ac59442f6d9b12048
@@ -167,8 +167,8 @@ images:
     tag: v1.10.4
     digest: sha256:3f5f368d01f96886305edb39c9c35b7b64a2c9a9c502f43216f9dd9259417996
   grafana/alloy:
-    tag: v1.22.1
-    digest: sha256:74a1164f67d9ca7aa08e2d83cbe757bfcc1347376f89b90ac41ab1b668881ee9
+    tag: v1.23.0
+    digest: sha256:b209f37fad4426ba7ce4bc9911a5b4db3d369502543558845c7d3699fd48fb74
     policy: auto-eligible
     auto:
       max_bump: minor
@@ -200,8 +200,8 @@ images:
     tag: 35.0.4
     digest: sha256:f5c16074b7ddf0b82f2a66083470067198480dfdf20eb3026b832cb0b70922f0
   ollama/ollama:
-    tag: 0.40.22
-    digest: sha256:d7edb5650ebf7affccf385e66c64dd65c73bb4d49b8d56f9d1250f5873ffcc06
+    tag: 0.40.23
+    digest: sha256:fd07cd63f1f4bd2243d7d85d1b1b0ab89404ce29f21ad87128bf5e75426c93d8
     policy: auto-eligible
     auto:
       max_bump: major
@@ -214,22 +214,22 @@ images:
     tag: 2.1.2-alpine
     digest: sha256:75d6662dee52c947dc9dd9c29f1d8d7ffef78ddaf38001caa09755681e8bbc98
   twentycrm/twenty:
-    tag: v2.70.0
-    digest: sha256:3f86c5152487c15c03a38f39532099f28a40f87c91a284737e1c2232c79361c9
+    tag: v2.73.0
+    digest: sha256:89299bb3ae657a1569d8dff5845ebb2955086e9746d3352805b611ca5d6a22ed
   ghcr.io/immich-app/immich-server:
-    tag: v3.4.2
-    digest: sha256:fc880c1bf665b4aab1e74c15e56ab871225989cd546536e6b77e771869af06bd
+    tag: v3.4.3
+    digest: sha256:28d427a66d98fd2812211fb596639eab213d3450472b458601cf8de8d2e81440
     group: immich
   ghcr.io/immich-app/immich-machine-learning:
-    tag: v3.4.2
-    digest: sha256:739405742a79bd7447227c553bb62ed5491aa36acf00bc667af7f9c93b6fae91
+    tag: v3.4.3
+    digest: sha256:a8a8c972335745250e80b45d4bbaa5f011c3d66f17729f4ecb0ce9147d07525d
     group: immich
   ghcr.io/gizmo385/servo:
     policy: float
     reason: Not pinned yet
   ghcr.io/gizmo385/youtube-rss-manager:
-    tag: sha-045138c
-    digest: sha256:cd02f5a8a0098d52031a12e5761ddbe4f2a70242dd4f4ebff7799094d9e1d4b3
+    tag: sha-c439e3d
+    digest: sha256:8883c440a75ead9a6679f7a949c80ecef96a611a865167f6dc11188e98adbe98
     policy: auto-eligible
     reason: Publishes only latest and sha-* tags; updates by following latest
     auto:
@@ -252,8 +252,8 @@ images:
     tag: v2.1.20
     digest: sha256:9d4e4c1408f71f669ffdc34836d801442dddd7c176838c6d129938d2c1bd95b1
   signoz/signoz:
-    tag: v0.154.0
-    digest: sha256:333974a33999298691a598aec35721a8a231a62030dc97f9cbb5424626c2d6c8
+    tag: v0.155.0
+    digest: sha256:4453d52c13f7c747bf68c76d56e6d27695285791da4bf9f88d0448032fd3365c
     compatibility:
       - signoz/signoz-otel-collector (versioned separately; check the release notes for the collector version SigNoz expects)
       - signoz/ingester/ingester.yaml and signoz/clickhouse/ (config is hand-maintained since leaving Foundry)
@@ -264,29 +264,28 @@ images:
       - signoz/signoz (versioned separately)
       - signoz/ingester/ingester.yaml
   clickhouse/clickhouse-server:
-    tag: 26.11.19
-    digest: sha256:a581b6745403c57466aff97858daf571e8fc0c897ac9c758e133f506345cadd5
+    tag: 26.11.22
+    digest: sha256:cdcab7a4e8be06cd31237763e3303e841f88ec0a303f5db4ef60321ac8903289
     group: clickhouse
     reason: SigNoz's telemetry store
     compatibility:
       - The ClickHouse version SigNoz supports (SigNoz release notes and issues)
       - signoz/clickhouse/config-0-0.yaml (allow_simdjson must stay 1)
   clickhouse/clickhouse-keeper:
-    tag: 26.11.19
-    digest: sha256:c762aa91b2786c32bad12ea54141617b471a6ab76fc0c8331037bf218a3c74f3
+    tag: 26.11.22
+    digest: sha256:4e9650ac865f1741a01a7e678d4a630e2209f1be560ebf9b687996c8a587a538
     group: clickhouse
     reason: Moves with clickhouse/clickhouse-server
   johly/airtrail:
-    tag: v3.15.0
-    digest: sha256:1642c69f4966ec08e5231be92919ae8407c91f7dee389da71b5e9b461943fac7
+    tag: v3.15.1
+    digest: sha256:0d81f5f09affe6ece156cdd504a9dc573cac45014ddf73555a5ef1da65c4654b
     policy: auto-eligible
     auto:
       max_bump: minor
       soak: 12h
       verdict: Easy
   anchore/syft:
-    tag: v1.57.2
-    digest: sha256:e97e20b6e6d1699c60296b66ab337941724f9bd06ac279d893eda89601fc4b2a
+    tag: v1.58.0
     policy: approve
     reason: Copied into cve-scanner's image; lists each image's packages
   anchore/grype:
@@ -295,8 +294,8 @@ images:
     policy: approve
     reason: Copied into cve-scanner's image; matches package lists against vulnerabilities
   ghcr.io/gizmo385/youtube-rss-manager-downloader:
-    tag: sha-045138c
-    digest: sha256:c7d0e78c37032adbbbe9ca5dfa7ed31d210140cf29e94141b9c63a8c718d1846
+    tag: sha-c439e3d
+    digest: sha256:9dff82dcdbd1ba5db9e7bafa62013dc4edd8c907c9286ca47e9d5b06333e1906
     policy: auto-eligible
     # Same commit as the web image. Not a group (follow can't be grouped): both
     # follow latest on the same schedule, so they're due, and go out, together.
