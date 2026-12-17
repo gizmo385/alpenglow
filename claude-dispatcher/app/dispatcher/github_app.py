@@ -197,6 +197,7 @@ class GitHubApp:
     def open_or_update(
         self, repo: str, base_commit: str, branch: str, state: bytes, title: str, body: str,
         paths: tuple[str, ...] = (), existing: int | None = None, base_branch: str | None = None,
+        files: dict[str, File] | None = None,
     ) -> PullRequest:
         # The token could push anywhere; this only ever writes claude/ branches.
         if not BRANCH.fullmatch(branch):
@@ -207,7 +208,7 @@ class GitHubApp:
         tree = self._call("GET", f"/repos/{repo}/git/trees/{base_tree_sha}?recursive=1", token)
         if tree.get("truncated"):
             raise GitHubError(f"{repo} is too big to compare file by file")
-        changes = changes_against(tree["tree"], workspace_repo(state), paths)
+        changes = changes_against(tree["tree"], files if files is not None else workspace_repo(state), paths)
         if not changes:
             raise GitHubError("the repo copy has no changes to open a pull request for")
         if len(changes) > MAX_FILES:
@@ -250,3 +251,14 @@ class GitHubApp:
             "title": title, "body": body, "head": branch, "base": base_branch, "draft": True,
         })
         return PullRequest(pr["number"], pr["html_url"], branch, new_commit["sha"], created=True)
+
+    def open_files(self, repo: str, branch: str, files: dict[str, bytes], title: str, body: str) -> PullRequest:
+        """A draft pull request against the default branch that sets
+        ``files`` (path: content) and touches nothing else (the agent
+        editor's Open a pull request)."""
+        token = self.repo_token(repo)
+        default = self._call("GET", f"/repos/{repo}", token)["default_branch"]
+        return self.open_or_update(
+            repo, default, branch, b"", title, body, paths=tuple(files), base_branch=default,
+            files={p: File(c, "100644") for p, c in files.items()},
+        )

@@ -187,6 +187,36 @@ def problems(patch: str, files: list[FilePatch]) -> list[str]:
     return list(dict.fromkeys(out))
 
 
+AGENTS_DIR = "claude-dispatcher/agents/"
+EDITABLE = re.compile(r"claude-dispatcher/agents/([a-z0-9][a-z0-9_-]{0,63})/(agent\.yaml|prompt\.md)")
+# What decides what agents may do: their sandbox, brokers and egress proxy,
+# and the Docker socket proxy. A diff here only lands through a pull request.
+SANDBOX_DIRS = ("claude-dispatcher/", "docker-proxy/")
+
+
+def agent_definitions(files: list[FilePatch]) -> list[str]:
+    """The agents whose agent.yaml or prompt.md the diff changes, which the
+    agent editor can open with the change loaded. A diff that widens an agent
+    (maybe its own) isn't applied in one click: it goes through the editor's
+    review, which lists the permissions it adds, or through a pull request."""
+    return sorted({m.group(1) for f in files for p in f.paths() if (m := EDITABLE.fullmatch(p))})
+
+
+def definition_problems(files: list[FilePatch]) -> list[str]:
+    out = []
+    names = agent_definitions(files)
+    if names:
+        out.append(f"it changes agent definitions ({', '.join(names)}): review those in the agent editor, which "
+                   "shows the permissions they add, or open a pull request")
+    other = sorted({p for f in files for p in f.paths()
+                    if p.startswith(SANDBOX_DIRS) and not EDITABLE.fullmatch(p)})
+    if other:
+        shown = ", ".join(other[:4]) + (f" and {len(other) - 4} more" if len(other) > 4 else "")
+        out.append(f"it changes what agents may do or how they're held ({shown}): that only lands through a "
+                   "pull request")
+    return out
+
+
 def services_for(files: list[FilePatch], root: Path) -> list[str]:
     """The services (top-level folders with a compose.yaml) whose files change."""
     tops = {p.split("/", 1)[0] for f in files for p in f.paths() if "/" in p}
@@ -273,9 +303,10 @@ async def preview(session_id: str) -> dict:
     try:
         files = parse(patch)
     except ApplyError as err:
-        return {**_pending_json(pending), "files": [], "services": [], "problems": [err.detail], "canApply": False}
+        return {**_pending_json(pending), "files": [], "services": [], "agentDefinitions": [],
+                "problems": [err.detail], "canApply": False}
     root = repin.repo_root()
-    found = problems(patch, files)
+    found = problems(patch, files) + definition_problems(files)
     if not found:
         async with repin.repo_lock():
             found = await checkout_problems(root, files, patch)
@@ -283,6 +314,7 @@ async def preview(session_id: str) -> dict:
         **_pending_json(pending),
         "files": [f.to_json() for f in files],
         "services": services_for(files, root),
+        "agentDefinitions": agent_definitions(files),
         "problems": found,
         "canApply": not found,
     }
@@ -320,7 +352,7 @@ async def apply(session_id: str, sha256: str, user: str, message: str | None = N
     if not hmac.compare_digest(pending["sha256"], sha256) or hashlib.sha256(patch.encode()).hexdigest() != sha256:
         raise ApplyError(409, "the diff changed since you read it (a newer turn?): look again before applying")
     files = parse(patch)
-    found = problems(patch, files)
+    found = problems(patch, files) + definition_problems(files)
     if found:
         raise ApplyError(422, "; ".join(found))
     root = repin.repo_root()
@@ -385,7 +417,7 @@ def _mock_preview() -> dict:
     return {"patch": patch, "sha256": hashlib.sha256(patch.encode()).hexdigest(), "agent": "assistant",
             "base": "gizmo385/alpenglow@e03d6ba189ca", "title": "Why does Linkwarden's healthcheck use wget?",
             "sinceApplied": False, "files": [f.to_json() for f in files], "services": ["linkwarden"],
-            "problems": found, "canApply": not found}
+            "agentDefinitions": agent_definitions(files), "problems": found, "canApply": not found}
 
 
 async def _preview(session_id: str) -> dict:

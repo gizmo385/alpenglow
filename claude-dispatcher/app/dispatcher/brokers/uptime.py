@@ -202,7 +202,8 @@ def tools(Tool, ToolError, connect: Callable[[], Session] = session) -> list:  #
         return out
 
     def in_group(s: Session, change: dict) -> None:
-        if "parent" in change:
+        # A new monitor starts with parent None (NEW_MONITOR): no group.
+        if change.get("parent") is not None:
             group = (s.monitors or {}).get(str(change["parent"]))
             if group is None or group.get("type") != "group":
                 raise ToolError(f"parent: {change['parent']} isn't a group monitor (`monitors` lists them)")
