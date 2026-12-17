@@ -224,7 +224,7 @@ networks:
   proving-api:
     name: proving-api
     internal: true
-  # Only the brokers and Uptime Kuma (../uptime_kuma/compose.yaml joins it).
-  # Create it once: docker network create --internal claude-brokers-uptime
+  # Only the brokers and Uptime Kuma. ../uptime_kuma/compose.yaml creates it,
+  # so start Uptime Kuma first.
   claude-brokers-uptime:
     external: true

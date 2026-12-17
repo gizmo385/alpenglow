@@ -324,7 +324,7 @@ role's password as `PGPASSWORD` in `.brokers_env`, and run
 For Uptime Kuma:
 
 ```sh
-sudo docker network create --internal claude-brokers-uptime   # then restart uptime_kuma
+(cd ../uptime_kuma && sudo docker compose up -d)   # creates claude-brokers-uptime; before the dispatcher
 ```
 
 Put Uptime Kuma's login in `.brokers_env` (and its TOTP secret, if its
