@@ -1,6 +1,7 @@
 /* Agents pages: the agent catalog, runs table and run detail. */
 
-.headActions { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+/* Centred against the title and its stats line, all one height and style. */
+.headActions { display: flex; align-items: center; align-self: center; gap: 8px; flex-wrap: wrap; }
 .budget { color: var(--color-accent-300); }
 
 /* ── agent catalog ── */
@@ -237,7 +238,7 @@ th.num { text-align: right; }
   .prCard > a { width: 100%; }
 }
 .resultFailed { color: var(--color-neutral-300); white-space: pre-wrap; }
-.headActions a.btn { text-decoration: none; }
+.headActions a:global(.btn) { text-decoration: none; }
 .dialogError { margin: 0; font-size: 13px; color: var(--color-down); }
 .stepText { white-space: pre-wrap; }
 

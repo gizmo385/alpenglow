@@ -14,7 +14,7 @@ export function NewAgentButton() {
   const [name, setName] = useState("");
   const valid = /^[a-z0-9][a-z0-9_-]{0,63}$/.test(name);
   return (
-    <span className={styles.addWrap}>
+    <span className={styles.newWrap}>
       <Button variant="ghost" onClick={() => setOpen(!open)}>
         <PlusIcon size={14} /> New agent
       </Button>
