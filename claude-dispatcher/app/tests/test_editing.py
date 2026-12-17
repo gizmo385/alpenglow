@@ -37,9 +37,11 @@ def test_validate_refuses_what_the_loader_refuses():
     assert profile is None and "WebFetch" in why
     # A write tool that doesn't ask.
     f = files_of("assistant")
-    f["agent.yaml"] = f["agent.yaml"].replace("approve: [start, stop, restart]", "approve: [start]")
+    f["agent.yaml"] = f["agent.yaml"].replace(
+        "approve: [add_monitor, edit_monitor, pause_monitor, resume_monitor, delete_monitor]",
+        "approve: [add_monitor, edit_monitor, pause_monitor, resume_monitor]")
     profile, why = editing.validate(REPO_AGENTS, "assistant", f)
-    assert profile is None and "stop" in why and "approval" in why
+    assert profile is None and "delete_monitor" in why
 
 
 def test_validate_checks_clashes_with_other_agents_and_names():
@@ -64,19 +66,19 @@ def test_permissions_list_every_grant():
     cfg = config.load(REPO_AGENTS)
     perms = {p["key"]: p["value"] for p in editing.permissions(cfg.profiles["ops"])}
     assert perms["tool: Read"] == "Allowed" and "tool: WebFetch" not in perms
-    assert perms["docker.logs"] == "Allowed" and perms["docker.restart"] == "Ask each time"
+    assert perms["docker.logs"] == "Allowed" and perms["uptime.monitor"] == "Allowed"
     assert perms["docker containers"] == "*"
     assert perms["start: Run button"] == "Allowed"
     assistant = {p["key"]: p["value"] for p in editing.permissions(cfg.profiles["assistant"])}
-    assert assistant["site: github.com"] == "Allowed" and assistant["keycloak.*"] == "Ask each time"
+    assert assistant["site: github.com"] == "Allowed" and assistant["uptime.delete_monitor"] == "Ask each time"
 
 
 def test_catalogue_marks_write_and_private_tools():
     cat = editing.catalogue()
     by = {b["name"]: b for b in cat["brokers"]}
-    assert by["docker"]["writeTools"] == ["restart", "start", "stop"]
-    assert by["docker"]["sensitiveTools"] == ["inspect", "logs"]
-    assert by["keycloak"]["relayed"] and by["keycloak"]["tools"] == ["*"]
+    assert by["docker"]["writeTools"] == [] and by["docker"]["sensitiveTools"] == ["inspect", "logs"]
+    assert "delete_monitor" in by["uptime"]["writeTools"]
+    assert by["uptime"]["outboundTools"] == ["add_monitor", "edit_monitor"]
     assert cat["models"] == ["haiku", "sonnet", "opus"]
     assert "WebFetch" in cat["sendingTools"] and "Read" not in cat["sendingTools"]
 

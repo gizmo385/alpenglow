@@ -151,7 +151,8 @@ def test_a_stale_or_different_change_is_refused(client, checkout, dispatcher):
 
 def test_an_invalid_agent_is_never_saved(client, checkout, dispatcher):
     def change(spec):
-        spec["brokers"]["docker"]["approve"] = []  # restart without asking
+        # A monitor on any URL beside free reads of logs: the loader refuses it.
+        spec["brokers"]["uptime"] = {"allow": ["monitors", "monitor", "add_monitor"], "approve": ["add_monitor"]}
 
     d, spec, prev = edit(client, "ops", change)
     assert not prev["ok"]

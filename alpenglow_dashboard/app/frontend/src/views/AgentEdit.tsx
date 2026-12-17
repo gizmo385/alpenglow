@@ -56,11 +56,11 @@ function toolState(g: BrokerGrant | undefined, tool: string): ToolState {
 function withTool(g: BrokerGrant, b: CatalogueBroker, tool: string, state: ToolState): BrokerGrant {
   const order = (xs: string[]) => b.tools.filter((t) => xs.includes(t));
   const allow = g.allow.filter((t) => t !== tool);
-  const approve = g.approve.filter((t) => t !== tool && t !== "*");
+  // approve: ["*"] covers every tool it allows; written out once changed.
+  const approve = (g.approve.includes("*") ? g.allow : g.approve).filter((t) => t !== tool && t !== "*");
   if (state !== "off") allow.push(tool);
   if (state === "ask") approve.push(tool);
-  // Ask on every tool was written as "*" when it came that way (relayed servers).
-  return { ...g, allow: order(allow), approve: b.relayed && state === "ask" ? ["*"] : order(approve) };
+  return { ...g, allow: order(allow), approve: order(approve) };
 }
 
 /** How many separate things differ, for the Review button. */
@@ -349,11 +349,18 @@ function ToolsTab({ cat, orig, spec, update }: {
     b.sensitiveTools.filter((t) => toolState(spec.brokers[b.name], t) === "allowed").map((t) => `${b.name}.${t}`),
   );
   const sendingTools = spec.tools.filter((t) => cat.sendingTools.includes(t));
-  const sends = sendingTools.length > 0 || spec.egress.length > 0 || !!spec.brokers.proving?.allow.length;
+  // Tools that make a service send requests where the agent says (an Uptime
+  // Kuma monitor on any URL): a way out, approved or not.
+  const outbound = cat.brokers.flatMap((b) =>
+    b.outboundTools.filter((t) => toolState(spec.brokers[b.name], t) !== "off").map((t) => `${b.name}.${t}`),
+  );
+  const sends =
+    sendingTools.length > 0 || spec.egress.length > 0 || !!spec.brokers.proving?.allow.length || outbound.length > 0;
   const sendsWhy = [
     sendingTools.length ? sendingTools.join(", ") : "",
     spec.egress.length ? "sites" : "",
     spec.brokers.proving?.allow.length ? "proving stacks" : "",
+    outbound.join(", "),
   ].filter(Boolean).join(", ");
 
   const setState = (b: CatalogueBroker, tool: string, state: ToolState) =>
@@ -395,19 +402,26 @@ function ToolsTab({ cat, orig, spec, update }: {
               </div>
               {b.tools.map((tool) => {
                 const state = toolState(g, tool);
-                const always = b.relayed || b.writeTools.includes(tool);
+                const always = b.writeTools.includes(tool);
                 const privateRead = b.sensitiveTools.includes(tool);
-                const allowedWhy = always
-                  ? b.relayed
-                    ? "Every call to a relayed server waits for a person, reads included."
-                    : "Changes the server, so every call waits for a person."
-                  : privateRead && sends
-                    ? `Reads private things, and this agent can send them out (${sendsWhy}). Turn those off first.`
+                // A request to any URL can carry what a free private read returned.
+                const outboundWhy =
+                  b.outboundTools.includes(tool) && freeSensitive.length
+                    ? "Can send requests anywhere, and this agent reads private things without asking."
                     : null;
-                const askWhy = !spec.sessions ? "Needs conversations (General): a person answers on the conversation's page." : null;
+                const allowedWhy =
+                  outboundWhy ??
+                  (always
+                    ? "Changes the server, so every call waits for a person."
+                    : privateRead && sends
+                      ? `Reads private things, and this agent can send them out (${sendsWhy}). Turn those off first.`
+                      : null);
+                const askWhy =
+                  outboundWhy ??
+                  (!spec.sessions ? "Needs conversations (General): a person answers on the conversation's page." : null);
                 return (
                   <div key={tool} className={cx(styles.toolRow, state !== toolState(o, tool) && styles.changed)}>
-                    <span className={styles.mono}>{tool === "*" ? "all tools" : tool}</span>
+                    <span className={styles.mono}>{tool}</span>
                     <StateSelect value={state} allowedWhy={state === "allowed" ? null : allowedWhy}
                       askWhy={state === "ask" ? null : askWhy} onChange={(v) => setState(b, tool, v)} />
                   </div>

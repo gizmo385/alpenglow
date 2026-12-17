@@ -970,7 +970,7 @@ def create_app(
     @app.get("/agents/catalogue")
     async def agent_catalogue(request: Request) -> dict:
         check_dashboard_auth(request)
-        return editing.catalogue()
+        return editing.catalogue(d.cfg.registry)
 
     @app.post("/agents/validate")
     async def validate_agent(request: Request) -> dict:

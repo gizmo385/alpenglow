@@ -22,18 +22,12 @@ import tempfile
 from pathlib import Path
 
 from . import config as config_mod
+from .broker_specs import Registry
 from .config import (
     AGENT_FILE,
     BROKER_AGENT_REFUSED_TOOLS,
     DEFAULTS_FILE,
-    DOCKER_TOOLS,
     PROMPT_FILE,
-    PROVING_TOOLS,
-    SENSITIVE_TOOLS,
-    SIGNOZ_TOOLS,
-    UPSTREAM_BROKERS,
-    UPTIME_TOOLS,
-    WRITE_TOOLS,
     ConfigError,
     Profile,
 )
@@ -44,43 +38,21 @@ BUILTIN_TOOLS = ("Read", "Grep", "Glob", "Edit", "Write", "MultiEdit", "Bash", "
 # file; the editor offers these.
 MODELS = ("haiku", "sonnet", "opus")
 
-BROKERS = {
-    "docker": {"title": "Docker", "description": "Containers: list, inspect, logs, start, stop and restart",
-               "tools": DOCKER_TOOLS, "scope": "containers"},
-    "uptime": {"title": "Uptime Kuma", "description": "Monitors and their recent checks",
-               "tools": UPTIME_TOOLS, "scope": None},
-    "keycloak": {"title": "Keycloak", "description": "Users, groups and sessions, through its admin API",
-                 "tools": ("*",), "scope": None},
-    "proving": {"title": "Proving stacks", "description": "Throwaway trials of a service, its own stacks only",
-                "tools": PROVING_TOOLS, "scope": None},
-    "signoz": {"title": "SigNoz", "description": "Logs, traces and metrics",
-               "tools": SIGNOZ_TOOLS, "scope": "services"},
-}
 # Files the editor may write in an agent's folder.
 EDITABLE_FILES = (AGENT_FILE, PROMPT_FILE)
 MAX_FILE_BYTES = 256 * 1024
 
 
-def catalogue() -> dict:
+def catalogue(registry: Registry | None = None) -> dict:
+    """The built-in tools and models the editor offers, and every broker with
+    what each of its tools is (broker_specs.py, the same list config.py
+    checks grants against)."""
     return {
         "builtinTools": list(BUILTIN_TOOLS),
         # Tools an agent can't have while it reads private things without asking.
         "sendingTools": sorted(BROKER_AGENT_REFUSED_TOOLS & set(BUILTIN_TOOLS)),
         "models": list(MODELS),
-        "brokers": [
-            {
-                "name": name,
-                "title": b["title"],
-                "description": b["description"],
-                "tools": list(b["tools"]),
-                "writeTools": sorted(WRITE_TOOLS.get(name, ())),
-                "sensitiveTools": sorted(SENSITIVE_TOOLS.get(name, ())),
-                # A relayed MCP server: every call waits for a person.
-                "relayed": name in UPSTREAM_BROKERS,
-                "scope": b["scope"],
-            }
-            for name, b in BROKERS.items()
-        ],
+        "brokers": (registry or Registry()).catalogue(),
     }
 
 

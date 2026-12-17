@@ -940,7 +940,9 @@ export interface CatalogueBroker {
   tools: string[];
   writeTools: string[];
   sensitiveTools: string[];
-  relayed: boolean;
+  // Make a service send requests where the agent says: kept from agents
+  // that read private things without asking.
+  outboundTools: string[];
   scope: "containers" | "services" | null;
 }
 
