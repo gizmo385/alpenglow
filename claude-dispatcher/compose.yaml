@@ -50,6 +50,10 @@ services:
       # The brokers' socket folder (the Proving page; see BROKERS_SOCKET).
       - /var/lib/claude-brokers:/run/brokers:ro
     read_only: true
+    # The agent editor's checks load a copy of agents/ here
+    # (dispatcher/editing.py validate). A few small files; gone on restart.
+    tmpfs:
+      - /tmp:size=16m,mode=1777
     cap_drop: [ALL]
     security_opt: [no-new-privileges]
     networks:
