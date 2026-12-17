@@ -17,7 +17,7 @@ model rather than any one agent's settings.
 | Boundary | How |
 |---|---|
 | No host root | Jobs run on a separate **rootless** Docker daemon owned by the `claude-jobs` user. The dispatcher only has that daemon's socket, never the main one. |
-| No secrets | Nothing from the host is mounted. Agents with brokers reach SigNoz and Docker only through read-only brokers that hold the access (see [Brokers](#brokers)). A job never gets the Claude token either (see below). An agent with `inputs.repo` gets a copy of that repo downloaded from GitHub, so only committed files, never the server's checkout or its `.env` files. |
+| No secrets | Nothing from the host is mounted. Agents with brokers reach SigNoz, Docker and Uptime Kuma only through brokers that hold the access, and anything that changes the server waits for a person's approval on each call (see [Brokers](#brokers)). A job never gets the Claude token either (see below). An agent with `inputs.repo` gets a copy of that repo downloaded from GitHub, so only committed files, never the server's checkout or its `.env` files. |
 | Container | uid 1000, `cap_drop: ALL`, `no-new-privileges`, read-only root, tmpfs for `$HOME` and `/work`, memory/CPU/PID limits, time limit. Optional gVisor (`runtime: runsc` in `agents/defaults.yaml` or an agent). |
 | Images | The dispatcher builds the job and proxy images on the job daemon from `job/`, `egress/` and an agent's `image/`, all reviewed in git. Builds can reach the internet (npm, Docker Hub); jobs can't. |
 | Network | Each agent has an internal network with no route out. Its egress proxy relays the model API (below) and allows HTTPS only to the agent's `egress` hosts (plus, for a session agent, sites someone approved for that conversation: it holds a request for an unknown site for up to a minute while it asks, see agents/README.md "Approving sites"), and refuses any name that resolves to a LAN, loopback or Tailnet address. |
@@ -168,17 +168,21 @@ the job's tmpfs and goes with the container. See
 
 Some agents need things a job can't be trusted with: SigNoz (where anything
 that connects is an admin, since its own login is off) and the main Docker
-daemon. The **brokers** service (`app/dispatcher/brokers/`) holds that access
-and offers a few read-only actions as MCP tools; an agent's `brokers:` grant
-says which, and over what (agents/README.md).
+daemon, Uptime Kuma. The **brokers** service
+(`app/dispatcher/brokers/`) holds that access and offers a few narrow actions
+as MCP tools; an agent's `brokers:` grant says which, and over what
+(agents/README.md). Whatever changes something (adding, editing, pausing,
+resuming or deleting an Uptime Kuma monitor) waits for a person's yes on
+each call: see [Actions](#actions).
 
 How a job reaches them, and what stops it doing more:
 
 - The brokers run on the main daemon, as their own uid, with their own
   `.brokers_env` (only `BROKER_SECRET` and a database password), the
   `docker-broker` profile from `../docker-proxy/profiles.yaml` (containers
-  list, inspect and logs only) and a database role that can read the id,
-  status and profile of runs and nothing else.
+  list, inspect and logs) and a database role
+  that can read the id, status and profile of runs and nothing else, beyond
+  the proving tables and `broker_actions`.
 - They listen on a unix socket in `/var/lib/claude-brokers`. Only the egress
   proxies of agents with brokers mount it. The proxy relays `POST
   /broker/<name>/mcp` for that agent's brokers, building each request itself
@@ -193,7 +197,7 @@ How a job reaches them, and what stops it doing more:
   Metrics are granted by name and come back as a summary per series, never
   raw points. The Docker broker looks containers up by exact name
   (Docker would take an ID prefix), never returns environment variables, and
-  caps log output. No exec, restart or create.
+  caps log output.
 - Every result is redacted (tokens, passwords, cookies, Authorization headers,
   keys in URLs, private keys, long hex and base64 strings, so trace IDs show as
   `[redacted]` too), labelled as untrusted text, and counted against a per-run
@@ -202,9 +206,12 @@ How a job reaches them, and what stops it doing more:
   or match on the shapes redaction hides (`password=`, `token:`, `Bearer …`, a
   URL's password), so a run can't easily guess a hidden value one character at
   a time. Each call is logged by the brokers with its run and arguments.
-- The dispatcher refuses to load an agent with the read-only brokers that has egress hosts,
-  a tool that writes or fetches (WebFetch, WebSearch, Bash, Write, Edit), or a
-  Vikunja trigger, and its jobs can't start subagents. Their answers show links
+- The dispatcher refuses to load an agent that can read something private
+  without asking (SigNoz, Docker inspect and logs) and has egress hosts, a
+  tool that writes or fetches (WebFetch, WebSearch, Bash, Write, Edit) or the
+  proving broker, or any broker agent with a Vikunja trigger, and its jobs
+  can't start subagents. Behind a person's yes per call, those reads may sit
+  with web access: the person decides what the agent gets to see. Their answers show links
   as plain text, so a reply can't carry data out in a link.
 
 What it doesn't stop: a granted service can log a secret the redaction misses,
@@ -212,6 +219,57 @@ a run can still guess a bare hidden value with `CONTAINS` if it knows the text
 around it (slowly, within its 60 calls), and a job can forge telemetry under another service's name, which an agent with
 the SigNoz broker could later read as that service's logs. Treat ops answers as
 leads to check, not facts.
+
+### Actions
+
+A tool in a grant's `approve` (agents/README.md), and every write tool, never
+runs on an agent's say-so
+(`app/dispatcher/brokers/actions.py`). The broker records the call in
+`broker_actions` and holds it for up to 75 seconds, under the egress proxy's
+90-second relay timeout. The run page and the Discord bot show it on the
+same card as held sites and links (kind `action`, subject `#<id>
+<broker>.<tool>`): what it would do in words, its exact arguments with
+credentials redacted, and a warning when what it returns goes to an agent
+with web access. **Allow this once** runs that one call and the agent gets
+its result as if nothing happened; **Keep blocked** tells the agent a person
+declined. With no answer in time the agent is told it's waiting and to stop;
+the action stays on the page for a day, and allowing it then runs it and
+continues the conversation with what it returned. Answers go through the
+dispatcher (`POST /sessions/{id}/permissions` with kind `action`), which
+relays them to the brokers' `/actions/{id}/answer` with `X-Dispatcher-Key`;
+no agent's token opens it. A call's real arguments stay in the brokers'
+memory, never the database, so an action asked for before the brokers
+restarted can't be run late: allowing it says to ask again.
+
+A person always sees the whole call. Arguments must be ones the tool's
+schema names, of the right types (`check_args` in `brokers/server.py`), so a
+call can't be padded until what matters falls off the card; a call whose
+arguments, as shown, are over 1,000 characters is refused rather than cut,
+and the Discord card offers Allow only when it shows them whole. A run can
+have three actions waiting at once; more are refused, so cards don't pile
+up to be allowed by habit. When an allowed call fails, the database and
+Discord record only "failed"; why goes to the conversation.
+
+Every broker is listed in one registry
+(`app/dispatcher/broker_specs.py`), with what each of its tools is: a write
+(always asks), sensitive (asks on an agent that can send things out),
+outbound (makes a service send requests where the agent says, so it's kept
+from agents with private reads that don't ask, even approved), or neither. Config checks, the brokers' server, the agents list and `GET
+/brokers/catalogue` (the agent editor's list of what can be granted) all
+read it. agents/README.md, "Adding a broker", has the steps.
+
+### Uptime Kuma
+
+The uptime broker (`app/dispatcher/brokers/uptime.py`) logs in to Uptime
+Kuma over its Socket.IO API as its admin (`UPTIME_KUMA_USERNAME` and
+`UPTIME_KUMA_PASSWORD` in `.brokers_env`, and its TOTP secret in
+`UPTIME_KUMA_TOTP_SECRET` if two-factor is on), on `claude-brokers-uptime`, a network
+only the brokers and Uptime Kuma share. It lists monitors and reads one
+(never credentials, headers, bodies or the checks' messages, which can quote
+what a target answered), and
+adds, edits (a short list of fields), pauses, resumes or deletes one, each as
+an action. Those socket events are Uptime Kuma's internals: check them when
+upgrading it.
 
 ### The proving broker
 
@@ -262,6 +320,15 @@ role's password as `PGPASSWORD` in `.brokers_env`, and run
 `sudo docker compose up -d --build`. For the proving broker, also set
 `PROVING_DNS` in `.brokers_env` and do the host setup in
 [../proving/README.md](../proving/README.md) first.
+
+For Uptime Kuma:
+
+```sh
+(cd ../uptime_kuma && sudo docker compose up -d)   # creates claude-brokers-uptime; before the dispatcher
+```
+
+Put Uptime Kuma's login in `.brokers_env` (and its TOTP secret, if its
+two-factor is on).
 
 ## Models
 

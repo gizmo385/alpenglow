@@ -9,7 +9,7 @@
 # API: its answer on the run page is its only way to say anything, and the
 # brokers redact credentials before it sees them. Don't add WebFetch,
 # WebSearch, egress or a write broker to this agent; make another one.
-description: Investigates the home server from its logs, traces and containers. Read-only, no web access.
+description: Investigates the home server from its logs, traces, containers and Uptime Kuma. Read-only, no web access.
 tools: [Read, Grep, Glob]
 # Models a person may pick for a run or a conversation (Run modal, /agents
 # model in a thread). Unset model: Claude Code\'s default, Sonnet.
@@ -51,6 +51,9 @@ brokers:
     allow: [containers, inspect, logs]   # list, inspect (no environment), read logs
     containers: ["*"]
     log_lines: 300
+  # Uptime Kuma's monitors and their recent checks; it can't change them.
+  uptime:
+    allow: [monitors, monitor]
 
 # Mentions of the Discord bot (`@bot why did ...`) come here when the router
 # picks this agent (app/dispatcher/router.py). `when` and `examples` are how it
@@ -60,9 +63,10 @@ routing:
     Something happened or is happening on the running server and you want to
     know why: a container restarting or down, errors in a service's logs,
     slowness, high CPU, memory or disk, failed requests, what a service did
-    at some time. It only looks at logs, traces, metrics and containers. It
-    can't change anything: a request to change a service, its compose file,
-    limits, restart policy or config is never for this agent.
+    at some time. It only looks at logs, traces, metrics, containers and
+    Uptime Kuma's checks. It can't change anything: a request to change a
+    service, its compose file, limits, restart policy, config or monitors is
+    never for this agent.
   examples:
     - why did immich restart last night?
     - is anything throwing errors since this morning?
@@ -70,3 +74,4 @@ routing:
     - jellyfin was really slow around 9pm, what happened?
     - is caddy returning a lot of 502s?
     - which containers are unhealthy right now?
+    - uptime kuma says nextcloud was down an hour ago, why?

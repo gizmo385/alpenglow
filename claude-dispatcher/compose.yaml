@@ -68,8 +68,10 @@ services:
       ai:
 
   # Credential brokers (app/dispatcher/brokers/): read-only SigNoz and Docker,
-  # and proving stacks (on their own daemon, through proving-api below), for
-  # agents whose agent.yaml grants them. Its own uid, its own env file (only
+  # Uptime Kuma (changes only with a person's approval per call) and proving
+  # stacks (on their own daemon, through proving-api below), for agents whose
+  # agent.yaml grants them. Calls that wait for a person are kept in broker_actions
+  # (brokers/actions.py). Its own uid, its own env file (only
   # BROKER_SECRET and its database password) and a database role that can read
   # three columns of the run table. It serves a unix socket in
   # /var/lib/claude-brokers, which the job daemon mounts into those agents'
@@ -103,6 +105,9 @@ services:
       # The link relay's list (proving-links below), which only the brokers
       # write: the links a person allowed.
       PROVING_LINKS_FILE: /run/brokers/proving-links/links.json
+      # Uptime Kuma, over its Socket.IO API (brokers/uptime.py). Its login is
+      # UPTIME_KUMA_USERNAME and UPTIME_KUMA_PASSWORD in .brokers_env.
+      UPTIME_KUMA_URL: http://uptime_kuma:3001
     volumes:
       - ./agents:/config/agents:ro
       - /var/lib/claude-brokers:/run/brokers
@@ -116,6 +121,7 @@ services:
       - signoz-network
       - postgres
       - proving-api
+      - claude-brokers-uptime
 
   # The brokers' way to the proving daemon: the rootless Docker the proving
   # user runs (../proving/README.md), where proving stacks live. It runs as
@@ -218,3 +224,7 @@ networks:
   proving-api:
     name: proving-api
     internal: true
+  # Only the brokers and Uptime Kuma. ../uptime_kuma/compose.yaml creates it,
+  # so start Uptime Kuma first.
+  claude-brokers-uptime:
+    external: true

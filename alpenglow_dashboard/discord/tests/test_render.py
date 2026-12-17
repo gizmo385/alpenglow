@@ -109,3 +109,28 @@ def test_link_text_says_what_is_asked_in_whose_words_and_what_allowing_does():
     assert "goes around" not in plain and ">" not in plain
     assert render.link_text({**link, "state": "blocked", "by": "chris"}) == (
         "-# ✗ `abs` may not reach `youtube-rss:8000`, blocked by chris")
+
+
+def test_action_text():
+    act = {"kind": "action", "subject": "#12 uptime.edit_monitor", "state": "waiting", "by": None, "id": 12,
+           "detail": {"broker": "uptime", "tool": "edit_monitor", "summary": "Change monitor 1's url",
+                      "args": '{"id": 1, "url": "```"}', "sensitive": True, "outcome": ""}}
+    text = render.action_text(act)
+    assert text.startswith("⏸ It wants to run **Uptime Kuma: Change") and "```json\n" in text
+    assert text.count("```") == 2  # the arguments can't close the block early
+    assert "can reach the internet" in text
+    done = render.action_text({**act, "state": "allowed", "by": "chris",
+                               "detail": {**act["detail"], "outcome": "ran"}})
+    assert done.startswith("-# ✓ Uptime Kuma: ") and done.endswith("allowed by chris (ran)")
+    assert render.action_text({**act, "state": "blocked", "by": "sam"}).endswith("kept blocked by sam")
+
+
+def test_an_action_card_never_cuts_what_it_asks_to_allow():
+    act = {"kind": "action", "subject": "#13 uptime.x", "state": "waiting", "by": None, "id": 13,
+           "detail": {"broker": "uptime", "tool": "x", "summary": "x", "args": '{"pad": "' + "a " * 700 + '"}'}}
+    assert not render.action_fits(act)
+    text = render.action_text(act)
+    assert "too long to show here in full" in text and "```" not in text
+    failed = render.action_text({**act, "state": "allowed", "by": "chris",
+                                 "detail": {**act["detail"], "outcome": "failed: no user bob@acbc.house"}})
+    assert failed.endswith("allowed by chris")  # an old row's failure text isn't posted

@@ -18,11 +18,16 @@ A call is served only if all of these hold:
 - the agent's ``brokers:`` grants this broker, and the run is within its
   budget (policy.py).
 
+A tool the grant puts behind a person's yes (``approve``, and every write
+tool) is an action (actions.py): the call holds until a person
+answers on the run page, or tells the agent it's waiting.
+
 What a call returns is redacted and labelled as untrusted. Each call is
 logged as one JSON line (``docker logs``) with the run, agent, tool and
 arguments, but not the results.
 
-The same socket serves ``/proving/...`` for the dispatcher, which passes the
+The same socket serves ``/actions`` (list a run's actions, answer one) and
+``/proving/...`` for the dispatcher, which passes the
 dashboard's Proving page through: every proving stack, its logs and kept
 files, and restart, +7 days, take down and run again. Those need
 ``X-Dispatcher-Key`` (tokens.dispatcher_key), which no egress proxy relays.
@@ -44,8 +49,10 @@ from fastapi import FastAPI, HTTPException, Request, Response
 from fastapi.concurrency import run_in_threadpool
 
 from .. import config as config_mod
-from ..config import Config, Profile
-from . import docker_read, policy, proving, signoz, tokens
+from ..broker_specs import Registry
+from ..config import SENSITIVE_TOOLS, Config, Profile
+from . import actions as actions_mod
+from . import docker_read, policy, proving, signoz, tokens, uptime
 
 log = logging.getLogger("brokers")
 
@@ -63,6 +70,9 @@ class Tool:
     description: str
     schema: dict
     run: Callable[[Profile, dict], str]
+    # One line for the approval card: what this call would do, in words
+    # ("Restart the container immich-server"). Unset: the tool's name.
+    describe: Callable[[dict], str] | None = None
 
 
 @dataclass
@@ -74,6 +84,8 @@ class State:
     brokers: dict[str, dict[str, Tool]]
     budgets: policy.Budgets
     proving_admin: object | None = None
+    # Calls that wait for a person (actions.py).
+    actions: actions_mod.Actions | None = None
 
 
 def _rpc_result(rid, result: dict) -> dict:
@@ -96,13 +108,14 @@ def handle_rpc(state: State, broker: str, profile: Profile, run_id: str, msg: di
             "protocolVersion": params.get("protocolVersion") or PROTOCOL_VERSION,
             "capabilities": {"tools": {"listChanged": False}},
             "serverInfo": {"name": f"claude-broker-{broker}", "version": "1"},
-            "instructions": BROKER_INSTRUCTIONS[broker],
+            "instructions": instructions(state, broker),
         })
     if method == "ping":
         return _rpc_result(rid, {})
     if method == "tools/list":
         return _rpc_result(rid, {"tools": [
-            {"name": t.name, "description": t.description, "inputSchema": t.schema}
+            {"name": t.name, "description": t.description + (APPROVAL_NOTE if profile.brokers.needs_approval(
+                broker, t.name) else ""), "inputSchema": t.schema}
             for t in tools.values() if profile.brokers.allows(broker, t.name)
         ]})
     if method == "tools/call":
@@ -111,24 +124,28 @@ def handle_rpc(state: State, broker: str, profile: Profile, run_id: str, msg: di
         tool = tools.get(name) if isinstance(name, str) and profile.brokers.allows(broker, name) else None
         if tool is None or not isinstance(args, dict):
             return _rpc_error(rid, -32602, f"no tool {name!r}")
+        if problem := check_args(tool.schema, args):
+            return _rpc_result(rid, {"content": [{"type": "text", "text": f"{name}: {problem}"}], "isError": True})
         usage, why = state.budgets.begin(run_id)
         if usage is None:
             log.warning(json.dumps({"run": run_id, "agent": profile.name, "broker": broker, "tool": name,
                                     "args": _logged_args(broker, args), "refused": why}, default=str))
             return _rpc_result(rid, {"content": [{"type": "text", "text": why}], "isError": True})
-        token = proving.CURRENT_RUN.set(run_id)
+        gated = profile.brokers.needs_approval(broker, name)
         try:
-            text, is_error = tool.run(profile, args), False
-        except ToolError as err:
-            text, is_error = str(err), True
+            if gated and state.actions is None:
+                text, is_error = "This tool needs a person's approval, and approvals aren't set up here.", True
+            elif gated:
+                text, is_error = state.actions.ask(
+                    run_id, profile.name, broker, name, args, describe(tool, args),
+                    name in SENSITIVE_TOOLS.get(broker, ()),
+                    lambda: run_tool(broker, tool, profile, run_id, args))
+            else:
+                text, is_error = run_tool(broker, tool, profile, run_id, args)
         except Exception:
-            log.exception("broker %s tool %s failed", broker, name)
+            log.exception("broker %s action %s failed", broker, name)
             text, is_error = "The broker hit an error; it's in the brokers' logs.", True
-        finally:
-            proving.CURRENT_RUN.reset(token)
-        text = policy.redact(text)
-        if not is_error:
-            text = policy.UNTRUSTED_NOTE + text
+        text = finish(text, is_error)
         text = state.budgets.end(usage, text)
         log.info(json.dumps({"run": run_id, "agent": profile.name, "broker": broker, "tool": name,
                              "args": _logged_args(broker, args), "error": is_error, "chars": len(text)}, default=str))
@@ -136,20 +153,99 @@ def handle_rpc(state: State, broker: str, profile: Profile, run_id: str, msg: di
     return _rpc_error(rid, -32601, f"method {method!r} isn't supported")
 
 
-BROKER_INSTRUCTIONS = {
-    "signoz": "Read-only access to the home server's logs, traces and metrics in SigNoz. Start with `services` "
-              "to see what's there, then narrow `logs` or `traces` by service, time window and a filter. For "
-              "numbers, find a metric with `metric_names` and summarise it with `metrics`.",
-    "docker": "Read-only access to the home server's containers on the main Docker daemon: list them, inspect "
-              "one (environment variables are removed), and read its recent logs.",
-    "proving": "Start throwaway trials of a service (proving stacks) at https://<name>.proving.acbc.house from a "
-               "compose file, then check on them, read their logs and take them down. `up` returns the URL. "
-               "Trials reach the internet but not the home network, and expire on their own. `link` asks a "
-               "person to let a trial reach one port of a real service.",
-}
+JSON_TYPES = {"string": (str,), "integer": (int,), "number": (int, float), "boolean": (bool,),
+              "array": (list,), "object": (dict,), "null": (type(None),)}
 
-# Which brokers this process serves (BROKERS, comma-separated; default all).
-DEFAULT_BROKERS = "signoz,docker,proving"
+
+def check_args(schema: dict, args: dict) -> str | None:
+    """Why ``args`` don't fit a tool's input schema, or None. Only the top
+    level, which is what a person reads on an approval card: no argument the
+    schema doesn't name (padding can push the ones that matter off a card,
+    and some servers ignore what they don't know), every required one, and
+    each one's JSON type and enum. A schema that names no properties takes
+    no arguments."""
+    props = schema.get("properties") if isinstance(schema, dict) else None
+    props = props if isinstance(props, dict) else {}
+    if unknown := sorted(set(args) - set(props)):
+        return f"unknown argument(s): {', '.join(map(str, unknown))}. It takes: {', '.join(sorted(props)) or 'none'}."
+    required = schema.get("required") if isinstance(schema, dict) else None
+    if missing := [k for k in (required if isinstance(required, list) else []) if k not in args]:
+        return f"missing argument(s): {', '.join(map(str, missing))}."
+    for key, value in args.items():
+        prop = props.get(key)
+        if not isinstance(prop, dict):
+            continue
+        kinds = prop.get("type")
+        kinds = [kinds] if isinstance(kinds, str) else kinds if isinstance(kinds, list) else []
+        allowed = tuple(t for k in kinds for t in JSON_TYPES.get(k, ()))
+        if allowed and (not isinstance(value, allowed)
+                        or (isinstance(value, bool) and bool not in allowed)):
+            return f"{key} should be {' or '.join(map(str, kinds))}."
+        if isinstance(prop.get("enum"), list) and value not in prop["enum"]:
+            return f"{key} should be one of {', '.join(json.dumps(v) for v in prop['enum'])}."
+    return None
+
+
+APPROVAL_NOTE = (" Each call waits for a person's approval on the conversation's page, up to about a minute; "
+                 "say why you need it in your message first.")
+
+
+def run_tool(broker: str, tool: Tool, profile: Profile, run_id: str | None, args: dict) -> tuple[str, bool]:
+    """One call, as text and whether it failed, before redaction."""
+    token = proving.CURRENT_RUN.set(run_id)
+    try:
+        return tool.run(profile, args), False
+    except ToolError as err:
+        return str(err), True
+    except Exception:
+        log.exception("broker %s tool %s failed", broker, tool.name)
+        return "The broker hit an error; it's in the brokers' logs.", True
+    finally:
+        proving.CURRENT_RUN.reset(token)
+
+
+def finish(text: str, is_error: bool) -> str:
+    """What the agent gets: redacted, and labelled untrusted unless it's the
+    broker's own error."""
+    text = policy.redact(text)
+    return text if is_error else policy.UNTRUSTED_NOTE + text
+
+
+def describe(tool: Tool, args: dict) -> str:
+    """The approval card's line for a call."""
+    try:
+        if tool.describe is not None:
+            return policy.redact(tool.describe(args))[:300]
+    except Exception:
+        log.exception("couldn't describe a call of %s", tool.name)
+    return tool.name.replace("_", " ")
+
+
+def execute_late(state: State, agent: str, broker: str, tool_name: str, args: dict) -> tuple[str, bool]:
+    """Run an action a person allowed after its call stopped holding: as the
+    broker would for that agent now, so a grant taken away since still
+    refuses it."""
+    profile = state.cfg.profiles.get(agent)
+    tools = state.brokers.get(broker)
+    tool = tools.get(tool_name) if tools is not None else None
+    if profile is None or tool is None or not profile.brokers.allows(broker, tool_name):
+        return f"{agent} may no longer call {broker}.{tool_name}, so it didn't run.", True
+    text, is_error = run_tool(broker, tool, profile, None, args)
+    return finish(text, is_error), is_error
+
+
+def instructions(state: State, broker: str) -> str:
+    spec = state.cfg.registry.get(broker)
+    return spec.instructions if spec else ""
+
+
+# Each broker's code: name -> tools(Tool, ToolError). broker_specs.py says
+# what each tool is.
+MAKERS = {"signoz": signoz.tools, "docker": docker_read.tools, "proving": proving.tools, "uptime": uptime.tools}
+
+# Which brokers this process serves (BROKERS, comma-separated; empty: every
+# one the registry has).
+DEFAULT_BROKERS = ""
 
 
 class RunTable:
@@ -181,19 +277,25 @@ class RunTable:
         return None
 
 
-def build_brokers(enabled: str = DEFAULT_BROKERS) -> dict[str, dict[str, Tool]]:
-    makers = {"signoz": signoz.tools, "docker": docker_read.tools, "proving": proving.tools}
-    names = [n.strip() for n in enabled.split(",") if n.strip()]
-    if unknown := [n for n in names if n not in makers]:
+def build_brokers(enabled: str = DEFAULT_BROKERS, registry: Registry | None = None) -> dict:
+    """Each broker's tools by name."""
+    registry = registry or Registry()
+    names = [n.strip() for n in enabled.split(",") if n.strip()] or list(registry.names)
+    if unknown := [n for n in names if registry.get(n) is None]:
         raise ValueError(f"BROKERS: no broker {', '.join(unknown)}")
-    return {n: {t.name: t for t in makers[n](Tool, ToolError)} for n in names}
+    if missing := [n for n in names if n not in MAKERS]:
+        raise ValueError(f"BROKERS: no code for {', '.join(missing)} (server.MAKERS)")
+    return {n: {t.name: t for t in MAKERS[n](Tool, ToolError)} for n in names}
 
 
 def _logged_args(broker: str, args: dict) -> dict:
-    """Arguments as logged: a proving stack's files by path and size only."""
+    """Arguments as logged: a proving stack's files by path and size only, and
+    anything credential-shaped redacted."""
     if broker == "proving" and isinstance(args.get("files"), dict):
         return {**args, "files": {str(k): len(str(v)) for k, v in args["files"].items()}}
-    return args
+    if broker == "proving":
+        return args
+    return {"redacted": actions_mod.shown_args(args)}
 
 
 def create_app(state: State | None = None) -> FastAPI:
@@ -202,12 +304,14 @@ def create_app(state: State | None = None) -> FastAPI:
     @contextlib.asynccontextmanager
     async def lifespan(_app: FastAPI):
         if holder["state"] is None:
+            cfg = config_mod.load(Path(os.environ.get("AGENTS_PATH", "/config/agents")))
             holder["state"] = State(
-                cfg=config_mod.load(Path(os.environ.get("AGENTS_PATH", "/config/agents"))),
+                cfg=cfg,
                 secret=os.environ.get("BROKER_SECRET", ""),
                 run_lookup=RunTable().lookup,
-                brokers=build_brokers(os.environ.get("BROKERS", DEFAULT_BROKERS)),
+                brokers=build_brokers(os.environ.get("BROKERS", DEFAULT_BROKERS), cfg.registry),
                 budgets=policy.Budgets(),
+                actions=actions_mod.Actions(actions_mod.ActionLog()),
             )
             if "proving" in holder["state"].brokers:
                 proving.start_reaper()
@@ -262,13 +366,51 @@ def create_app(state: State | None = None) -> FastAPI:
             return Response(status_code=202)
         return Response(content=json.dumps(reply), media_type="application/json")
 
-    # ── proving stacks, for the dispatcher (the dashboard's Proving page) ──
-
-    def admin(request: Request, name: str | None = None) -> proving.Admin:
+    def dispatcher_only(request: Request) -> State:
         st: State = holder["state"]
         key = request.headers.get("x-dispatcher-key", "")
         if not st.secret or not hmac.compare_digest(tokens.dispatcher_key(st.secret).encode(), key.encode(errors="replace")):
             raise HTTPException(status_code=401)
+        return st
+
+    # ── actions, for the dispatcher (the run page's approval card) ──────
+
+    @app.get("/actions")
+    async def list_actions(request: Request, runs: str = "") -> dict:
+        """The actions some runs asked for, as permission requests."""
+        st = dispatcher_only(request)
+        ids = [r for r in runs.split(",") if r]
+        if not ids or len(ids) > 50 or not all(re.fullmatch(r"[0-9a-f]{12}", r) for r in ids):
+            raise HTTPException(status_code=422, detail="runs: up to 50 run ids, comma-separated")
+        if st.actions is None:
+            return {"actions": []}
+        return {"actions": await run_in_threadpool(st.actions.of_runs, ids)}
+
+    @app.post("/actions/{action_id}/answer")
+    async def answer_action(action_id: int, request: Request) -> dict:
+        """A person allows an action or keeps it blocked. Only the
+        dispatcher's key opens this: no agent's token does. ``result`` is
+        what the call returned when it ran here (it was allowed after its
+        call stopped holding), for the dispatcher to continue the
+        conversation with; null otherwise."""
+        st = dispatcher_only(request)
+        if st.actions is None:
+            raise HTTPException(status_code=404, detail="approvals aren't set up here")
+        by, body = await who(request)
+        if body.get("answer") not in ("allow", "block"):
+            raise HTTPException(status_code=422, detail="answer must be allow or block")
+        try:
+            detail, result = await run_in_threadpool(
+                st.actions.answer, action_id, body["answer"] == "allow", by,
+                lambda agent, broker, tool, args: execute_late(st, agent, broker, tool, args))
+        except actions_mod.ActionError as err:
+            raise HTTPException(status_code=409, detail=str(err)) from None
+        return {"ok": True, "detail": detail, "result": result}
+
+    # ── proving stacks, for the dispatcher (the dashboard's Proving page) ──
+
+    def admin(request: Request, name: str | None = None) -> proving.Admin:
+        st = dispatcher_only(request)
         if st.proving_admin is None:
             raise HTTPException(status_code=404, detail="the proving broker isn't served here")
         if name is not None and not proving.spec.STACK_NAME.fullmatch(name):

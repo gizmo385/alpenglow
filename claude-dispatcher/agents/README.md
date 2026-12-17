@@ -62,6 +62,10 @@ brokers:                             # credential brokers (../README.md#brokers)
     allow: [containers, logs]        # of containers, inspect, logs; required
     containers: ["immich*"]          # required; same "*" rule
     log_lines: 300                   # the most lines one call returns
+    # approve: [logs]                # tools that wait for a person on each call (Actions below)
+  # uptime:                          # Uptime Kuma's monitors
+  #   allow: [monitors, monitor, add_monitor, edit_monitor, pause_monitor, resume_monitor, delete_monitor]
+  #   approve: [add_monitor, edit_monitor, pause_monitor, resume_monitor, delete_monitor]  # every write
   # proving:                         # proving stacks; not with signoz or docker (see Brokers)
   #   allow: [up, ps, logs, restart, down]
   #   max_stacks: 3                  # how many it may have at once (1-10)
@@ -100,16 +104,18 @@ after changing a block.
 
 ## Brokers
 
-`brokers:` gives an agent tools for things it can't reach itself: the
-read-only `signoz` and `docker`, and `proving` (below). Each read-only grant
-says three things:
+`brokers:` gives an agent tools for things it can't reach itself: `signoz`,
+`docker`, `uptime` and `proving` (below). Each grant says three
+things:
 
 - **which tools** (`allow`): SigNoz has `services` (which services logged in a
   window, with counts), `logs`, `traces`, `metric_names` and `metrics` (one
   metric summarised over a window: min, avg, max and when, last, and a short
   series per group); Docker has `containers` (list),
-  `inspect` (state, health, restarts, image, mounts; never the environment)
-  and `logs`. Tools left out aren't listed to the agent, are refused by the
+  `inspect` (state, health, restarts, image, mounts; never the environment),
+  and `logs`; Uptime Kuma has `monitors`,
+  `monitor`, and `add_monitor`, `edit_monitor`, `pause_monitor`,
+  `resume_monitor` and `delete_monitor`. Tools left out aren't listed to the agent, are refused by the
   broker, and aren't in the job's allowed tools.
 - **on what** (`services` or `containers`, and `metrics` for metric names:
   host, Caddy and Pi-hole metrics have no service, so they're granted by name.
@@ -118,20 +124,69 @@ says three things:
 - **how much**: `max_hours` caps how far back a SigNoz query reaches, and
   `log_lines` caps how many lines one Docker call returns.
 
-None of the tools can change anything: there's no exec, restart, create or
-write in either broker. `"*"` covers
+The tools that change something (the `uptime` writes) are always actions:
+every call waits for a person (below).
+The Docker broker only reads: no start, stop, exec, create or remove. `"*"` covers
 everything except the sensitive services and containers in
 `app/dispatcher/brokers/policy.py` (Claude Code sessions, the dispatcher,
 Keycloak, the oauth2-proxies, sudo, sshd, Postgres, docker-proxy and so on),
 which have to be named one by one.
 
-An agent with brokers reads text anyone can write (access logs, SSH usernames,
-another service's output), so build it as if it's always prompt-injected:
-give it no web tools, no `egress` and no write broker, so its answer is its
-only way to say anything. The dispatcher enforces this when it loads the agent:
+An agent with brokers reads text anyone can write (access logs, SSH
+usernames, another service's output), so build it as if it's always
+prompt-injected. A *sensitive* tool returns something private: all of
+SigNoz, Docker `inspect` and `logs` (`config.SENSITIVE_TOOLS`). An agent that can call one without asking may
+have no way to send what it reads anywhere but its answer: no web tools, no
+`egress`, no proving. The dispatcher enforces this when it loads the agent:
 `tools` must be set (the default includes WebSearch) and may not include
-WebFetch, WebSearch, Bash, Write or Edit, and there can't be `egress` or a
-Vikunja trigger. `ops` is the example.
+WebFetch, WebSearch, Bash, Write or Edit, and there can't be `egress`. No
+broker agent may have a Vikunja trigger. `ops` is the example.
+
+Behind a person's yes on each call (`approve`), a sensitive tool may sit with
+web access and write tools: the person sees each call before it runs and
+decides what the agent reads.
+
+### Actions
+
+A tool listed in a grant's `approve` waits for a person on every call
+(`app/dispatcher/brokers/actions.py`): the run page and the Discord bot show
+what it would do and its exact arguments, with **Allow this once** and
+**Keep blocked**. Allowed while the agent waits (up to 75 seconds), the call
+just goes through; kept blocked, the agent is told so. Unanswered, the agent
+is told to stop and say what it asked for, and the action waits on the page
+for a day; allowing it then runs it and continues the conversation with the
+result. Write tools must be listed in `approve`. An agent with `approve` needs `sessions: true`,
+since a person answers on the conversation's page.
+
+### Adding a broker
+
+To connect another service, write a broker (`uptime.py` is the example):
+
+1. `app/dispatcher/brokers/<name>.py` with `tools(Tool, ToolError)`
+   returning its tools. Each `Tool` has a name, a description, a JSON schema,
+   `run(profile, args) -> str` (raise `ToolError` for a refusal), and
+   optionally `describe(args) -> str`, the line a person reads on the
+   approval card. `uptime.py` is a small example. Return only what an agent
+   needs, never credentials; the server redacts and labels what it returns
+   anyway.
+2. Its `BrokerSpec` in `app/dispatcher/broker_specs.py` (`NATIVE`): name,
+   title, description, what Claude is told about it, and its tools, each
+   marked `write` (changes something: always asks), `sensitive` (returns
+   something private: asks on an agent that can send things out) and/or
+   `outbound` (makes a service send requests where the agent says). Give
+   each tool an input schema that names every argument: calls with others
+   are refused.
+3. Its `tools` function in `MAKERS` in `app/dispatcher/brokers/server.py`.
+4. If its grant needs keys beyond `allow` and `approve` (what it covers,
+   limits), list them in the spec's `keys`, add a grant dataclass in
+   `config.py` and parse it in `_brokers`, as `docker` does. Otherwise its
+   grant is a `ToolGrant` and there's nothing to add.
+5. Its credentials in `.brokers_env` and, if it needs a network path to the
+   service, a network shared by only the brokers and that service
+   (`claude-brokers-uptime` is the example).
+
+Config checks, the approval card, the agents list and the agent editor's
+catalogue (`GET /brokers/catalogue`) pick it up from the spec.
 
 ### Proving
 
@@ -148,11 +203,11 @@ that daemon does off the LAN, the Tailnet and the server itself.
 [../../proving/README.md](../../proving/README.md) has the rules and the
 host setup.
 
-The rules above are for the read-only brokers. What the proving broker
-returns is only about the agent's own trials, so a proving agent may have
-web tools, write tools and `egress` (`assistant` has all three, and its site
-approvals still work). It can't be combined with `signoz` or `docker`:
-starting a stack would be a way to send out what they read. Like any broker
+What the proving broker returns is only about the agent's own trials, so a
+proving agent may have web tools, write tools and `egress` (`assistant` has
+all three, and its site approvals still work). It can't be combined with a
+sensitive tool that needs no approval: starting a stack would be a way to
+send out what it read. Like any broker
 agent, it can't have a Vikunja trigger.
 
 ## Sessions
@@ -204,7 +259,9 @@ approved_by, continue?}` allows one, and `POST /sessions/{id}/sites/block`
 with `{host, blocked_by}` keeps one blocked.
 
 A site is one *kind* of permission request (`dispatcher/permissions.py`).
-The other is `link`: a proving stack asking to reach one port of a real
+Another is `action` (a broker call waiting for a person, Actions above, with
+`subject` `"#<id> <broker>.<tool>"`; a run's are `actions` on `GET
+/runs/{id}` and `GET /sessions/{id}`). The third is `link`: a proving stack asking to reach one port of a real
 service ([../../proving/README.md](../../proving/README.md), Links), with
 `subject` `"<stack> -> <container>:<port>"`. Link requests don't time out,
 live with the brokers and end with their stack; a run that asked for any has
@@ -219,8 +276,9 @@ long a request waits and how an answer is enforced. The two `sites`
 endpoints do the same as `/permissions` with kind `site`, and stay as the
 older spelling.
 
-Approvals are only offered to agents with `sessions: true`, no read-only
-brokers (a site would be a way to send out what they read; `proving` is fine) and `max_concurrent: 1`
+Approvals are only offered to agents with `sessions: true`, no sensitive
+broker tools that need no approval (a site would be a way to send out what
+they read; `proving` is fine) and `max_concurrent: 1`
 (all of an agent's runs share its proxy, so with two at once one
 conversation's approvals would reach the other).
 

@@ -1,5 +1,6 @@
 # Assistant: questions about the home server and code changes in its repo,
-# as a conversation. Each reply from the dashboard resumes the same session:
+# and Uptime Kuma's monitors (changes behind a person's approval), as a
+# conversation. Each reply from the dashboard resumes the same session:
 # the conversation and its copy of the repo carry over (sessions: true).
 #
 # It works on a copy of what's committed (no .env files) and can't push: its
@@ -53,11 +54,21 @@ inputs:
 # https://<name>.proving.acbc.house, check on them and take them down
 # (brokers/proving.py, ../../proving/README.md). Only its own stacks, only
 # within the proving rules, and the proving firewall keeps them off the LAN.
+#
+# Uptime Kuma: actions (app/dispatcher/brokers/actions.py). Each call of a
+# tool in `approve` holds until a person taps Allow or Keep blocked on the run
+# page or in Discord, so nothing changes on this agent's say-so alone. Write
+# tools have to be listed in `approve`. This agent has web access, so it may
+# only read something private behind a yes too.
 brokers:
   proving:
     allow: [up, ps, logs, restart, down]
     max_stacks: 3
     ttl_days: 7
+  # The monitors' list and settings are free to read; every change asks.
+  uptime:
+    allow: [monitors, monitor, add_monitor, edit_monitor, pause_monitor, resume_monitor, delete_monitor]
+    approve: [add_monitor, edit_monitor, pause_monitor, resume_monitor, delete_monitor]
 
 # Mentions of the Discord bot (`@bot why did ...`) come here when the router
 # picks this agent (app/dispatcher/router.py). `when` and `examples` are how it
@@ -68,7 +79,8 @@ routing:
     files, config, which services exist and how they connect), and changes
     to that repo: adding or changing a service, fixing config, pinning a
     version, writing a script. Also trying a new service out in a throwaway
-    proving stack. Every request to change something goes here, including a
+    proving stack, and adding or changing Uptime Kuma monitors (with a
+    person's approval). Every request to change something goes here, including a
     container's limits, restart policy, networks or exposure. Not for what
     happened on the running server (logs, restarts, errors) or for rating an
     upgrade or a CVE.
@@ -83,3 +95,4 @@ routing:
     - stop restarting the youtube rss manager when it exits
     - is vikunja exposed to the internet or only on the tailnet?
     - how does pihole get its upstream DNS servers in our config?
+    - add an uptime monitor for the new linkwarden

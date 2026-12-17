@@ -929,6 +929,22 @@ def _mock_steps(row) -> list[dict]:
     return [{"seq": i, "atMs": at, "kind": k, "tool": tool, "text": text} for i, (at, k, tool, text) in enumerate(steps)]
 
 
+# Broker calls the assistant asked a person for (claude-dispatcher
+# brokers/actions.py): one still waiting, one allowed.
+def _mock_actions() -> list[dict]:
+    def one(i, broker, tool, summary, args, state, by=None, outcome="", sensitive=False):
+        return {"kind": "action", "subject": f"#{i} {broker}.{tool}", "state": state, "since": _ago(minutes=3 + i),
+                "until": None, "by": by, "id": i,
+                "detail": {"broker": broker, "tool": tool, "summary": summary, "args": args, "agent": "assistant",
+                           "runId": None, "answeredAt": _ago(minutes=2) if by else None, "outcome": outcome,
+                           "sensitive": sensitive}}
+    return [
+        one(11, "uptime", "pause_monitor", "Pause monitor 4", '{\n "id": 4\n}', "allowed", "chris (dashboard)", "ran"),
+        one(12, "uptime", "add_monitor", 'Add a http monitor "Linkwarden" for https://links.acbc.house',
+            '{\n "name": "Linkwarden",\n "type": "http",\n "url": "https://links.acbc.house"\n}', "waiting"),
+    ]
+
+
 def agent_run(run_id: str) -> dict | None:
     row = next((r for r in _MOCK_RUNS if r[0] == run_id), None)
     if row is None:
@@ -942,6 +958,7 @@ def agent_run(run_id: str) -> dict | None:
                                "updatedAt": _mock_run(mine[-1], False)["createdAt"]},
                    "runs": [{**_mock_run(r, with_result=True), "changes": None} for r in mine],
                    "sites": list(_MOCK_APPROVED), "blockedSites": list(_MOCK_KEPT_BLOCKED), "approvals": True, "pullRequests": True,
+                   "actions": _mock_actions(),
                    "directApply": True}
         session["session"].update(prNumber=_MOCK_PR.get("number"), prUrl=_MOCK_PR.get("url"))
     return {"enabled": True, "run": _mock_run(row, with_result=True), "agent": agent, "session": session,
