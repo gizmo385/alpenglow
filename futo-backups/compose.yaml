@@ -28,12 +28,9 @@ services:
       #   - /data/share:/target/share:ro
       #   - /mnt/external:/backends/external
     networks:
-      # Only oauth2-proxy can reach it: with auth off, anything that could
-      # connect would have full control of the backups.
       - backend
 
 networks:
   caddy:
     external: true
   backend:
-    internal: true
