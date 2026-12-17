@@ -344,6 +344,7 @@ class FakeSocket:
             "1": {"id": 1, "name": "Immich", "type": "http", "url": "https://photos.acbc.house", "active": True,
                   "basic_auth_pass": "s3cret", "headers": '{"X-Api-Key": "abc"}', "interval": 60},
             "2": {"id": 2, "name": "Pi-hole DNS", "type": "dns", "hostname": "acbc.house", "active": False},
+            "9": {"id": 9, "name": "Primary Services", "type": "group", "active": True},
         }
 
     def on(self, event, fn):
@@ -411,6 +412,13 @@ def test_uptime_changes():
         t["add_monitor"].run(KUMA, {"type": "keyword", "name": "x", "url": "https://a"})
     with pytest.raises(ToolError, match="url: an http"):
         t["add_monitor"].run(KUMA, {"type": "http", "name": "x", "url": "file:///etc/passwd"})
+    t["add_monitor"].run(KUMA, {"type": "http", "name": "Files", "url": "https://files.acbc.house", "parent": 9})
+    assert sock.calls[-1][1]["parent"] == 9
+    with pytest.raises(ToolError, match="parent: 2 isn't a group"):
+        t["add_monitor"].run(KUMA, {"type": "http", "name": "x", "url": "https://a", "parent": 2})
+    assert t["edit_monitor"].run(KUMA, {"id": 1, "parent": 9}) == "Changed monitor 1: parent = 9."
+    with pytest.raises(ToolError, match="isn't a group"):
+        t["edit_monitor"].run(KUMA, {"id": 1, "parent": 1})
     assert t["edit_monitor"].run(KUMA, {"id": 1, "interval": 300}) == "Changed monitor 1: interval = 300."
     assert t["edit_monitor"].describe({"id": 1, "url": "https://x", "name": "y" * 500}) == "Change monitor 1's name, url"
     edited = sock.calls[-1]
