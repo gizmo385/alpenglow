@@ -188,11 +188,11 @@ def test_repo_agents_load_unchanged():
         assert p.manual
         assert p.repo == config.RepoInput(repo="gizmo385/alpenglow")
         assert p.brokers.names == ()
-    # ops reads private logs, so it must have no way to send anything out, and
-    # it can't change anything.
+    # ops reads private logs, so it must have no way to send anything out. Its
+    # one change, a container's start/stop/restart, waits for a person.
     ops = cfg.profiles["ops"]
     assert ops.brokers.names == ("signoz", "docker", "uptime") and ops.manual and not ops.allowed_users
-    assert ops.brokers.gated == ()
+    assert ops.brokers.gated == ("docker.start", "docker.stop", "docker.restart")
     assert ops.egress == () and set(ops.allowed_tools) <= {"Read", "Grep", "Glob"}
     assert ops.sessions  # follow-up questions
     assert cfg.profiles["upgrade"].verdicts == ("Easy", "Needs care", "Hold")
@@ -201,7 +201,7 @@ def test_repo_agents_load_unchanged():
     # The assistant is a session agent: dashboard only, no cards. Whatever of
     # its brokers reads private things or changes the server asks a person.
     a = cfg.profiles["assistant"]
-    assert a.sessions and a.manual and a.brokers.names == ("proving", "uptime")
+    assert a.sessions and a.manual and a.brokers.names == ("docker", "proving", "uptime", "keycloak")
     assert a.brokers.read_names == () and a.brokers.free_sensitive == ()
     assert "assistant" not in cfg.projects.values()
     assert a.repo == config.RepoInput(repo="gizmo385/alpenglow")
@@ -1477,11 +1477,11 @@ def test_which_agents_can_have_sites_approved():
     assert not ops.approvals
     # Behind a person's yes, a sensitive tool doesn't rule site approvals out.
     asked = Profile(name="a", sessions=True, brokers=config.Brokers(
-        docker=config.DockerGrant(allow=("logs",), containers=("*",), approve=("logs",))))
+        docker=config.DockerGrant(allow=("logs", "restart"), containers=("*",), approve=("logs", "restart"))))
     assert asked.approvals
-    # Uptime Kuma writes read nothing private.
+    # Container writes read nothing private.
     writes = Profile(name="a", sessions=True, brokers=config.Brokers(
-        uptime=config.ToolGrant(allow=("monitors", "pause_monitor"), approve=("pause_monitor",))))
+        docker=config.DockerGrant(allow=("containers", "restart"), containers=("*",), approve=("restart",))))
     assert writes.approvals and writes.brokers.free_sensitive == ()
 
 
