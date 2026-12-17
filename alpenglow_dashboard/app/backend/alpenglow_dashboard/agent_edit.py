@@ -68,7 +68,7 @@ AGENT_FILE = "agent.yaml"
 PROMPT_FILE = "prompt.md"
 NAME = re.compile(r"[a-z0-9][a-z0-9_-]{0,63}")
 # Order the form shows broker tools in and writes them back in.
-BROKER_ORDER = ("docker", "uptime", "proving", "signoz")
+BROKER_ORDER = ("docker", "uptime", "keycloak", "proving", "signoz")
 LIMIT_KEYS = ("max_turns", "timeout_minutes", "memory", "cpus", "runs_per_day", "max_concurrent")
 # Lists written one item per line; every other list is written [a, b, c].
 BLOCK_LISTS = {"egress", "examples", "paths"}

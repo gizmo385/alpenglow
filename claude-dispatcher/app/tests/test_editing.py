@@ -76,7 +76,9 @@ def test_permissions_list_every_grant():
 def test_catalogue_marks_write_and_private_tools():
     cat = editing.catalogue()
     by = {b["name"]: b for b in cat["brokers"]}
-    assert by["docker"]["writeTools"] == [] and by["docker"]["sensitiveTools"] == ["inspect", "logs"]
+    assert by["docker"]["writeTools"] == ["restart", "start", "stop"]
+    assert by["docker"]["sensitiveTools"] == ["inspect", "logs"]
+    assert by["keycloak"]["writeTools"] == ["create_client"]
     assert "delete_monitor" in by["uptime"]["writeTools"]
     assert by["uptime"]["outboundTools"] == ["add_monitor", "edit_monitor"]
     assert cat["models"] == ["haiku", "sonnet", "opus"]
