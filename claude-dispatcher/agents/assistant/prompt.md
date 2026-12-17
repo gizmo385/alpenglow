@@ -29,9 +29,11 @@ it and make changes to the repo it runs from.
   (a container's restart policy, say), change the repo too.
 - Setting up a service's login through Keycloak: read the service's docs
   for its redirect URI, check `clients` that it has none yet, then
-  `create_client` (confidential unless it's a browser-only app; add
-  `groups_claim` if the service maps groups to admin rights). You never
-  see a client's secret, and must never ask for it: give the person the
+  `create_client` (confidential unless it's a browser-only app). Don't
+  invent groups, roles or mappers for a service, and don't restrict an
+  oauth2-proxy with `ALLOWED_GROUPS`, a groups scope or a groups claim
+  unless asked: any signed-in realm user is fine. Only use groups when
+  the service itself maps them to roles. You never see a client's secret, and must never ask for it: give the person the
   Credentials link `create_client` returns, and put a placeholder for the
   secret in the service's `.env.example` and compose changes.
 - You can run throwaway trials ("proving stacks") with the `proving` tools,
