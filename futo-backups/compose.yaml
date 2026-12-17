@@ -1,0 +1,39 @@
+services:
+  oauth2-proxy:
+    image: quay.io/oauth2-proxy/oauth2-proxy:v7.15.6@sha256:c3415e8660af553f5e18f5d90db050614c02493c0ac6260ac59442f6d9b12048
+    container_name: futo-backups-oauth2-proxy
+    restart: unless-stopped
+    env_file: .proxy_env
+    networks:
+      - caddy
+      - backend
+    labels:
+      caddy: "*.acbc.house"
+      caddy.@backups.host: "backups.acbc.house"
+      caddy.reverse_proxy: "@backups {{upstreams http 4180}}"
+    depends_on:
+      - futo-backups
+
+  futo-backups:
+    image: ghcr.io/futo-org/backups/standalone:v1@sha256:b71ee9b8f2957e3fe104b3be05576f6b76099a523d3506ae0c1c8c498c89d811
+    container_name: futo-backups
+    restart: unless-stopped
+    environment:
+      # The app's own login is off: oauth2-proxy is the only way in.
+      - YUCCA_DISABLE_AUTH=true
+    volumes:
+      - ./data:/data
+      # Add sources to back up read-only (drop :ro to restore into them) and
+      # local destinations, e.g.:
+      #   - /data/share:/target/share:ro
+      #   - /mnt/external:/backends/external
+    networks:
+      # Only oauth2-proxy can reach it: with auth off, anything that could
+      # connect would have full control of the backups.
+      - backend
+
+networks:
+  caddy:
+    external: true
+  backend:
+    internal: true

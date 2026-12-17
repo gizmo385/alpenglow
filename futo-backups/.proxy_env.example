@@ -1,0 +1,26 @@
+# oauth2-proxy in front of FUTO Backups (compose.yaml). Copy to .proxy_env and
+# fill in the secrets. Keycloak client `futo-backups`: confidential, standard
+# flow only, redirect https://backups.acbc.house/oauth2/callback, and a Group
+# Membership mapper `groups` (full path on) on its dedicated scope.
+
+OAUTH2_PROXY_HTTP_ADDRESS=0.0.0.0:4180
+OAUTH2_PROXY_REVERSE_PROXY=true
+
+OAUTH2_PROXY_PROVIDER=keycloak-oidc
+OAUTH2_PROXY_OIDC_ISSUER_URL=https://sso.acbc.house/realms/acbc.house
+OAUTH2_PROXY_CLIENT_ID=futo-backups
+OAUTH2_PROXY_CLIENT_SECRET=
+# Generate: python3 -c 'import secrets,base64; print(base64.urlsafe_b64encode(secrets.token_bytes(32)).decode())'
+OAUTH2_PROXY_COOKIE_SECRET=
+OAUTH2_PROXY_COOKIE_SECURE=true
+OAUTH2_PROXY_COOKIE_NAME=_oauth2_proxy_futo_backups
+
+OAUTH2_PROXY_REDIRECT_URL=https://backups.acbc.house/oauth2/callback
+OAUTH2_PROXY_EMAIL_DOMAINS=*
+# Everyone let through controls all backups, so admins only.
+OAUTH2_PROXY_ALLOWED_GROUPS=/Admin
+OAUTH2_PROXY_SCOPE=openid email profile
+OAUTH2_PROXY_OIDC_GROUPS_CLAIM=groups
+
+OAUTH2_PROXY_UPSTREAMS=http://futo-backups:22676
+OAUTH2_PROXY_SKIP_PROVIDER_BUTTON=true

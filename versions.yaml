@@ -310,3 +310,6 @@ images:
   ghcr.io/advplyr/audiobookshelf:
     tag: 2.39.0
     digest: sha256:2a75a62a6f03133ec03a9464f925269fb97c9ccc2d044a469641d79297cf10ed
+  ghcr.io/futo-org/backups/standalone:
+    tag: v1
+    digest: sha256:b71ee9b8f2957e3fe104b3be05576f6b76099a523d3506ae0c1c8c498c89d811
