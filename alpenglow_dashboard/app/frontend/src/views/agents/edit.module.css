@@ -310,9 +310,6 @@
   display: inline-block;
   margin-top: 12px;
 }
-.headActions .addWrap {
-  margin-top: 0;
-}
 .menu {
   position: absolute;
   top: calc(100% + 6px);
@@ -476,4 +473,8 @@ form.menu .menuHead {
 }
 .wide {
   min-width: 0;
+}
+.newWrap {
+  position: relative;
+  display: inline-block;
 }
