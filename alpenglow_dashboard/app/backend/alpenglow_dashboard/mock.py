@@ -939,10 +939,9 @@ def _mock_actions() -> list[dict]:
                            "runId": None, "answeredAt": _ago(minutes=2) if by else None, "outcome": outcome,
                            "sensitive": sensitive}}
     return [
-        one(11, "docker", "restart", "Restart the container freshrss", '{\n "container": "freshrss"\n}', "allowed",
-            "chris (dashboard)", "ran"),
-        one(12, "keycloak", "set_user_enabled", 'set_user_enabled(enabled=false, username="bob")',
-            '{\n "enabled": false,\n "username": "bob"\n}', "waiting", sensitive=True),
+        one(11, "uptime", "pause_monitor", "Pause monitor 4", '{\n "id": 4\n}', "allowed", "chris (dashboard)", "ran"),
+        one(12, "uptime", "add_monitor", 'Add a http monitor "Linkwarden" for https://links.acbc.house',
+            '{\n "name": "Linkwarden",\n "type": "http",\n "url": "https://links.acbc.house"\n}', "waiting"),
     ]
 
 

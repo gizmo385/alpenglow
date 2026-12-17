@@ -14,6 +14,11 @@ services:
       VIKUNJA_DATABASE_HOST: postgres.postgres
       VIKUNJA_DATABASE_USER: vikunja
       VIKUNJA_DATABASE_DATABASE: vikunja
+      # Vikunja defaults to 100 open and 50 idle connections, enough to fill
+      # the shared Postgres (100 slots for every service) on its own. It held
+      # 34 idle ones while SigNoz was failing to get any.
+      VIKUNJA_DATABASE_MAXOPENCONNECTIONS: "10"
+      VIKUNJA_DATABASE_MAXIDLECONNECTIONS: "2"
       VIKUNJA_AUTH_OPENID_ENABLED: "true"
       # Webhooks go to the Claude dispatcher on the private `board` network.
       # Vikunja blocks private addresses by default (SSRF protection); only

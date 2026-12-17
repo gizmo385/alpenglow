@@ -255,13 +255,19 @@ def link_text(link: dict) -> str:
     return "\n".join(lines)
 
 
-BROKER_NAMES = {"docker": "Docker", "uptime": "Uptime Kuma", "keycloak": "Keycloak", "signoz": "SigNoz"}
+# The most of a call's arguments a card shows. The brokers refuse calls
+# whose arguments are longer (brokers/actions.py, ARGS_SHOWN_MAX), so a card
+# never cuts what it asks a person to allow; if one ever would, it shows no
+# Allow button (action_fits) and points to the run page instead.
+ARGS_MAX = 1200
+
+BROKER_NAMES = {"docker": "Docker", "uptime": "Uptime Kuma", "signoz": "SigNoz"}
 FENCE = "`" * 3
 
 
 def action_text(act: dict) -> str:
-    """A broker call an agent is waiting on a person for (restart a
-    container, change a monitor, any Keycloak call): what it would do, its
+    """A broker call an agent is waiting on a person for (change a monitor,
+    say): what it would do, its
     exact arguments, and what allowing does."""
     d = act.get("detail") or {}
     broker = str(d.get("broker") or "?")
@@ -271,18 +277,29 @@ def action_text(act: dict) -> str:
     state = act.get("state")
     if state == "allowed":
         outcome = str(d.get("outcome") or "")
-        return f"-# ✓ {what}, allowed by {by}" + (f" ({activity.escape(outcome[:200])})" if outcome else "")
+        outcome = outcome if outcome in ("ran", "failed") else ""
+        return f"-# ✓ {what}, allowed by {by}" + (f" ({outcome})" if outcome else "")
     if state == "blocked":
         return f"-# ✗ {what}, kept blocked by {by}"
     if state == "refused":
         return f"-# ✗ {what}: nobody answered within a day."
-    args = str(d.get("args") or "").replace(FENCE, "` ` `")[:1200]
+    if not action_fits(act):
+        return (f"⏸ It wants to run **{what}**, with arguments too long to show here in full. "
+                "Answer it on the conversation's page in the dashboard, where they are.")
+    args = str(d.get("args") or "").replace(FENCE, "` ` `")
     lines = [f"⏸ It wants to run **{what}**", f"{FENCE}json\n{args}\n{FENCE}"]
     if d.get("sensitive"):
         lines.append("⚠ What this returns goes to the agent, which can reach the internet.")
     lines.append("Allow this one call, exactly as shown? If the turn is over, allowing runs it and the "
                  "conversation carries on with the result.")
     return "\n".join(lines)
+
+
+def action_fits(act: dict) -> bool:
+    """Whether the card can show a call's arguments whole, which it must to
+    offer Allow."""
+    d = act.get("detail") or {}
+    return len(str(d.get("args") or "").replace(FENCE, "` ` `")) <= ARGS_MAX
 
 
 def starter(agent: str, request: str) -> str:

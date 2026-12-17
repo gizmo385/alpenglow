@@ -67,11 +67,10 @@ services:
       # jobs never get this network.
       ai:
 
-  # Credential brokers (app/dispatcher/brokers/): SigNoz, Docker (reads, and
-  # start/stop/restart only with a person's approval per call), Uptime Kuma,
-  # Keycloak (relayed from keycloak-mcp below) and proving stacks (on their
-  # own daemon, through proving-api below), for agents whose agent.yaml grants
-  # them. Calls that wait for a person are kept in broker_actions
+  # Credential brokers (app/dispatcher/brokers/): read-only SigNoz and Docker,
+  # Uptime Kuma (changes only with a person's approval per call) and proving
+  # stacks (on their own daemon, through proving-api below), for agents whose
+  # agent.yaml grants them. Calls that wait for a person are kept in broker_actions
   # (brokers/actions.py). Its own uid, its own env file (only
   # BROKER_SECRET and its database password) and a database role that can read
   # three columns of the run table. It serves a unix socket in
@@ -79,8 +78,7 @@ services:
   # egress proxies; jobs never reach it any other way.
   brokers:
     extends:
-      # containers list, inspect and logs, and start/stop/restart, through
-      # docker-proxy; nothing else
+      # containers list, inspect and logs through docker-proxy, nothing else
       file: ../docker-proxy/profiles.yaml
       service: docker-broker
     build: ./app
@@ -110,9 +108,6 @@ services:
       # Uptime Kuma, over its Socket.IO API (brokers/uptime.py). Its login is
       # UPTIME_KUMA_USERNAME and UPTIME_KUMA_PASSWORD in .brokers_env.
       UPTIME_KUMA_URL: http://uptime_kuma:3001
-      # Keycloak's MCP server (keycloak-mcp below), relayed by
-      # brokers/upstream.py. The brokers hold no Keycloak credential.
-      KEYCLOAK_MCP_URL: http://keycloak-mcp:8000/mcp
     volumes:
       - ./agents:/config/agents:ro
       - /var/lib/claude-brokers:/run/brokers
@@ -126,39 +121,7 @@ services:
       - signoz-network
       - postgres
       - proving-api
-      - brokers-upstreams
       - claude-brokers-uptime
-
-  # Keycloak's admin API as an MCP server (mcp/keycloak/Dockerfile:
-  # shigechika/keycloak-mcp behind mcp/stdio_bridge.py), for the brokers to
-  # relay as the `keycloak` broker (brokers/upstream.py). It logs in to
-  # Keycloak as a service account (client credentials), whose secret is in
-  # .keycloak_mcp_env and nowhere else; that account's realm-management roles
-  # are what any agent could ever do in Keycloak. Every call an agent makes
-  # through it waits for a person's approval. Only the brokers can reach it
-  # (brokers-upstreams is internal); it reaches Keycloak over caddy.
-  keycloak-mcp:
-    build:
-      context: ./mcp
-      dockerfile: keycloak/Dockerfile
-    container_name: keycloak-mcp
-    restart: unless-stopped
-    env_file:
-      - path: .keycloak_mcp_env
-        required: true
-    environment:
-      KEYCLOAK_URL: http://keycloak:8080
-      KEYCLOAK_REALM: acbc.house
-    read_only: true
-    tmpfs:
-      - /tmp
-    cap_drop: [ALL]
-    security_opt: [no-new-privileges]
-    mem_limit: 256m
-    pids_limit: 64
-    networks:
-      - brokers-upstreams
-      - caddy
 
   # The brokers' way to the proving daemon: the rootless Docker the proving
   # user runs (../proving/README.md), where proving stacks live. It runs as
@@ -261,11 +224,7 @@ networks:
   proving-api:
     name: proving-api
     internal: true
-  # Only the brokers and the MCP servers they relay (keycloak-mcp).
-  brokers-upstreams:
-    name: brokers-upstreams
-    internal: true
-  # Only the brokers and Uptime Kuma (../uptime_kuma/compose.yaml joins it).
-  # Create it once: docker network create --internal claude-brokers-uptime
+  # Only the brokers and Uptime Kuma. ../uptime_kuma/compose.yaml creates it,
+  # so start Uptime Kuma first.
   claude-brokers-uptime:
     external: true

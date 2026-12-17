@@ -74,4 +74,5 @@ class Vikunja:
         await self._req("PUT", f"/tasks/{card.id}/comments", json={"comment": f"<p>{html.escape(text)}</p>"})
 
     async def comments(self, card_id: int) -> list[dict]:
-        return (await self._req("GET", f"/tasks/{card_id}/comments")).json() or []
+        resp = await self._req("GET", f"/tasks/{card_id}/comments", params={"order_by": "desc"})
+        return (resp.json() or [])[::-1]

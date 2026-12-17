@@ -9,7 +9,8 @@
 # the linux collection) and the tailnet (parsers/tailnet-whitelist.yaml) never
 # raise alerts. Those parsers don't cover the community blocklist or manual
 # decisions, so allowlist.sh also puts the same ranges in the `home` LAPI
-# allowlist, which does.
+# allowlist, which does. Successful requests to Trek's /api/maps/place-photo/
+# (parsers/trek-place-photo-whitelist.yaml) are also never counted as crawling.
 # Tailnet and LAN traffic reaches the :443 sites, which never check the
 # bouncer, so a bad decision can't lock you out of those either.
 #
@@ -35,6 +36,7 @@ services:
     volumes:
       - ./acquis.d:/etc/crowdsec/acquis.d:ro
       - ./parsers/tailnet-whitelist.yaml:/etc/crowdsec/parsers/s02-enrich/tailnet-whitelist.yaml:ro
+      - ./parsers/trek-place-photo-whitelist.yaml:/etc/crowdsec/parsers/s02-enrich/trek-place-photo-whitelist.yaml:ro
       - ./scenarios/http-sensitive-files-served.yaml:/etc/crowdsec/scenarios/http-sensitive-files-served.yaml:ro
       - config:/etc/crowdsec
       - data:/var/lib/crowdsec/data

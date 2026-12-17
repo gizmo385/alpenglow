@@ -3,14 +3,15 @@ or delete one once a person says yes.
 
 Uptime Kuma has no REST API for this: its own web page drives it over
 Socket.IO, logged in as its one admin user. The broker does the same, with
-that login in its own environment (UPTIME_KUMA_USERNAME and
-UPTIME_KUMA_PASSWORD in .brokers_env), on the network it shares with Uptime
+that login in its own environment (UPTIME_KUMA_USERNAME,
+UPTIME_KUMA_PASSWORD and, with two-factor on, UPTIME_KUMA_TOTP_SECRET in
+.brokers_env), on the network it shares with Uptime
 Kuma (``claude-brokers-uptime``, compose.yaml). One connection per call.
 
 What an agent gets is curated, not Uptime Kuma's whole record: never a
 monitor's credentials, headers, body, or notification settings. What it may
 change is a short list of fields on a few monitor types (EDITABLE), and
-every change is an action (actions.py, config.WRITE_TOOLS).
+every change is an action (actions.py, broker_specs.py marks them write).
 
 Built against Uptime Kuma 2.x's socket events (``login``, ``monitorList``,
 ``heartbeatList``, ``add``, ``editMonitor``, ``getMonitor``,
@@ -20,9 +21,14 @@ Uptime Kuma and can change between versions: check them on an upgrade.
 
 from __future__ import annotations
 
+import base64
+import hashlib
+import hmac
 import json
 import os
+import struct
 import threading
+import time
 from collections.abc import Callable
 
 from ..config import Profile
@@ -69,7 +75,8 @@ class KumaError(Exception):
 class Session:
     """One logged-in Socket.IO connection to Uptime Kuma."""
 
-    def __init__(self, url: str, username: str, password: str, client=None):
+    def __init__(self, url: str, username: str, password: str, client=None, totp_secret: str = ""):
+        self.totp_secret = totp_secret
         if client is None:
             import socketio
 
@@ -101,9 +108,11 @@ class Session:
             self.sio.connect(self.url, transports=["websocket"], wait_timeout=TIMEOUT)
         except Exception as err:
             raise KumaError(f"couldn't reach Uptime Kuma: {type(err).__name__}") from err
-        answer = self.call("login", {"username": self.username, "password": self.password, "token": ""})
+        token = totp(self.totp_secret) if self.totp_secret else ""
+        answer = self.call("login", {"username": self.username, "password": self.password, "token": token})
         if answer.get("tokenRequired"):
-            raise KumaError("Uptime Kuma asks for a 2FA code; give the broker a login without 2FA")
+            raise KumaError("Uptime Kuma asks for a two-factor code; put the login's TOTP secret in "
+                            "UPTIME_KUMA_TOTP_SECRET")
         if not self.ready.wait(TIMEOUT):
             raise KumaError("Uptime Kuma didn't send its monitors")
         return self
@@ -125,9 +134,19 @@ class Session:
         return answer
 
 
+def totp(secret: str, at: float | None = None) -> str:
+    """The current six-digit code for a base32 TOTP secret (RFC 6238, 30 s
+    steps, SHA-1: what Uptime Kuma's two-factor uses)."""
+    key = base64.b32decode(secret.replace(" ", "").upper() + "=" * (-len(secret.replace(" ", "")) % 8))
+    digest = hmac.new(key, struct.pack(">Q", int((time.time() if at is None else at) // 30)), hashlib.sha1).digest()
+    offset = digest[-1] & 0x0F
+    return f"{(struct.unpack('>I', digest[offset:offset + 4])[0] & 0x7FFFFFFF) % 1_000_000:06d}"
+
+
 def session() -> Session:
     return Session(os.environ.get("UPTIME_KUMA_URL", "http://uptime_kuma:3001"),
-                   os.environ.get("UPTIME_KUMA_USERNAME", ""), os.environ.get("UPTIME_KUMA_PASSWORD", ""))
+                   os.environ.get("UPTIME_KUMA_USERNAME", ""), os.environ.get("UPTIME_KUMA_PASSWORD", ""),
+                   totp_secret=os.environ.get("UPTIME_KUMA_TOTP_SECRET", ""))
 
 
 def shown(monitor: dict) -> dict:
@@ -202,8 +221,11 @@ def tools(Tool, ToolError, connect: Callable[[], Session] = session) -> list:  #
         mid = monitor_id(args)
         existing(s, mid)
         m = s.call("getMonitor", mid).get("monitor") or {}
+        # Not a check's message: it can quote what the target answered, and
+        # an agent picks targets (add_monitor), so it'd be a way to read
+        # internal pages.
         beats = [{"time": b.get("time"), "status": STATUS.get(b.get("status"), b.get("status")),
-                  "ping": b.get("ping"), "msg": str(b.get("msg") or "")[:200]}
+                  "ping": b.get("ping")}
                  for b in (s.beats.get(str(mid)) or [])[-10:]]
         return json.dumps({"monitor": shown(m), "recent_checks": beats}, indent=1, default=str)
 
@@ -263,8 +285,7 @@ def tools(Tool, ToolError, connect: Callable[[], Session] = session) -> list:  #
         Tool("edit_monitor", f"Change some of a monitor's settings: {', '.join(EDITABLE)}.",
              {"type": "object", "properties": {"id": {"type": "integer", "minimum": 1}, **settable},
               "required": ["id"], "additionalProperties": False}, with_session(edit_monitor),
-             lambda a: f"Change monitor {a.get('id')}: "
-                       + ", ".join(f"{k} = {json.dumps(v)[:120]}" for k, v in a.items() if k != "id")),
+             lambda a: f"Change monitor {a.get('id')}'s " + ", ".join(sorted(k for k in a if k != "id"))),
         Tool("pause_monitor", "Pause a monitor: it stops checking (and alerting) until resumed.", one,
              with_session(simple("pauseMonitor", "Paused")), lambda a: f"Pause monitor {a.get('id')}"),
         Tool("resume_monitor", "Resume a paused monitor.", one,

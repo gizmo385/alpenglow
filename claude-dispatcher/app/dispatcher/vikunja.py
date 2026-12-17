@@ -32,9 +32,11 @@ class Vikunja:
         resp.raise_for_status()
 
     async def comments(self, task_id: int) -> list[dict]:
-        resp = await self.client.get(f"{self.base}/tasks/{task_id}/comments", headers=self.headers)
+        resp = await self.client.get(
+            f"{self.base}/tasks/{task_id}/comments", params={"order_by": "desc"}, headers=self.headers
+        )
         resp.raise_for_status()
-        return resp.json() or []
+        return (resp.json() or [])[::-1]
 
     # ── Kanban columns and labels ─────────────────────────────────────────
 

@@ -390,7 +390,6 @@ interface PermissionKind {
 const BROKER_NAMES: Record<string, string> = {
   docker: "Docker",
   uptime: "Uptime Kuma",
-  keycloak: "Keycloak",
   signoz: "SigNoz",
 };
 
@@ -1145,7 +1144,7 @@ function ReplyBox({
  *  person's yes. */
 function BrokerRows({ agent }: { agent: AgentInfo }) {
   const b = agent.brokers;
-  if (!b?.signoz && !b?.docker && !b?.uptime && !b?.keycloak) return null;
+  if (!b?.signoz && !b?.docker && !b?.uptime) return null;
   const asks = (approve: string[] | undefined) =>
     approve?.length ? ` (asks you first: ${approve.join(", ")})` : "";
   const list = (xs: string[]) => xs.map((x) => (x === "*" ? "all but the sensitive ones" : x)).join(", ");
@@ -1178,15 +1177,6 @@ function BrokerRows({ agent }: { agent: AgentInfo }) {
           <dd>
             <KeyIcon size={12} /> {b.uptime.allow.join(", ")}
             {asks(b.uptime.approve)}
-          </dd>
-        </>
-      )}
-      {b.keycloak && (
-        <>
-          <dt>Keycloak</dt>
-          <dd>
-            <KeyIcon size={12} /> {b.keycloak.allow.includes("*") ? "every tool" : b.keycloak.allow.join(", ")}, each
-            call asks you first
           </dd>
         </>
       )}
@@ -1227,7 +1217,7 @@ export function AgentRun() {
   const sites = agent?.egress.filter((h) => h !== "api.anthropic.com") ?? [];
   const busy = run.status === "queued" || run.status === "running";
   const hasBrokers = Boolean(
-    agent?.brokers?.signoz || agent?.brokers?.docker || agent?.brokers?.uptime || agent?.brokers?.keycloak,
+    agent?.brokers?.signoz || agent?.brokers?.docker || agent?.brokers?.uptime,
   );
   const meta = [
     `started ${relativeAgo(run.startedAt ?? run.createdAt)}`,

@@ -59,7 +59,7 @@ from requests.exceptions import ConnectionError as RequestsConnectionError
 from requests.exceptions import ReadTimeout
 
 from .brokers import tokens
-from .config import UPSTREAM_BROKERS, Profile
+from .config import Profile
 from .holds import NOT_ALLOWED, SiteHolds
 from .images import Images
 from .steps import Step, steps_from_line
@@ -196,15 +196,9 @@ def command(profile: Profile, broker_token: str | None = None, resume: str | Non
     a card listing hundreds of findings is bigger than that."""
     allowed = list(profile.allowed_tools)
     if broker_token:
-        # Each granted tool by name, so Claude Code refuses the rest too. A
-        # relayed server granted "*" is allowed whole: its tools are whatever
-        # it lists, and the broker still lists and serves only those.
-        for name in profile.brokers.names:
-            grant = getattr(profile.brokers, name)
-            if name in UPSTREAM_BROKERS and "*" in grant.allow:
-                allowed.append(f"mcp__{name}")
-            else:
-                allowed += [f"mcp__{name}__{tool}" for tool in grant.allow]
+        # Each granted tool by name, so Claude Code refuses the rest too.
+        allowed += [f"mcp__{name}__{tool}" for name in profile.brokers.names
+                    for tool in getattr(profile.brokers, name).allow]
     cmd = [
         "-p",
         # One JSON event per line as it works, ending with the result event:

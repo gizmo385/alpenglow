@@ -716,8 +716,10 @@ def warm_images(images: Images, cfg: Config) -> None:
         log.exception("couldn't build the job images at startup")
 
 
-def agent_json(profile: Profile) -> dict:
+def agent_json(profile: Profile, registry_names: tuple[str, ...] | None = None) -> dict:
     """An agent's settings as the dashboard shows them."""
+    registry_names = registry_names or tuple(dict.fromkeys(("signoz", "docker", "proving", "uptime")
+                                                           + profile.brokers.names))
     return {
         "name": profile.name,
         "description": profile.description,
@@ -727,36 +729,11 @@ def agent_json(profile: Profile) -> dict:
         "models": list(profile.models),
         "runtime": profile.runtime,
         "custom_image": profile.image_dir is not None,
+        # Each broker the registry has: its grant's fields, or None if the
+        # agent doesn't have it.
         "brokers": {
-            "signoz": (
-                {"allow": list(profile.brokers.signoz.allow), "services": list(profile.brokers.signoz.services),
-                 "metrics": list(profile.brokers.signoz.metrics),
-                 "max_hours": profile.brokers.signoz.max_hours}
-                if profile.brokers.signoz
-                else None
-            ),
-            "docker": (
-                {"allow": list(profile.brokers.docker.allow), "containers": list(profile.brokers.docker.containers),
-                 "log_lines": profile.brokers.docker.log_lines, "approve": list(profile.brokers.docker.approve)}
-                if profile.brokers.docker
-                else None
-            ),
-            "proving": (
-                {"allow": list(profile.brokers.proving.allow), "max_stacks": profile.brokers.proving.max_stacks,
-                 "ttl_days": profile.brokers.proving.ttl_days}
-                if profile.brokers.proving
-                else None
-            ),
-            "uptime": (
-                {"allow": list(profile.brokers.uptime.allow), "approve": list(profile.brokers.uptime.approve)}
-                if profile.brokers.uptime
-                else None
-            ),
-            "keycloak": (
-                {"allow": list(profile.brokers.keycloak.allow), "approve": list(profile.brokers.keycloak.approve)}
-                if profile.brokers.keycloak
-                else None
-            ),
+            name: (dataclasses.asdict(grant) if (grant := getattr(profile.brokers, name)) is not None else None)
+            for name in registry_names
         },
         # Every broker tool that waits for a person on each call, as broker.tool.
         "approve": list(profile.brokers.gated),
@@ -932,6 +909,13 @@ def create_app(
             raise HTTPException(status_code=401)
         return state["dispatcher"]
 
+    @app.get("/brokers/catalogue")
+    async def broker_catalogue(request: Request) -> dict:
+        """Every broker an agent can be granted, and what each tool is
+        (broker_specs.py): for the dashboard's agent editor."""
+        d = check_runs_auth(request)
+        return {"brokers": d.cfg.registry.catalogue()}
+
     @app.get("/agents")
     async def list_agents(request: Request) -> dict:
         d = check_runs_auth(request)
@@ -941,7 +925,7 @@ def create_app(
         last = d.store.last_runs()
         agents = []
         for name, profile in d.cfg.profiles.items():
-            a = agent_json(profile)
+            a = agent_json(profile, d.cfg.registry.names)
             a["triggers"]["vikunja"]["projects"] = sorted(p for p, n in d.cfg.projects.items() if n == name)
             a["week"] = stats.get(name, {"runs": 0, "failed": 0, "cost_usd": 0.0})
             a["runs_today"] = today.get(name, {}).get("runs", 0)

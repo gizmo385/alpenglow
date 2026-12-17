@@ -4,13 +4,12 @@ A grant's ``approve`` (agents/README.md, Brokers) names tools that never run
 on an agent's say-so alone: every call becomes an action that a person allows
 or keeps blocked from the run page or the Discord bot, through the same
 permission card as sites and links (``dispatcher/permissions.py``, kind
-``action``). Write tools (restart a container, change a monitor) and every
-tool of a relayed MCP server (Keycloak) are always actions, whatever the grant
-says.
+``action``). Write tools (change a monitor) are always actions, whatever the
+grant says.
 
 How one goes::
 
-    agent calls mcp__docker__restart {container: immich-server}
+    agent calls mcp__uptime__pause_monitor {id: 4}
       -> the broker records the action (state waiting) and holds the call
          for up to WAIT_SECONDS, which is under the egress proxy's relay
          timeout (egress-proxy.js BROKER_TIMEOUT_MS)
@@ -49,7 +48,13 @@ KIND = "action"
 WAIT_SECONDS = 75
 # A waiting action can be answered for this long; after that it's refused.
 KEEP_HOURS = 24
-ARGS_SHOWN_MAX = 4000
+# The longest a call's arguments may be, as a person sees them. A longer
+# call is refused rather than shown cut short: a person must see all of what
+# they allow, and the Discord card (agents_bot/render.py) holds about this.
+ARGS_SHOWN_MAX = 1000
+# Calls a run may have waiting for a person at once. Many cards at once
+# invite allowing them by habit.
+MAX_WAITING = 3
 OUTCOME_MAX = 500
 
 WAITING_TEXT = (
@@ -58,14 +63,20 @@ WAITING_TEXT = (
     "and say what you asked to do and why. If a person allows it later, it runs then and the conversation "
     "continues with its result."
 )
+TOO_LONG_TEXT = (
+    "This call's arguments are too long to show a person in full ({n} characters, at most {max}), so it wasn't "
+    "asked for. Make it smaller: fewer or shorter arguments, or several smaller calls."
+)
+TOO_MANY_TEXT = (
+    "{n} actions from this run are already waiting for a person, so this one wasn't asked for. Stop here and "
+    "say what you're waiting on."
+)
 DECLINED_TEXT = "A person ({by}) declined this action (#{id}). Don't try it again or another way around it."
 
 
 def shown_args(args: dict) -> str:
     """The arguments as a person sees them: JSON, credentials redacted."""
-    text = json.dumps(args, indent=1, sort_keys=True, default=str)
-    text = policy.redact(text)
-    return text[:ARGS_SHOWN_MAX] + ("\n(cut short)" if len(text) > ARGS_SHOWN_MAX else "")
+    return policy.redact(json.dumps(args, indent=1, sort_keys=True, default=str))
 
 
 def subject(action_id: int, broker: str, tool: str) -> str:
@@ -73,7 +84,7 @@ def subject(action_id: int, broker: str, tool: str) -> str:
 
 
 def parse_subject(text: str) -> int | None:
-    """The action's id from its subject ("#12 docker.restart"), or None."""
+    """The action's id from its subject ("#12 uptime.pause_monitor"), or None."""
     head = text.strip().split(" ", 1)[0]
     if head.startswith("#") and head[1:].isdigit():
         return int(head[1:])
@@ -230,18 +241,25 @@ class Actions:
         self.lock = threading.Lock()
         self.live: dict[int, _Live] = {}
         # The real arguments of actions still waiting, by id. Memory only.
-        self.pending: dict[int, tuple[str, str, str, dict]] = {}
+        self.pending: dict[int, tuple[str, str, str, dict, str]] = {}
 
     def ask(self, run_id: str, agent: str, broker: str, tool: str, args: dict, summary: str, sensitive: bool,
             execute: Callable[[], tuple[str, bool]]) -> tuple[str, bool]:
         """Record the call, hold it for an answer, and run it if allowed.
         Returns what the agent is told, and whether that's an error."""
-        row = self.log.add(run_id, agent, broker, tool, shown_args(args), summary, sensitive)
+        shown = shown_args(args)
+        if len(shown) > ARGS_SHOWN_MAX:
+            return TOO_LONG_TEXT.format(n=len(shown), max=ARGS_SHOWN_MAX), True
+        with self.lock:
+            waiting = sum(1 for p in self.pending.values() if p[4] == run_id)
+        if waiting >= MAX_WAITING:
+            return TOO_MANY_TEXT.format(n=waiting), True
+        row = self.log.add(run_id, agent, broker, tool, shown, summary, sensitive)
         action_id = row["id"]
         live = _Live(until=_now() + dt.timedelta(seconds=self.wait_seconds))
         with self.lock:
             self.live[action_id] = live
-            self.pending[action_id] = (agent, broker, tool, args)
+            self.pending[action_id] = (agent, broker, tool, args, run_id)
         log.info(json.dumps({"action": action_id, "run": run_id, "agent": agent, "broker": broker, "tool": tool,
                              "state": "waiting"}))
         live.event.wait(self.wait_seconds)
@@ -290,7 +308,7 @@ class Actions:
             self.log.outcome(action_id, "couldn't run: the brokers restarted since it was asked")
             raise ActionError("the brokers restarted since it was asked, and its arguments went with them; "
                               "ask the agent again")
-        agent, broker, tool, args = pending
+        agent, broker, tool, args, _run = pending
         text, is_error = execute(agent, broker, tool, args)
         self._record(action_id, text, is_error)
         return ("Allowed, and it ran." if not is_error else "Allowed, but it failed: " + text[:200]), text
@@ -309,9 +327,11 @@ class Actions:
         return out
 
     def _record(self, action_id: int, text: str, is_error: bool) -> None:
-        # Only whether it worked, never what it returned: that can be private.
+        # Only whether it worked, never what it returned or why it failed:
+        # either can be private (an error can name a host or a user). The
+        # conversation has the text.
         try:
-            self.log.outcome(action_id, ("failed: " + text[:300]) if is_error else "ran")
+            self.log.outcome(action_id, "failed" if is_error else "ran")
         except Exception:
             log.exception("couldn't record what action %s did", action_id)
 

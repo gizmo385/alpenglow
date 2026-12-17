@@ -17,7 +17,7 @@ model rather than any one agent's settings.
 | Boundary | How |
 |---|---|
 | No host root | Jobs run on a separate **rootless** Docker daemon owned by the `claude-jobs` user. The dispatcher only has that daemon's socket, never the main one. |
-| No secrets | Nothing from the host is mounted. Agents with brokers reach SigNoz, Docker, Uptime Kuma and Keycloak only through brokers that hold the access, and anything that changes the server waits for a person's approval on each call (see [Brokers](#brokers)). A job never gets the Claude token either (see below). An agent with `inputs.repo` gets a copy of that repo downloaded from GitHub, so only committed files, never the server's checkout or its `.env` files. |
+| No secrets | Nothing from the host is mounted. Agents with brokers reach SigNoz, Docker and Uptime Kuma only through brokers that hold the access, and anything that changes the server waits for a person's approval on each call (see [Brokers](#brokers)). A job never gets the Claude token either (see below). An agent with `inputs.repo` gets a copy of that repo downloaded from GitHub, so only committed files, never the server's checkout or its `.env` files. |
 | Container | uid 1000, `cap_drop: ALL`, `no-new-privileges`, read-only root, tmpfs for `$HOME` and `/work`, memory/CPU/PID limits, time limit. Optional gVisor (`runtime: runsc` in `agents/defaults.yaml` or an agent). |
 | Images | The dispatcher builds the job and proxy images on the job daemon from `job/`, `egress/` and an agent's `image/`, all reviewed in git. Builds can reach the internet (npm, Docker Hub); jobs can't. |
 | Network | Each agent has an internal network with no route out. Its egress proxy relays the model API (below) and allows HTTPS only to the agent's `egress` hosts (plus, for a session agent, sites someone approved for that conversation: it holds a request for an unknown site for up to a minute while it asks, see agents/README.md "Approving sites"), and refuses any name that resolves to a LAN, loopback or Tailnet address. |
@@ -168,19 +168,19 @@ the job's tmpfs and goes with the container. See
 
 Some agents need things a job can't be trusted with: SigNoz (where anything
 that connects is an admin, since its own login is off) and the main Docker
-daemon, Uptime Kuma, Keycloak. The **brokers** service
+daemon, Uptime Kuma. The **brokers** service
 (`app/dispatcher/brokers/`) holds that access and offers a few narrow actions
 as MCP tools; an agent's `brokers:` grant says which, and over what
-(agents/README.md). Whatever changes the server (start, stop or restart a
-container, change a monitor) and every Keycloak call waits for a person's
-yes on each call: see [Actions](#actions).
+(agents/README.md). Whatever changes something (adding, editing, pausing,
+resuming or deleting an Uptime Kuma monitor) waits for a person's yes on
+each call: see [Actions](#actions).
 
 How a job reaches them, and what stops it doing more:
 
 - The brokers run on the main daemon, as their own uid, with their own
   `.brokers_env` (only `BROKER_SECRET` and a database password), the
   `docker-broker` profile from `../docker-proxy/profiles.yaml` (containers
-  list, inspect and logs, and start, stop and restart) and a database role
+  list, inspect and logs) and a database role
   that can read the id, status and profile of runs and nothing else, beyond
   the proving tables and `broker_actions`.
 - They listen on a unix socket in `/var/lib/claude-brokers`. Only the egress
@@ -197,8 +197,7 @@ How a job reaches them, and what stops it doing more:
   Metrics are granted by name and come back as a summary per series, never
   raw points. The Docker broker looks containers up by exact name
   (Docker would take an ID prefix), never returns environment variables, and
-  caps log output. It can start, stop and restart a container as it's
-  defined, each only as an action; no exec, create, update or remove.
+  caps log output.
 - Every result is redacted (tokens, passwords, cookies, Authorization headers,
   keys in URLs, private keys, long hex and base64 strings, so trace IDs show as
   `[redacted]` too), labelled as untrusted text, and counted against a per-run
@@ -223,8 +222,8 @@ leads to check, not facts.
 
 ### Actions
 
-A tool in a grant's `approve` (agents/README.md), every write tool, and every
-tool of a relayed MCP server never runs on an agent's say-so
+A tool in a grant's `approve` (agents/README.md), and every write tool, never
+runs on an agent's say-so
 (`app/dispatcher/brokers/actions.py`). The broker records the call in
 `broker_actions` and holds it for up to 75 seconds, under the egress proxy's
 90-second relay timeout. The run page and the Discord bot show it on the
@@ -242,33 +241,32 @@ no agent's token opens it. A call's real arguments stay in the brokers'
 memory, never the database, so an action asked for before the brokers
 restarted can't be run late: allowing it says to ask again.
 
-### Relayed MCP servers (Keycloak)
+A person always sees the whole call. Arguments must be ones the tool's
+schema names, of the right types (`check_args` in `brokers/server.py`), so a
+call can't be padded until what matters falls off the card; a call whose
+arguments, as shown, are over 1,000 characters is refused rather than cut,
+and the Discord card offers Allow only when it shows them whole. A run can
+have three actions waiting at once; more are refused, so cards don't pile
+up to be allowed by habit. When an allowed call fails, the database and
+Discord record only "failed"; why goes to the conversation.
 
-A third-party MCP server can be offered as a broker
-(`app/dispatcher/brokers/upstream.py`). It runs in a container of its own,
-holding its own credentials, on `brokers-upstreams`, an internal network
-only the brokers share with it. The brokers speak MCP's streamable HTTP to
-it; a stdio-only server gets `mcp/stdio_bridge.py` in front. The broker
-lists the server's tools (narrowed by the grant's `allow`, minus any in its
-`never` list) and relays calls, with the usual token, grant, budget,
-redaction and untrusted label, and every call is an action, reads included.
-
-`keycloak-mcp` (`mcp/keycloak/Dockerfile`,
-[shigechika/keycloak-mcp](https://github.com/shigechika/keycloak-mcp)) is the
-first: Keycloak's admin API through a service account with client
-credentials. That account's realm-management roles are the most any agent
-can ever do there, so give it only what you'd approve (see
-`keycloak_mcp.env.example`). Adding another server: an entry in
-`upstream.UPSTREAMS`, its name in `config.UPSTREAM_BROKERS` and
-`config.BROKER_KEYS`, and its container in `compose.yaml`.
+Every broker is listed in one registry
+(`app/dispatcher/broker_specs.py`), with what each of its tools is: a write
+(always asks), sensitive (asks on an agent that can send things out),
+outbound (makes a service send requests where the agent says, so it's kept
+from agents with private reads that don't ask, even approved), or neither. Config checks, the brokers' server, the agents list and `GET
+/brokers/catalogue` (the agent editor's list of what can be granted) all
+read it. agents/README.md, "Adding a broker", has the steps.
 
 ### Uptime Kuma
 
 The uptime broker (`app/dispatcher/brokers/uptime.py`) logs in to Uptime
 Kuma over its Socket.IO API as its admin (`UPTIME_KUMA_USERNAME` and
-`UPTIME_KUMA_PASSWORD` in `.brokers_env`, without 2FA), on
-`claude-brokers-uptime`, a network only the brokers and Uptime Kuma share. It
-lists monitors and reads one (never credentials, headers or bodies), and
+`UPTIME_KUMA_PASSWORD` in `.brokers_env`, and its TOTP secret in
+`UPTIME_KUMA_TOTP_SECRET` if two-factor is on), on `claude-brokers-uptime`, a network
+only the brokers and Uptime Kuma share. It lists monitors and reads one
+(never credentials, headers, bodies or the checks' messages, which can quote
+what a target answered), and
 adds, edits (a short list of fields), pauses, resumes or deletes one, each as
 an action. Those socket events are Uptime Kuma's internals: check them when
 upgrading it.
@@ -323,17 +321,14 @@ role's password as `PGPASSWORD` in `.brokers_env`, and run
 `PROVING_DNS` in `.brokers_env` and do the host setup in
 [../proving/README.md](../proving/README.md) first.
 
-For Uptime Kuma and Keycloak:
+For Uptime Kuma:
 
 ```sh
-sudo docker network create --internal claude-brokers-uptime   # then restart uptime_kuma
-cp keycloak_mcp.env.example .keycloak_mcp_env && chmod 600 .keycloak_mcp_env
+(cd ../uptime_kuma && sudo docker compose up -d)   # creates claude-brokers-uptime; before the dispatcher
 ```
 
-Put Uptime Kuma's login in `.brokers_env`. In Keycloak's `acbc.house` realm,
-create a confidential client with only service accounts on, give its
-service account the realm-management roles agents may use, and put its id
-and secret in `.keycloak_mcp_env`.
+Put Uptime Kuma's login in `.brokers_env` (and its TOTP secret, if its
+two-factor is on).
 
 ## Models
 

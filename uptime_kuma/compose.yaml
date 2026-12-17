@@ -22,5 +22,8 @@ services:
 networks:
   caddy:
     external: true
+  # Only Uptime Kuma and the Claude agents' brokers, which join it as
+  # external: created here, so start Uptime Kuma before the dispatcher.
   claude-brokers-uptime:
-    external: true
+    name: claude-brokers-uptime
+    internal: true
