@@ -60,6 +60,22 @@ brokers:
   # Uptime Kuma's monitors and their recent checks; it can't change them.
   uptime:
     allow: [monitors, monitor]
+  # Pending updates, builds and CVE findings (brokers/updates.py); Update and
+  # Rebuild of a service, each only with a person's yes.
+  updates:
+    allow: [updates, refresh, builds, security, findings, status, update, rebuild]
+    approve: [update, rebuild]
+  # CrowdSec's alerts and bans (brokers/crowdsec.py): private (other people's
+  # IPs and requests), free here as ops sends nothing out. Removing a ban asks.
+  crowdsec:
+    allow: [alerts, decisions, unban]
+    approve: [unban]
+  # Hand a fix to the assistant (brokers/agents.py): a person reads the whole
+  # request on the card first, since what ops read could ride along in it.
+  agents:
+    allow: [agents, start_agent]
+    agents: [assistant]
+    approve: [start_agent]
 
 # Mentions of the Discord bot (`@bot why did ...`) come here when the router
 # picks this agent (app/dispatcher/router.py). `when` and `examples` are how it

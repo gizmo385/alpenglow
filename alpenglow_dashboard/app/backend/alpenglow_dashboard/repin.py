@@ -243,6 +243,41 @@ async def targets(service_id: str) -> list[Target]:
     return [t for t in out if t.name not in released] + found
 
 
+def blocked(service_id: str, entry: dict, pins: dict[str, dict]) -> str | None:
+    """Why Update can't apply a tracker entry for an image this service
+    builds itself, or None. That's a Dockerfile's base image that
+    versions.yaml doesn't pin, or the service's own built image
+    (``caddy-caddy``): pulling and recreating leaves either as it was, since
+    the FROM line still names the old version."""
+    if not (entry.get("_base_image") or entry.get("_built_image")):
+        return None
+    if pins.get(image_key(str(entry.get("image") or ""))):
+        return None
+    image = str(entry.get("image") or "").split("@", 1)[0]
+    latest = entry.get("latest_tag") or entry.get("latest_version") or "a newer release"
+    if entry.get("_built_image"):
+        return (f"{service_id} runs {image}, built here from its Dockerfile, so Update can't move it to {latest}: "
+                f"pin the Dockerfile's base image in versions.yaml (./pin set) so Update can, or edit the "
+                f"Dockerfile and use Rebuild")
+    return (f"{service_id}'s Dockerfile builds FROM {image}, which versions.yaml doesn't pin, so Update can't "
+            f"move it to {latest}: pin it (./pin set {image_key(image)} TAG) so Update can, or edit the "
+            f"Dockerfile and use Rebuild")
+
+
+async def unpinned_builds(service_id: str) -> list[str]:
+    """Why Update can't apply each of this service's pending releases of
+    images it builds itself (:func:`blocked`), so Update reports them rather
+    than pulling, which would change nothing and claim success."""
+    from .integrations import updates  # avoids an import cycle
+
+    payload = await updates._tracker_cached()
+    if not payload:
+        return []
+    matched, _ = updates._match_entries(payload)
+    pins = load_pins(repo_root())
+    return [why for entry in matched.get(service_id, []) if (why := blocked(service_id, entry, pins))]
+
+
 # ── running pin as the repo's owner ───────────────────────────────────
 
 

@@ -1162,6 +1162,45 @@ def create_app(
         task.add_done_callback(state["tasks"].discard)
         return {"id": run.id}
 
+    @app.post("/brokers/runs", status_code=202)
+    async def start_run_for_an_agent(request: Request) -> dict:
+        """A run another agent asked for, which a person allowed on its card
+        (start_agent, brokers/agents.py). Only the brokers hold the key, and
+        they send it over claude-brokers-dispatcher. The asking agent's grant
+        is checked again here, and the run starts as the person who allowed
+        it, within the usual limits, with a line saying where it came from."""
+        d: Dispatcher = state["dispatcher"]
+        secret = state["broker_secret"] or os.environ.get("BROKER_SECRET", "")
+        if not secret:
+            raise HTTPException(status_code=404)
+        given = request.headers.get("x-brokers-key", "")
+        if not hmac.compare_digest(broker_tokens.brokers_key(secret).encode(), given.encode(errors="replace")):
+            raise HTTPException(status_code=401)
+        try:
+            body = await request.json()
+        except ValueError:
+            raise HTTPException(status_code=400, detail="expected JSON") from None
+        fields = ("agent", "request", "allowed_by", "by_agent", "by_run")
+        if not isinstance(body, dict) or not all(isinstance(body.get(k), str) and body[k] for k in fields):
+            raise HTTPException(status_code=422, detail="expected {agent, request, allowed_by, by_agent, by_run, "
+                                                        "model?}")
+        asking = d.cfg.profiles.get(body["by_agent"])
+        grant = asking.brokers.agents if asking else None
+        if grant is None or "start_agent" not in grant.allow or body["agent"] not in grant.agents:
+            raise HTTPException(status_code=403, detail=f"{body['by_agent']} may not start {body['agent']}")
+        model = body.get("model") if isinstance(body.get("model"), str) and body.get("model") else None
+        text = (f"(Started by the {body['by_agent']} agent, from its run {body['by_run'][:12]}, once "
+                f"{body['allowed_by'][:100]} allowed this request.)\n\n{body['request'].strip()}")
+        run, code, why = d.accept_manual(body["agent"], text, body["allowed_by"], None, model)
+        log.info("run of %s for %s (run %s), allowed by %s: %s", body["agent"], body["by_agent"], body["by_run"],
+                 body["allowed_by"], why)
+        if run is None:
+            raise HTTPException(status_code=code, detail=why)
+        task = asyncio.create_task(d.handle_manual(run, text))
+        state["tasks"].add(task)
+        task.add_done_callback(state["tasks"].discard)
+        return {"id": run.id, "session": run.session_id}
+
     @app.post("/route")
     async def route(request: Request) -> dict:
         """Which agent should answer a question (router.py), for a mention of

@@ -261,7 +261,8 @@ def link_text(link: dict) -> str:
 # Allow button (action_fits) and points to the run page instead.
 ARGS_MAX = 1200
 
-BROKER_NAMES = {"docker": "Docker", "uptime": "Uptime Kuma", "keycloak": "Keycloak", "signoz": "SigNoz"}
+BROKER_NAMES = {"docker": "Docker", "uptime": "Uptime Kuma", "keycloak": "Keycloak", "signoz": "SigNoz",
+                "updates": "Updates", "crowdsec": "CrowdSec", "agents": "Other agents"}
 FENCE = "`" * 3
 
 

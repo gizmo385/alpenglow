@@ -77,6 +77,8 @@ def permissions(profile: Profile) -> list[dict]:
             if grant.metrics:
                 out.append({"key": "signoz metrics", "value": ", ".join(grant.metrics)})
             out.append({"key": "signoz max hours", "value": str(grant.max_hours)})
+        if name == "agents":
+            out.append({"key": "agents it may start", "value": ", ".join(grant.agents)})
         if name == "proving":
             out.append({"key": "proving stacks", "value": f"{grant.max_stacks} at once, {grant.ttl_days} days"})
     if profile.manual:

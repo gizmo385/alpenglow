@@ -65,6 +65,7 @@ _BUSY_STATUS: dict[str, models.Status] = {
     "pull": "updating",
     "build": "updating",
     "build-nocache": "updating",
+    "build-pull": "updating",
 }
 
 
@@ -148,6 +149,11 @@ def _compose_commands_for(service_id: str, action: str, services: Sequence[str] 
         return [base + ["pull", *services], base + ["up", "-d", *services]]
     if action == "build":
         return [base + ["build", *services], base + ["up", "-d", *services]]
+    if action == "build-pull":
+        # A newer base image: fetch it rather than build on the copy already
+        # here. A re-pushed tag (the same name, a new image) is only picked up
+        # this way, since the FROM line doesn't change.
+        return [base + ["build", "--pull", *services], base + ["up", "-d", *services]]
     if action == "build-nocache":
         # Fresh base images and every layer rebuilt, e.g. to pick up a
         # re-pushed base tag's security fixes.
@@ -321,6 +327,9 @@ async def _repin_all(service_ids: list[str]) -> tuple[Repinned, dict[str, str]]:
         for sid in service_ids:
             done: list[tuple[repin.Target, str]] = []
             try:
+                if stuck := await repin.unpinned_builds(sid):
+                    failed[sid] = "; ".join(stuck)
+                    continue
                 for t in await repin.targets(sid):
                     done.append((t, await repin.pin(t)))
             except repin.RepinError as err:
@@ -345,12 +354,15 @@ async def _deploy(service_id: str, repinned: Repinned) -> tuple[bool, str]:
     from . import builds  # avoids an import cycle
 
     # A repinned Dockerfile base image only takes effect in a rebuild of the
-    # containers built FROM it. A normal cached build: the FROM line changed,
-    # so that layer and those after it are rebuilt, and nothing else is pulled.
-    # The pull's ``up -d`` recreates them too, so the build skips its own.
+    # containers built FROM it. ``--pull`` fetches the base rather than using
+    # a copy already here: a rebuilt tag (re-pushed under the same name)
+    # leaves the FROM line as it was, so a cached build would quietly keep
+    # the old image. Layers after a changed base are rebuilt anyway, so no
+    # ``--no-cache``. The pull's ``up -d`` recreates them too, so the build
+    # skips its own.
     rebuild = builds.services_built_from(service_id, [t.name for t, _ in repinned.get(service_id, [])])
     if rebuild:
-        cmds = _compose_commands(service_id, "build", rebuild)[:1] + _compose_commands(service_id, "pull")
+        cmds = _compose_commands(service_id, "build-pull", rebuild)[:1] + _compose_commands(service_id, "pull")
         ok, stderr = await _execute(service_id, "pull", cmds)
     else:
         ok, stderr = await _run_commands(service_id, "pull")
@@ -596,7 +608,15 @@ async def post_update_batch(
             jobs.append(models.UpdateJob(service=sid, jobId=mock.mock_action(sid, "pull").jobId))
         return models.UpdateBatchResponse(jobs=jobs, rejected=rejected)
 
-    user = _request_user(request)
+    return await start_updates(ids, _request_user(request))
+
+
+async def start_updates(ids: list[str], user: str) -> models.UpdateBatchResponse:
+    """Register and start Update on these services, as ``user``. Unknown or
+    busy ones are listed under ``rejected``. The caller has dealt with
+    GUARDED_SERVICES' confirm (the brokers' route: a person allowed the call)."""
+    jobs: list[models.UpdateJob] = []
+    rejected: list[models.UpdateRejected] = []
     known = inventory.scan_repo()
     started: list[tuple[str, str]] = []
     for sid in ids:

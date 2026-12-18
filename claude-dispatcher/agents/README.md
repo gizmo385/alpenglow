@@ -83,6 +83,16 @@ brokers:                             # credential brokers (../README.md#brokers)
   # keycloak:                        # Keycloak's clients, for new services' logins
   #   allow: [clients, client, create_client]
   #   approve: [create_client]       # a write: must be listed
+  # updates:                         # the dashboard's Updates, Builds and Security pages
+  #   allow: [updates, refresh, builds, security, findings, status, update, rebuild]
+  #   approve: [update, rebuild]     # writes: must be listed
+  # crowdsec:                        # alerts and bans; the reads are sensitive
+  #   allow: [alerts, decisions, unban]
+  #   approve: [unban]               # a write: must be listed
+  # agents:                          # start a run of another agent
+  #   allow: [agents, start_agent]
+  #   agents: [assistant]            # which; each needs triggers.manual
+  #   approve: [start_agent]         # a write: must be listed
   # proving:                         # proving stacks; not with signoz or docker (see Brokers)
   #   allow: [up, ps, logs, restart, down]
   #   max_stacks: 3                  # how many it may have at once (1-10)
@@ -122,7 +132,8 @@ after changing a block.
 ## Brokers
 
 `brokers:` gives an agent tools for things it can't reach itself: `signoz`,
-`docker`, `uptime`, `keycloak` and `proving` (below). Each grant says three
+`docker`, `uptime`, `keycloak`, `updates`, `crowdsec`, `agents` and `proving`
+(below). Each grant says three
 things:
 
 - **which tools** (`allow`): SigNoz has `services` (which services logged in a
@@ -133,7 +144,9 @@ things:
   `logs`, and `start`, `stop` and `restart`; Uptime Kuma has `monitors`,
   `monitor`, and `add_monitor`, `edit_monitor`, `pause_monitor`,
   `resume_monitor` and `delete_monitor`; Keycloak has `clients`, `client`
-  and `create_client`. Tools left out aren't listed to the agent, are refused by the
+  and `create_client`; updates has `updates`, `refresh`, `builds`,
+  `security`, `findings`, `status`, and `update` and `rebuild`; CrowdSec has
+  `alerts`, `decisions` and `unban`; agents has `agents` and `start_agent`. Tools left out aren't listed to the agent, are refused by the
   broker, and aren't in the job's allowed tools.
 - **on what** (`services` or `containers`, and `metrics` for metric names:
   host, Caddy and Pi-hole metrics have no service, so they're granted by name.
@@ -143,8 +156,10 @@ things:
   `log_lines` caps how many lines one Docker call returns.
 
 The tools that change something (`docker` start, stop and restart, the
-`uptime` writes and `keycloak` create_client) are always actions: every
-call waits for a person (below).
+`uptime` writes, `keycloak` create_client, `updates` update and rebuild,
+`crowdsec` unban and `agents` start_agent) are always actions: every call
+waits for a person (below). `agents` also says which agents it may start
+(`agents: [assistant]`), and each must have `triggers.manual`.
 There's no exec, create or remove in the Docker broker. `"*"` covers
 everything except the sensitive services and containers in
 `app/dispatcher/brokers/policy.py` (Claude Code sessions, the dispatcher,
@@ -154,12 +169,16 @@ which have to be named one by one.
 An agent with brokers reads text anyone can write (access logs, SSH
 usernames, another service's output), so build it as if it's always
 prompt-injected. A *sensitive* tool returns something private: all of
-SigNoz, Docker `inspect` and `logs` (`config.SENSITIVE_TOOLS`). An agent that can call one without asking may
+SigNoz, Docker `inspect` and `logs`, CrowdSec `alerts` and `decisions` (`config.SENSITIVE_TOOLS`). An agent that can call one without asking may
 have no way to send what it reads anywhere but its answer: no web tools, no
 `egress`, no proving. The dispatcher enforces this when it loads the agent:
 `tools` must be set (the default includes WebSearch) and may not include
 WebFetch, WebSearch, Bash, Write or Edit, and there can't be `egress`. No
-broker agent may have a Vikunja trigger. `ops` is the example.
+broker agent may have a Vikunja trigger, unless all its grants do is read
+things that aren't private (no write, sensitive or outbound tool, no
+`approve`, no proving: `Brokers.plain_reads`), since a card can then only
+steer it into reading what it may read anyway. `upgrade` and `security` read
+`updates` that way. `ops` is the example of the rest.
 
 Behind a person's yes on each call (`approve`), a sensitive tool may sit with
 web access and write tools: the person sees each call before it runs and

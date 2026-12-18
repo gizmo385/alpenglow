@@ -173,8 +173,10 @@ async def test_update_of_a_base_image_rebuilds_then_pulls(real_env, monkeypatch)
                           latest_version="v1.58.0")
     ok, _ = await actions._deploy("cve-scanner", {"cve-scanner": [(target, "v1.58.0")]})
     assert ok
-    # The pull's own ``up -d`` recreates the rebuilt container as well.
-    assert calls == [["build", "scanner"], ["pull"], ["up", "-d"]]
+    # --pull: the new base is fetched, never a copy already here (a rebuilt
+    # tag keeps its FROM line). The pull's own ``up -d`` recreates the rebuilt
+    # container as well.
+    assert calls == [["build", "--pull", "scanner"], ["pull"], ["up", "-d"]]
 
 
 async def test_update_of_a_pulled_image_only_pulls(real_env, monkeypatch):
@@ -190,3 +192,33 @@ async def test_update_of_a_pulled_image_only_pulls(real_env, monkeypatch):
     target = repin.Target(name="redis", current_tag="8", current_version="8", latest_version="8.2")
     ok, _ = await actions._deploy("cve-scanner", {"cve-scanner": [(target, "8.2")]})
     assert ok and calls == [["pull"], ["up", "-d"]]
+
+
+def test_a_dirs_own_built_image_matches_it(real_env):
+    """The tracker follows caddy-caddy (an override maps it to caddyserver/caddy),
+    which no compose file names: it's caddy's own build."""
+    from alpenglow_dashboard.integrations import updates
+
+    assert builds.built_image_dirs()["caddy-caddy"] == "caddy"
+    payload = {"services": [{"name": "Caddy", "image": "caddy-caddy:latest", "has_updates": True,
+                             "current_version": "v2.11.9", "latest_version": "v2.11.10"}]}
+    matched, unmatched = updates._match_entries(payload)
+    assert unmatched == []
+    [entry] = matched["caddy"]
+    assert entry["_built_image"] is True
+
+
+@pytest.mark.parametrize("entry, pinned, why", [
+    ({"image": "caddy:2.11.9", "_base_image": True, "latest_version": "2.11.10"}, False,
+     "caddy's Dockerfile builds FROM caddy:2.11.9, which versions.yaml doesn't pin"),
+    ({"image": "caddy:2.11.9", "_base_image": True, "latest_version": "2.11.10"}, True, None),
+    ({"image": "caddy-caddy:latest", "_built_image": True, "latest_version": "v2.11.10"}, False,
+     "caddy runs caddy-caddy:latest, built here from its Dockerfile, so Update can't move it to v2.11.10"),
+    ({"image": "redis:8", "latest_version": "8.2"}, False, None),
+])
+def test_why_update_cant_move_an_image_built_here(entry, pinned, why):
+    from alpenglow_dashboard import repin
+
+    pins = {"caddy": {"name": "caddy", "tag": "2.11.9"}} if pinned else {}
+    got = repin.blocked("caddy", entry, pins)
+    assert (got is None) if why is None else got.startswith(why)

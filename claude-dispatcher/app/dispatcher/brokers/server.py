@@ -52,7 +52,7 @@ from .. import config as config_mod
 from ..broker_specs import Registry
 from ..config import SENSITIVE_TOOLS, Config, Profile
 from . import actions as actions_mod
-from . import docker_read, keycloak, policy, proving, signoz, tokens, uptime
+from . import agents, crowdsec, docker_read, keycloak, policy, proving, signoz, tokens, updates, uptime
 
 log = logging.getLogger("brokers")
 
@@ -242,7 +242,7 @@ def instructions(state: State, broker: str) -> str:
 # Each broker's code: name -> tools(Tool, ToolError). broker_specs.py says
 # what each tool is.
 MAKERS = {"signoz": signoz.tools, "docker": docker_read.tools, "proving": proving.tools, "uptime": uptime.tools,
-          "keycloak": keycloak.tools}
+          "keycloak": keycloak.tools, "updates": updates.tools, "crowdsec": crowdsec.tools, "agents": agents.tools}
 
 # Which brokers this process serves (BROKERS, comma-separated; empty: every
 # one the registry has).
@@ -314,6 +314,7 @@ def create_app(state: State | None = None) -> FastAPI:
                 budgets=policy.Budgets(),
                 actions=actions_mod.Actions(actions_mod.ActionLog()),
             )
+            agents.PROFILES = lambda: holder["state"].cfg.profiles
             if "proving" in holder["state"].brokers:
                 proving.start_reaper()
                 holder["state"].proving_admin = proving.Admin(holder["state"].cfg)

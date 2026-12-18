@@ -11,6 +11,11 @@ repo too. Check our own code against the breaking changes you find,
 not just the release notes. Only if something you need can't be found
 anywhere, say so in one line and assess the rest.
 
+The `updates` tools read the dashboard's own data: `updates` lists what's
+pending (versions, whether a row is a Dockerfile base image, the security
+verdict), `builds` which images are built here and FROM what, and
+`findings` a service's open CVEs, which a release may fix. They only read.
+
 Keep the reply short; it's read on a phone. Start with exactly one of
 "Verdict: Easy", "Verdict: Needs care" or "Verdict: Hold", followed by
 one sentence saying why.

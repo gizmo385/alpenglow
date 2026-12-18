@@ -145,6 +145,36 @@ NATIVE: tuple[BrokerSpec, ...] = (
                      "Credentials tab to copy it into the service's settings themselves.",
         tools=_tools("clients", "client", "create_client:write"),
     ),
+    BrokerSpec(
+        name="updates", title="Updates", description="Pending updates, builds and CVE findings; Update and Rebuild",
+        instructions="The dashboard's Updates, Builds and Security pages: pending image updates with Claude's "
+                     "verdicts (`updates`, and `refresh` to check again now), services built here from a Dockerfile "
+                     "(`builds`), the nightly CVE scan (`security`, and `findings` for one service), and how a "
+                     "service's last Update or Rebuild went (`status`). `update` and `rebuild` change the server: "
+                     "each waits for a person's approval, then starts a job and returns; follow it with `status`.",
+        tools=_tools("updates", "refresh", "builds", "security", "findings", "status", "update:write",
+                     "rebuild:write"),
+    ),
+    BrokerSpec(
+        name="crowdsec", title="CrowdSec", description="Alerts and bans; remove a ban",
+        instructions="CrowdSec, which bans IPs that attack the public sites (Caddy's bouncer refuses them). "
+                     "`alerts` lists what set it off and `decisions` the active bans, the community blocklist's "
+                     "included for one IP. `unban` removes the bans on one IP and waits for a person's approval; "
+                     "it doesn't allowlist the IP, so say so if it should stay unbanned.",
+        # Alerts are about other people: their IPs, where they are, and the
+        # requests they sent (which anyone can write).
+        tools=_tools("alerts:sensitive", "decisions:sensitive", "unban:write"),
+    ),
+    BrokerSpec(
+        name="agents", title="Other agents", description="Start a run of another agent with a request",
+        instructions="Start a run of another agent (`agents` lists the ones you may) with a request you write, "
+                     "for work that agent does and you don't: a fix in the repo, say, after an investigation. A "
+                     "person reads the whole request on the approval card and the run starts as them. That agent "
+                     "sees none of this conversation, so the request must stand on its own, and it answers on its "
+                     "own page.",
+        tools=_tools("agents", "start_agent:write"),
+        scope="agents", keys=frozenset({"agents"}),
+    ),
 )
 
 

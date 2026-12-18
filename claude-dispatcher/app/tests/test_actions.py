@@ -112,12 +112,13 @@ def test_private_reads_on_an_agent_that_can_send_things_out_must_ask(tmp_path):
 def test_the_real_agents_load():
     cfg = config.load(Path(__file__).resolve().parents[2] / "agents")
     a, o = cfg.profiles["assistant"], cfg.profiles["ops"]
-    assert a.brokers.names == ("docker", "proving", "uptime", "keycloak")
+    assert a.brokers.names == ("docker", "proving", "uptime", "keycloak", "updates")
     assert a.brokers.free_sensitive == () and a.approvals
     assert "keycloak.create_client" in a.brokers.gated and "docker.restart" in a.brokers.gated
     assert not a.brokers.needs_approval("keycloak", "clients")
     assert not a.brokers.needs_approval("uptime", "monitors") and a.brokers.needs_approval("uptime", "edit_monitor")
-    assert o.brokers.gated == ("docker.start", "docker.stop", "docker.restart")
+    assert o.brokers.gated == ("docker.start", "docker.stop", "docker.restart", "updates.update",
+                               "updates.rebuild", "crowdsec.unban", "agents.start_agent")
     assert not o.brokers.allows("uptime", "edit_monitor") and o.brokers.allows("uptime", "monitors")
 
 
@@ -596,7 +597,7 @@ def test_answering_an_action_from_its_conversation(tmp_path):
 
 def test_the_catalogue_says_what_each_tool_is():
     cat = {b["name"]: b for b in REGISTRY.catalogue()}
-    assert list(cat) == ["signoz", "docker", "proving", "uptime", "keycloak"]
+    assert list(cat) == ["signoz", "docker", "proving", "uptime", "keycloak", "updates", "crowdsec", "agents"]
     assert cat["docker"] == {"name": "docker", "title": "Docker",
                              "description": "Containers: list, inspect, logs, start, stop and restart",
                              "tools": ["containers", "inspect", "logs", "start", "stop", "restart"],

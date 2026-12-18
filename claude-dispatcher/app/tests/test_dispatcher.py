@@ -187,12 +187,17 @@ def test_repo_agents_load_unchanged():
         assert p.instructions.startswith("The card ") and "Verdict:" in p.instructions
         assert p.manual
         assert p.repo == config.RepoInput(repo="gizmo385/alpenglow")
-        assert p.brokers.names == ()
+        # Reads of nothing private, which a card may start (Brokers.plain_reads).
+        assert p.brokers.names == ("updates",) and p.brokers.plain_reads
+        assert p.brokers.updates.allow == ("updates", "builds", "security", "findings", "status")
     # ops reads private logs, so it must have no way to send anything out. Its
     # one change, a container's start/stop/restart, waits for a person.
     ops = cfg.profiles["ops"]
-    assert ops.brokers.names == ("signoz", "docker", "uptime") and ops.manual and not ops.allowed_users
-    assert ops.brokers.gated == ("docker.start", "docker.stop", "docker.restart")
+    assert ops.brokers.names == ("signoz", "docker", "uptime", "updates", "crowdsec", "agents")
+    assert ops.manual and not ops.allowed_users
+    assert ops.brokers.gated == ("docker.start", "docker.stop", "docker.restart", "updates.update",
+                                 "updates.rebuild", "crowdsec.unban", "agents.start_agent")
+    assert ops.brokers.agents.agents == ("assistant",)
     assert ops.egress == () and set(ops.allowed_tools) <= {"Read", "Grep", "Glob"}
     assert ops.sessions  # follow-up questions
     assert cfg.profiles["upgrade"].verdicts == ("Easy", "Needs care", "Hold")
@@ -201,7 +206,7 @@ def test_repo_agents_load_unchanged():
     # The assistant is a session agent: dashboard only, no cards. Whatever of
     # its brokers reads private things or changes the server asks a person.
     a = cfg.profiles["assistant"]
-    assert a.sessions and a.manual and a.brokers.names == ("docker", "proving", "uptime", "keycloak")
+    assert a.sessions and a.manual and a.brokers.names == ("docker", "proving", "uptime", "keycloak", "updates")
     assert a.brokers.read_names == () and a.brokers.free_sensitive == ()
     assert "assistant" not in cfg.projects.values()
     assert a.repo == config.RepoInput(repo="gizmo385/alpenglow")

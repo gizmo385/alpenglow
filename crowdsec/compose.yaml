@@ -50,6 +50,11 @@ services:
       # Alloy scrapes the metrics, and Caddy's bouncer reaches the Local API at
       # http://crowdsec:8080. Neither port is published on the host.
       - caddy
+      # The Claude agents' brokers (claude-dispatcher/compose.yaml) read alerts
+      # and decisions and, with a person's approval, remove a ban, logged in
+      # to the Local API as their own machine (claude-dispatcher/README.md,
+      # "CrowdSec").
+      - claude-brokers-crowdsec
 
 volumes:
   config:
@@ -58,3 +63,8 @@ volumes:
 networks:
   caddy:
     external: true
+  # Only CrowdSec and the Claude agents' brokers, which join it as external:
+  # created here, so start CrowdSec before the dispatcher.
+  claude-brokers-crowdsec:
+    name: claude-brokers-crowdsec
+    internal: true

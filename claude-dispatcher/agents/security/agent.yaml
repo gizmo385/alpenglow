@@ -45,7 +45,11 @@ inputs:
   repo:
     name: gizmo385/alpenglow
 
-brokers: []
+# Reads only, of nothing private (Brokers.plain_reads), so a card may start
+# it: what's pending, what's built here, the CVE scan. No Update or Rebuild.
+brokers:
+  updates:
+    allow: [updates, builds, security, findings, status]
 
 # Mentions of the Discord bot (`@bot why did ...`) come here when the router
 # picks this agent (app/dispatcher/router.py). `when` and `examples` are how it

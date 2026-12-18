@@ -407,6 +407,10 @@ class UpdateEntry(BaseModel):
     # The image is a base image in the service's Dockerfile: Update repins it
     # there and rebuilds, rather than pulling.
     baseImage: bool = False
+    # Why Update can't apply this row, for an image the service builds itself
+    # whose base versions.yaml doesn't pin (repin.blocked). Update fails with
+    # this reason rather than pulling, which would change nothing.
+    updateBlocked: Optional[str] = None
     # "follow" when the entry comes from a versions.yaml `auto: {follow: TAG}`
     # pin rather than a GitHub release: a new per-build image on that tag.
     # "rebuild" when the pinned tag itself now points at a different image.

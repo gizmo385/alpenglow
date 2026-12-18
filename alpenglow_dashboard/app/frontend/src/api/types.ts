@@ -329,6 +329,8 @@ export interface UpdateEntry {
   updateError?: string | null;
   /** A base image in the service's Dockerfile: Update repins it there and rebuilds. */
   baseImage?: boolean;
+  /** Why Update can't apply this row: an image built here whose base isn't pinned. */
+  updateBlocked?: string | null;
   /** "follow": a new per-build image on a followed tag, not a release.
    *  "rebuild": the same tag now points at a different image. */
   source?: string | null;
@@ -766,6 +768,10 @@ export interface AgentInfo {
     docker: { allow: string[]; containers: string[]; logLines: number; approve?: string[] } | null;
     uptime?: { allow: string[]; approve: string[] } | null;
     keycloak?: { allow: string[]; approve: string[] } | null;
+    updates?: { allow: string[]; approve: string[] } | null;
+    crowdsec?: { allow: string[]; approve: string[] } | null;
+    /** `agents`: the agents it may start with start_agent. */
+    agents?: { allow: string[]; agents: string[]; approve: string[] } | null;
   };
   /** Every broker tool that waits for a person on each call, as "broker.tool". */
   approve?: string[];
@@ -946,6 +952,8 @@ export interface BrokerGrant {
   max_hours?: number;
   max_stacks?: number;
   ttl_days?: number;
+  /** The agents broker's: which agents it may start. */
+  agents?: string[];
 }
 
 /** The form's values; the backend writes them into agent.yaml. */

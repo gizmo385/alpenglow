@@ -131,6 +131,21 @@ def base_image_dirs() -> dict[str, list[str]]:
     return out
 
 
+def built_image_dirs() -> dict[str, str]:
+    """``{normalized image: service dir}`` for the images services build here
+    (``caddy-caddy``, or a built service's ``image:``). The tracker can follow
+    one (its OCI labels come from the base image), and its release belongs
+    to the dir that builds it."""
+    from .integrations.updates import normalize_image  # avoids an import cycle
+
+    out: dict[str, str] = {}
+    for sid, repo in inventory.scan_repo().items():
+        for name, svc in repo.services.items():
+            if _build_spec(svc) is not None:
+                out.setdefault(normalize_image(_image_name(repo, name, svc)), sid)
+    return out
+
+
 def services_built_from(service_id: str, image_names: list[str]) -> list[str]:
     """The compose services of this dir whose Dockerfile builds FROM any of these
     images (versions.yaml keys, or any ref of them)."""
@@ -223,14 +238,21 @@ async def post_rebuild(request: Request, service_id: str, payload: models.Rebuil
         asyncio.get_running_loop().create_task(_mock_rebuild(service_id))
         return mock.mock_action(service_id, action)
 
+    return await start_rebuild(service_id, payload.noCache, actions._request_user(request))
+
+
+async def start_rebuild(service_id: str, no_cache: bool, user: str) -> models.ActionResponse:
+    """Register and start a rebuild, as ``user``: 404 if the service isn't
+    built here, 409 if it's busy. The caller has dealt with GUARDED_SERVICES'
+    confirm."""
+    action = "build-nocache" if no_cache else "build"
     match = next((b for _, b, _ in scan() if b.id == service_id), None)
     if match is None:
         raise HTTPException(status_code=404, detail=f"'{service_id}' isn't built from a Dockerfile")
-    user = actions._request_user(request)
     job_id = await actions._register(service_id, action, user)
     if job_id is None:
         raise HTTPException(status_code=409, detail=f"an action is already in flight for '{service_id}'")
-    _REBUILDING[service_id] = "nocache" if payload.noCache else "cache"
+    _REBUILDING[service_id] = "nocache" if no_cache else "cache"
     _REBUILD_ERRORS.pop(service_id, None)
     asyncio.get_running_loop().create_task(
         _rebuild_job(service_id, match.services, action, user, job_id)
