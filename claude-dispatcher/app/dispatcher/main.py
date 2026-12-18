@@ -11,6 +11,7 @@ import hmac
 import logging
 import os
 import re
+import time
 from pathlib import Path
 
 import docker
@@ -18,7 +19,7 @@ import httpx
 from fastapi import FastAPI, HTTPException, Request, Response
 
 from . import config as config_mod
-from . import editing, repos
+from . import editing, history, repos
 from .cards import (
     MAX_CONTEXT_COMMENTS,
     VERDICT_PREFIX,
@@ -37,7 +38,7 @@ from .permissions import Kind, Permissions, request as permission_request
 from .jobs import CHANGES_MAX_BYTES, SITE, JobResult, Runner, SessionIO, new_run_id
 from .sessions import SESSION_ID, SessionFiles
 from .steps import Step
-from .store import MAX_STEPS, Run, Session, Store, now
+from .store import MAX_STEPS, Run, Session, SessionEvent, Store, now
 from .brokers import tokens as broker_tokens
 from .vikunja import Vikunja
 from .webhook import Trigger, html_to_text, parse, verify
@@ -170,6 +171,10 @@ class Dispatcher:
         self.store = store
         self.sessions = sessions
         self.github = github
+        # What GitHub last said about a session's open pull request, so the
+        # run page can show a merge before the next turn notices it:
+        # {(repo, number): (monotonic time, pull_info)}.
+        self._pull_cache: dict[tuple[str, int], tuple[float, dict | None]] = {}
         # Runs wait here, queued, for a free slot: one global, one per profile.
         self.slots = asyncio.Semaphore(max_concurrent)
         self.profile_slots = {name: asyncio.Semaphore(p.max_concurrent) for name, p in cfg.profiles.items()}
@@ -259,7 +264,7 @@ class Dispatcher:
                         "That commit isn't on GitHub. What you change from here is what the next Apply to server "
                         "would add, and an open pull request still carries everything.)\n\n" + prompt
                     )
-                merged = await self._pull_request_ended(sess, profile)
+                merged = await self._pull_request_ended(sess, profile, run_id)
                 if merged:
                     # Start the repo copy over from the branch the pull request
                     # went into, carrying over what came after it.
@@ -313,20 +318,31 @@ class Dispatcher:
                 result = self._keep_session(session_id, run_id, result)
             return result
 
-    async def _pull_request_ended(self, sess: Session, profile: Profile) -> bool:
+    async def _pull_request_ended(self, sess: Session, profile: Profile, run_id: str) -> bool:
         """Whether the session's pull request was merged since the last run.
-        Merged or closed, the next pull request is a new one."""
+        Merged or closed, the next pull request is a new one, and the
+        conversation shows what became of this one after the turn before
+        ``run_id``."""
         if not sess.pr_number or profile.repo is None or self.github is None:
             return False
         try:
-            state = await asyncio.to_thread(self.github.pull_state, profile.repo.repo, sess.pr_number)
+            info = await asyncio.to_thread(self.github.pull_info, profile.repo.repo, sess.pr_number)
         except (GitHubError, httpx.HTTPError) as err:
             log.warning("session %s: couldn't check pull request #%s: %s", sess.id, sess.pr_number, err)
             return False
+        state = info["state"] if info else None
         if state == "open":
             return False
         log.info("session %s: pull request #%s is %s", sess.id, sess.pr_number, state or "gone")
         self.store.next_pull_request(sess.id)
+        self._pull_cache.pop((profile.repo.repo, sess.pr_number), None)
+        before = [r for r in self.store.session_runs(sess.id) if r.id != run_id]
+        self.store.add_event(sess.id, SessionEvent(
+            kind="pr-merged" if state == "merged" else "pr-closed",
+            after_run=before[-1].id if before else None,
+            at=_parse_time(info.get("at")) if info else now(),
+            number=sess.pr_number, url=sess.pr_url, by=info.get("by") if info else None,
+        ))
         return state == "merged"
 
     async def pull_request(
@@ -387,6 +403,10 @@ class Dispatcher:
             log.warning("session %s: pull request failed: %s", session_id, err)
             return 502 if isinstance(err, httpx.HTTPError) else 422, str(err), None
         self.store.set_pull_request(session_id, pr.number, pr.url)
+        self.store.add_event(session_id, SessionEvent(
+            kind="pr-opened" if pr.created else "pr-updated", after_run=runs[-1].id, at=now(),
+            number=pr.number, url=pr.url, by=requested_by,
+        ))
         log.info("session %s: %s pull request #%d for %s", session_id, "opened" if pr.created else "updated",
                  pr.number, requested_by)
         return 200, ("opened" if pr.created else "updated"), {"number": pr.number, "url": pr.url, "created": pr.created}
@@ -460,6 +480,9 @@ class Dispatcher:
         if not re.fullmatch(r"[0-9a-f]{7,64}", commit):
             return 422, "not a commit id"
         self.store.set_applied(session_id, sha, commit, applied_by)
+        self.store.add_event(session_id, SessionEvent(
+            kind="applied", after_run=pending["run"], at=now(), commit=commit, by=applied_by,
+        ))
         log.info("session %s: applied to the server as %s by %s", session_id, commit[:12], applied_by)
         return 200, "recorded"
 
@@ -534,6 +557,10 @@ class Dispatcher:
             self.store.set_changes(run_id, result.changes)
         if result.unapplied is not None:
             self.store.set_unapplied(run_id, result.unapplied)
+        if result.turn_changes is not None:
+            self.store.set_turn_changes(run_id, result.turn_changes)
+        if result.since_pr is not None:
+            self.store.set_since_pr(run_id, result.since_pr)
         if result.state is not None and result.session_id:
             self.sessions.save(session_id, result.state)
             self.store.save_session(session_id, result.session_id, len(result.state))
@@ -545,6 +572,62 @@ class Dispatcher:
                                    "A reply continues from the run before it, or from what was said if none was kept.)",
             )
         return result
+
+    async def history(self, sess: Session) -> tuple[list[dict], dict | None]:
+        """What became of a session's changes between its turns (events,
+        oldest first), and the change since they last went somewhere: the
+        open pull request, the merge of the last one, or the last commit to
+        the server. A merge GitHub knows of that the next turn hasn't picked
+        up yet is shown too (``pending``)."""
+        events = [e.to_json() for e in self.store.session_events(sess.id)]
+        runs = self.store.session_runs(sess.id)
+        done = [r for r in runs if r.status not in ("queued", "running")]
+        latest = done[-1] if done else None
+        profile = self.cfg.profiles.get(sess.profile)
+        if sess.pr_number:
+            info = await self._pull_info(profile, sess.pr_number)
+            state = info["state"] if info else "open"
+            # Made from the workspace as the last turn left it: nothing since,
+            # until a turn after it says otherwise.
+            since_pr = "" if sess.pr_mark else latest.since_pr if latest else None
+            pr = {"number": sess.pr_number, "url": sess.pr_url}
+            if state == "open":
+                return events, ({"kind": "pr", **pr, "diff": since_pr} if since_pr is not None else None)
+            at = _parse_time(info.get("at")) or now()
+            events.append({**SessionEvent(
+                kind="pr-merged" if state == "merged" else "pr-closed", after_run=latest.id if latest else None,
+                at=at, by=info.get("by"), **pr).to_json(), "pending": True})
+            if state == "merged":
+                return events, ({"kind": "merged", **pr, "diff": since_pr} if since_pr is not None else None)
+        # Otherwise whichever came last: a merge, or a commit to the server.
+        last = next((e for e in reversed(events) if e["kind"] in ("pr-merged", "pr-opened", "applied")), None)
+        if last and last["kind"] == "pr-merged" and not last.get("pending"):
+            ids = [r.id for r in runs]
+            after = [r for r in done if last["after_run"] in ids and ids.index(r.id) > ids.index(last["after_run"])]
+            diff = (after[-1].changes or "") if after else ""
+            return events, {"kind": "merged", "number": last["number"], "url": last["url"], "diff": diff}
+        if sess.applied_commit:
+            unapplied = "" if sess.apply_mark else latest.unapplied if latest else None
+            if unapplied is not None:
+                return events, {"kind": "applied", "commit": sess.applied_commit, "diff": unapplied}
+        return events, None
+
+    async def _pull_info(self, profile: Profile | None, number: int) -> dict | None:
+        """GitHub's view of a session's pull request, at most a minute old;
+        None if it can't be asked (it's then taken to be open)."""
+        if profile is None or profile.repo is None or self.github is None:
+            return None
+        key = (profile.repo.repo, number)
+        cached = self._pull_cache.get(key)
+        if cached and time.monotonic() - cached[0] < 60:
+            return cached[1]
+        try:
+            info = await asyncio.to_thread(self.github.pull_info, profile.repo.repo, number)
+        except (GitHubError, httpx.HTTPError) as err:
+            log.warning("couldn't check pull request #%s: %s", number, err)
+            info = None
+        self._pull_cache[key] = (time.monotonic(), info)
+        return info
 
     def _within_limits(self, profile: Profile) -> str | None:
         """Why a new run of ``profile`` would go over a daily limit, if it would."""
@@ -863,6 +946,11 @@ def create_app(
             warm = asyncio.create_task(asyncio.to_thread(warm_images, images, cfg))
             state["tasks"].add(warm)
             warm.add_done_callback(state["tasks"].discard)
+            # Per-turn diffs and events for conversations from before they
+            # were recorded (history.py), once each, in the background.
+            backfill = asyncio.create_task(asyncio.to_thread(history.backfill_logged, state["dispatcher"]))
+            state["tasks"].add(backfill)
+            backfill.add_done_callback(state["tasks"].discard)
         yield
 
     app = FastAPI(title="claude-dispatcher", lifespan=lifespan)
@@ -1114,9 +1202,13 @@ def create_app(
             raise HTTPException(status_code=404)
         runs = d.store.session_runs(session_id)
         profile = d.cfg.profiles.get(sess.profile)
+        events, since = await d.history(sess)
         return {
             "session": sess.to_json(),
-            "runs": [{**r.to_json(), "changes": None} for r in runs],
+            "runs": [{**r.to_json(), "changes": None, "since_pr": None} for r in runs],
+            # What became of its changes between turns, and what's new since.
+            "events": events,
+            "since": since,
             "sites": d.store.session_sites(session_id),
             "blocked_sites": d.store.session_blocked_sites(session_id),
             # The same answers for every kind, in one shape (permissions.py).
@@ -1446,3 +1538,13 @@ def create_app(
 
 
 app = create_app()
+
+
+def _parse_time(value) -> dt.datetime | None:
+    """An ISO time from GitHub ("2026-12-17T08:40:00Z"), or None."""
+    if not isinstance(value, str):
+        return None
+    try:
+        return dt.datetime.fromisoformat(value.replace("Z", "+00:00"))
+    except ValueError:
+        return None

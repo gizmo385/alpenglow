@@ -8,7 +8,7 @@
  * fills in while the run is going. Tool inputs are cut to the argument that
  * matters; SigNoz has the full prompts, inputs, results and egress decisions. */
 
-import { Fragment, useEffect, useRef, useState, type ReactNode } from "react";
+import { Fragment, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { Link, useNavigate, useParams } from "react-router-dom";
 import {
   ArrowLeftIcon,
@@ -20,6 +20,7 @@ import {
   CheckCircleIcon,
   CheckIcon,
   CubeIcon,
+  FileCodeIcon,
   HardDrivesIcon,
   ArrowClockwiseIcon,
   WarningIcon,
@@ -30,6 +31,7 @@ import {
   ProhibitIcon,
   GitBranchIcon,
   GitPullRequestIcon,
+  GitMergeIcon,
   KeyIcon,
   WrenchIcon,
   PaperPlaneRightIcon,
@@ -43,6 +45,8 @@ import type {
   AgentInfo,
   AgentRun as AgentRunT,
   AgentSession,
+  SessionEvent,
+  SessionSince,
   AgentStep,
   ApplyPreview,
   ApplyResult,
@@ -54,7 +58,7 @@ import type {
 import { Card } from "../components";
 import { relativeAgo } from "../lib/format";
 import { Markdown } from "../lib/markdown";
-import { Diff } from "./agents/Diff";
+import { Diff, parseDiff } from "./agents/Diff";
 import { AgentIcon, RunStatusPill, Trigger, Verdict, agentTitle, cost, took, triggerOf } from "./agents/bits";
 import styles from "./agents/agents.module.css";
 import views from "./views.module.css";
@@ -207,6 +211,135 @@ function LazySteps({ runId }: { runId: string }) {
   return data.steps.length ? <StepList steps={data.steps} /> : <p className={styles.stepNote}>No steps recorded.</p>;
 }
 
+/** Files and lines a diff touches, for a turn's chip and the picker. */
+function diffCounts(diff: string) {
+  const files = parseDiff(diff);
+  const lines = files.flatMap((f) => f.hunks.flatMap((h) => h.lines));
+  return {
+    files: files.length,
+    added: lines.filter((l) => l.kind === "add").length,
+    removed: lines.filter((l) => l.kind === "del").length,
+  };
+}
+
+/** Where a turn's changes went: into a pull request, merged, or committed
+ *  to the server's checkout. */
+type Badge = { text: string; tone: "pr" | "merged" | "server" };
+
+/** A session turn that changed the repo copy: its number in the
+ *  conversation, what was asked, its own diff, and where that went. */
+type TurnDiff = { id: string; no: number; ask: string; diff: string; badges: Badge[] };
+
+/** Walk the turns and what happened between them, to tag each turn with
+ *  where its changes went, and each event with the turns it took. */
+function sessionHistory(runs: AgentRunT[], events: SessionEvent[]) {
+  const badges = new Map<string, Badge[]>();
+  const eventTurns = new Map<SessionEvent, number[]>();
+  const no = (r: AgentRunT) => runs.indexOf(r) + 1;
+  const add = (id: string, b: Badge) => badges.set(id, [...(badges.get(id) ?? []), b]);
+  let notInPr: AgentRunT[] = [];
+  let notOnServer: AgentRunT[] = [];
+  const inPr = new Map<number, AgentRunT[]>();
+  for (const r of runs) {
+    if (r.turnChanges) {
+      notInPr.push(r);
+      notOnServer.push(r);
+    }
+    for (const e of events.filter((e) => e.afterRun === r.id)) {
+      const n = e.number ?? 0;
+      if (e.kind === "pr-opened" || e.kind === "pr-updated") {
+        eventTurns.set(e, notInPr.map(no));
+        notInPr.forEach((t) => add(t.id, { text: `in #${n}`, tone: "pr" }));
+        inPr.set(n, [...(inPr.get(n) ?? []), ...notInPr]);
+        notInPr = [];
+      } else if (e.kind === "pr-merged") {
+        const ts = inPr.get(n) ?? [];
+        eventTurns.set(e, ts.map(no));
+        ts.forEach((t) =>
+          badges.set(t.id, (badges.get(t.id) ?? []).map((b) => (b.text === `in #${n}` ? { text: `merged in #${n}`, tone: "merged" } : b))),
+        );
+        notOnServer = notOnServer.filter((t) => !ts.includes(t));
+      } else if (e.kind === "pr-closed") {
+        const ts = inPr.get(n) ?? [];
+        eventTurns.set(e, ts.map(no));
+        ts.forEach((t) => badges.set(t.id, (badges.get(t.id) ?? []).filter((b) => b.text !== `in #${n}`)));
+        notInPr = [...ts, ...notInPr];
+        inPr.delete(n);
+      } else if (e.kind === "applied") {
+        eventTurns.set(e, notOnServer.map(no));
+        notOnServer.forEach((t) => add(t.id, { text: "on server", tone: "server" }));
+        notOnServer = [];
+      }
+    }
+  }
+  return { badges, eventTurns };
+}
+
+/** "turn 2", "turns 2–3", "turns 2, 4". */
+function turnList(nos: number[]): string {
+  if (!nos.length) return "";
+  if (nos.length === 1) return `turn ${nos[0]}`;
+  const run = nos.every((n, i) => i === 0 || n === nos[i - 1] + 1);
+  return run ? `turns ${nos[0]}–${nos[nos.length - 1]}` : `turns ${nos.slice(0, -1).join(", ")} and ${nos[nos.length - 1]}`;
+}
+
+function Badges({ badges }: { badges: Badge[] }) {
+  return (
+    <>
+      {badges.map((b) => (
+        <span key={b.text} className={`${styles.turnBadge} ${styles[`turnBadge_${b.tone}`]}`}>
+          {b.text}
+        </span>
+      ))}
+    </>
+  );
+}
+
+/** Between two turns: what became of the changes so far. */
+function SessionEventRow({ e, turns }: { e: SessionEvent; turns: number[] }) {
+  const t = turnList(turns);
+  const link = (label: string) =>
+    e.url ? (
+      <a href={e.url} target="_blank" rel="noopener noreferrer">
+        {label} #{e.number}
+      </a>
+    ) : (
+      <>
+        {label} #{e.number}
+      </>
+    );
+  const pr = link("pull request");
+  const Pr = link("Pull request");
+  const [icon, text] = {
+    "pr-opened": [<GitPullRequestIcon size={14} />, <>Opened {pr}{t ? ` with ${t}` : ""}.</>],
+    "pr-updated": [<GitPullRequestIcon size={14} />, <>Added {t || "the latest changes"} to {pr}.</>],
+    "pr-merged": [
+      <GitMergeIcon size={14} />,
+      <>
+        {Pr} was merged{t ? ` (${t})` : ""}. The repo copy started over from main; what changes next goes in a new pull
+        request.
+      </>,
+    ],
+    "pr-closed": [<XIcon size={14} />, <>{Pr} was closed without merging. Its changes are still here for the next one.</>],
+    applied: [
+      <HardDrivesIcon size={14} />,
+      <>
+        Committed {t || "the changes"} to the server's checkout as <code>{(e.commit ?? "").slice(0, 12)}</code>. Not on
+        GitHub until someone pushes it.
+      </>,
+    ],
+  }[e.kind] as [ReactNode, ReactNode];
+  return (
+    <li className={`${styles.turnEvent} ${e.kind === "pr-merged" ? styles.turnEventMerged : ""}`}>
+      {icon}
+      <span>{text}</span>
+      <span className={styles.turnEventMeta} title={e.backfilled ? "Worked out from GitHub afterwards" : undefined}>
+        {e.pending ? "on GitHub · the next turn picks it up" : [e.by, relativeAgo(e.at)].filter(Boolean).join(" · ")}
+      </span>
+    </li>
+  );
+}
+
 /** One message in a session and what came back: the request, a fold with
  *  the steps it took, and the answer. */
 function Turn({
@@ -215,7 +348,17 @@ function Turn({
   open: startOpen,
   hasBrokers,
   focused,
+  no,
+  shown,
+  onShowChanges,
+  badges,
+  showNoChange,
 }: {
+  no: number;
+  shown: boolean;
+  onShowChanges: () => void;
+  badges: Badge[];
+  showNoChange: boolean;
   r: AgentRunT;
   steps: AgentStep[] | null; // known for the page's own run; others load on demand
   open: boolean;
@@ -252,11 +395,36 @@ function Turn({
           <p className={views.placeholder}>{r.status === "failed" ? "This run failed." : "No answer was recorded."}</p>
         )}
       </div>
+      {r.turnChanges ? (
+        <TurnChip diff={r.turnChanges} shown={shown} badges={badges} onClick={onShowChanges} />
+      ) : (
+        showNoChange && r.turnChanges === "" && <span className={styles.turnNoChange}>Didn't change any files.</span>
+      )}
       <span className={styles.turnLink}>
-        run {r.id}
+        turn {no} · run {r.id}
         {meta.length ? ` · ${meta.join(" · ")}` : ""}
       </span>
     </li>
+  );
+}
+
+/** Under a turn's answer: what that turn changed, and a way to see just that. */
+function TurnChip({ diff, shown, badges, onClick }: { diff: string; shown: boolean; badges: Badge[]; onClick: () => void }) {
+  const c = useMemo(() => diffCounts(diff), [diff]);
+  const paths = useMemo(() => parseDiff(diff).map((f) => f.path.split("/").slice(-2).join("/")), [diff]);
+  return (
+    <button className={`${styles.turnChip} ${shown ? styles.turnChipOn : ""}`} onClick={onClick}>
+      <FileCodeIcon size={13} />
+      <span>
+        Changed {c.files} file{c.files === 1 ? "" : "s"}
+      </span>
+      <span className={styles.turnChipCounts}>
+        <span className={styles.plusText}>+{c.added}</span> <span className={styles.minusText}>−{c.removed}</span>
+      </span>
+      <span className={styles.turnChipPaths}>{paths.join(", ")}</span>
+      <Badges badges={badges} />
+      <span className={styles.turnChipGo}>{shown ? "Shown below" : "Show these changes"}</span>
+    </button>
   );
 }
 
@@ -290,6 +458,26 @@ function SessionThread({
     if (run.changes) setLastChanges(run.changes);
   }, [run.changes]);
   const changes = run.changes ?? lastChanges;
+  const events = session.events ?? [];
+  const since = session.since ?? null;
+  const { badges, eventTurns } = sessionHistory(runs, events);
+  const turnDiffs: TurnDiff[] = runs.flatMap((r, i) =>
+    r.turnChanges
+      ? [{ id: r.id, no: i + 1, ask: r.request ?? r.title, diff: r.turnChanges, badges: badges.get(r.id) ?? [] }]
+      : [],
+  );
+  // Which changes the diff card shows: what's new since the changes last
+  // went somewhere (a pull request, a merge, the server) if they have, else
+  // the newest turn's, since that's the one to read next.
+  const [pick, setPick] = useState<string>("default");
+  const lastTurn = turnDiffs[turnDiffs.length - 1];
+  const picked =
+    pick === "default" ? (since ? "since" : turnDiffs.length > 1 ? lastTurn?.id ?? "all" : "all") : pick;
+  const changesRef = useRef<HTMLDivElement>(null);
+  const showTurn = (id: string) => {
+    setPick(id);
+    requestAnimationFrame(() => changesRef.current?.scrollIntoView({ block: "start", behavior: "smooth" }));
+  };
   const navigate = useNavigate();
   const endRef = useRef<HTMLDivElement>(null);
 
@@ -321,15 +509,26 @@ function SessionThread({
       <Card className={styles.resultCard}>
         <div className="card-kicker">Conversation</div>
         <ol className={styles.turns}>
-          {runs.map((r) => (
-            <Turn
-              key={r.id}
-              r={r}
-              steps={r.id === run.id ? steps : null}
-              open={r.id === run.id && (r.status === "running" || r.status === "queued")}
-              hasBrokers={hasBrokers}
-              focused={r.id === run.id && r.id !== latest?.id}
-            />
+          {runs.map((r, i) => (
+            <Fragment key={r.id}>
+              <Turn
+                no={i + 1}
+                shown={picked === r.id}
+                onShowChanges={() => showTurn(r.id)}
+                badges={badges.get(r.id) ?? []}
+                showNoChange={turnDiffs.length > 0}
+                r={r}
+                steps={r.id === run.id ? steps : null}
+                open={r.id === run.id && (r.status === "running" || r.status === "queued")}
+                hasBrokers={hasBrokers}
+                focused={r.id === run.id && r.id !== latest?.id}
+              />
+              {events
+                .filter((e) => e.afterRun === r.id)
+                .map((e, k) => (
+                  <SessionEventRow key={k} e={e} turns={eventTurns.get(e) ?? []} />
+                ))}
+            </Fragment>
           ))}
           {shown && (
             <li className={styles.turn}>
@@ -346,7 +545,21 @@ function SessionThread({
         {agent?.sessions && <ReplyBox agent={agent} sessionId={session.session.id} busy={busy} onSent={sent} />}
         <div ref={endRef} />
       </Card>
-      {changes && <Changes diff={changes} session={session} busy={busy} onChange={refresh} />}
+      {(changes || turnDiffs.length > 0 || since) && (
+        <div ref={changesRef}>
+          <Changes
+            diff={changes ?? ""}
+            turns={turnDiffs}
+            since={since}
+            latestId={latest?.id ?? null}
+            picked={picked}
+            onPick={setPick}
+            session={session}
+            busy={busy}
+            onChange={refresh}
+          />
+        </div>
+      )}
     </>
   );
 }
@@ -711,16 +924,66 @@ function Sites({
 
 /** A session's change to its repo copy so far. */
 function Changes({
-  diff,
+  diff: total,
+  turns,
+  since,
+  latestId,
+  picked,
+  onPick,
   session,
   busy,
   onChange,
 }: {
   diff: string;
+  turns: TurnDiff[];
+  since: SessionSince | null;
+  latestId: string | null;
+  picked: string;
+  onPick: (id: string) => void;
   session: AgentSession;
   busy: boolean;
   onChange: () => void;
 }) {
+  type Entry = { key: string; name: string; title: string; diff: string; note?: ReactNode; empty?: string; badges?: Badge[]; files?: boolean };
+  const entries: Entry[] = [];
+  const n = since?.number;
+  if (since?.kind === "pr")
+    entries.push({
+      key: "since", name: `New since #${n}`, title: `Changes since pull request #${n}`, diff: since.diff, files: true,
+      note: `What Update pull request would add to #${n}.`,
+      empty: `Nothing new since pull request #${n}: the turns after it didn't change any files.`,
+    });
+  else if (since?.kind === "applied")
+    entries.push({
+      key: "since", name: "New since server commit", title: "Changes since the last server commit",
+      diff: since.diff, files: true,
+      note: "What the next Commit to server would add. A pull request still gets all changes so far.",
+      empty: "Nothing new since the last commit to the server.",
+    });
+  else if (since?.kind === "merged")
+    entries.push({
+      key: "since", name: `New since #${n} merged`, title: `Changes since #${n} was merged`, diff: since.diff, files: true,
+      note: `Everything before is on main now. This is what a new pull request would get.`,
+      empty: `Nothing has changed since #${n} was merged.`,
+    });
+  if (since?.kind !== "merged")
+    entries.push({
+      key: "all", name: "All so far", title: "Changes to its repo copy so far", diff: total, files: true,
+      note: since?.kind === "pr" ? `Everything in #${n}, plus anything new.` : undefined,
+    });
+  if (turns.length > 1 || since)
+    turns.forEach((t, i) => {
+      const last = i === turns.length - 1;
+      entries.push({
+        key: t.id,
+        name: `Turn ${t.no}${last ? (t.id === latestId ? " · latest" : " · newest") : ""}`,
+        title: `Changes in turn ${t.no}`, diff: t.diff, badges: t.badges,
+        note: <>Only what turn {t.no} changed, after “{t.ask}”.</>,
+      });
+    });
+  const entry = entries.find((e) => e.key === picked) ?? entries.find((e) => e.key === "all") ?? entries[0];
+  const diff = entry.diff;
+  const sinceCounts = useMemo(() => diffCounts(since?.diff ?? ""), [since?.diff]);
   const [sending, setSending] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [note, setNote] = useState<string | null>(null);
@@ -751,7 +1014,41 @@ function Changes({
   return (
     <Card className={styles.resultCard}>
       {/* The pull request controls sit above the diff, so a long one doesn't hide them. */}
-      <Diff diff={diff} title="Changes to its repo copy so far">
+      <Diff diff={diff} title={entry.title}>
+        {entries.length > 1 && (
+          <div className={styles.turnPicker} role="group" aria-label="Which changes to show">
+            {entries.map((e) => {
+              const c = diffCounts(e.diff);
+              return (
+                <button
+                  key={e.key}
+                  className={`${entry.key === e.key ? styles.turnPickOn : ""} ${e.key === "since" ? styles.turnPickSince : ""}`}
+                  onClick={() => onPick(e.key)}
+                  aria-pressed={entry.key === e.key}
+                >
+                  <span className={styles.turnPickName}>{e.name}</span>
+                  <span className={styles.turnPickMeta}>
+                    {c.files === 0 ? (
+                      "nothing"
+                    ) : (
+                      <>
+                        {e.files ? `${c.files} file${c.files === 1 ? "" : "s"} · ` : ""}
+                        <span className={styles.plusText}>+{c.added}</span>{" "}
+                        <span className={styles.minusText}>−{c.removed}</span>
+                      </>
+                    )}
+                    {e.badges && e.badges.length > 0 && <Badges badges={e.badges} />}
+                  </span>
+                </button>
+              );
+            })}
+          </div>
+        )}
+        {diff.trim() ? (
+          entry.note && <p className={styles.turnPickNote}>{entry.note}</p>
+        ) : (
+          <p className={styles.turnPickEmpty}>{entry.empty ?? "No changes."}</p>
+        )}
         <div className={styles.prRow}>
           {pr && (
             <a href={pr.url} target="_blank" rel="noopener noreferrer" className={styles.prLink}>
@@ -765,14 +1062,18 @@ function Changes({
                   note ??
                   (busy
                     ? "Wait for it to finish answering."
-                    : pr
+                    : pr && since?.kind === "pr"
+                      ? sinceCounts.files
+                        ? `Adds a commit to #${pr.number} with ${sinceCounts.files} changed file${sinceCounts.files === 1 ? "" : "s"}.`
+                        : `Nothing new to add to #${pr.number}.`
+                      : pr
                       ? "Adds a commit with the changes since."
                       : "Opens a draft on a claude/ branch for you to review.")}
               </span>
               <button
                 className="btn btn-primary"
                 onClick={() => (pr ? void open() : setWriting(true))}
-                disabled={sending || busy}
+                disabled={sending || busy || (since?.kind === "pr" && !sinceCounts.files)}
               >
                 <GitPullRequestIcon size={14} />{" "}
                 {sending ? "Working…" : pr ? "Update pull request" : "Open pull request"}
@@ -782,7 +1083,7 @@ function Changes({
             <span className={styles.stepNote}>Not pushed anywhere. Pull requests aren't set up for this agent.</span>
           )}
           {session.directApply && (
-            <button className="btn" onClick={() => setApplying(true)} disabled={busy} title="Commit a quick fix to the server's checkout, without a pull request">
+            <button className="btn" onClick={() => setApplying(true)} disabled={busy || (since?.kind === "applied" && !sinceCounts.files)} title="Commit a quick fix to the server's checkout, without a pull request">
               <HardDrivesIcon size={14} /> Commit to server
             </button>
           )}

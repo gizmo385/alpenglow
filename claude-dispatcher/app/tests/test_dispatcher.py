@@ -1601,6 +1601,15 @@ class FakeGitHubApp:
     def pull_state(self, repo, number):
         return self.state
 
+    def pull_info(self, repo, number):
+        if self.state is None:
+            return None
+        import datetime as dt
+
+        at = dt.datetime.now(dt.UTC).replace(microsecond=0).isoformat() if self.state != "open" else None
+        return {"state": self.state, "at": at,
+                "by": "gizmo385" if self.state == "merged" else None}
+
     def open_or_update(self, repo, commit, branch, state, title, body, paths=(), existing=None, base_branch=None):
         from dispatcher.github_app import GitHubError, PullRequest
 
