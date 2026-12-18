@@ -58,8 +58,8 @@ images:
       verdict: Easy
     reason: Moves with henrygd/beszel
   alangrainger/immich-public-proxy:
-    tag: 4.2.0
-    digest: sha256:ebf84972652c4cf5a7ef7d2359db35ddca46a5cf17714975abf5a8674b05935d
+    tag: 4.3.0
+    digest: sha256:52c7dbe3e9baeb75f93907a049ad8a8fff434dcde2f6401c6eae884c02798ed0
   copyparty/ac:
     tag: 1.20.29
     digest: sha256:49ce86721f5506dbc4338c565a9a078c93d3ea5d582bfce6b2f0575cffa7b9b1
@@ -198,7 +198,7 @@ images:
       verdict: Easy
   nextcloud:
     tag: 35.0.4
-    digest: sha256:f5c16074b7ddf0b82f2a66083470067198480dfdf20eb3026b832cb0b70922f0
+    digest: sha256:96cdc543cdb9f211d6fbd68fc0fdc81e002fe796f053f20b4b36d8d89591be60
   ollama/ollama:
     tag: 0.40.23
     digest: sha256:fd07cd63f1f4bd2243d7d85d1b1b0ab89404ce29f21ad87128bf5e75426c93d8
@@ -228,8 +228,8 @@ images:
     policy: float
     reason: Not pinned yet
   ghcr.io/gizmo385/youtube-rss-manager:
-    tag: sha-c439e3d
-    digest: sha256:8883c440a75ead9a6679f7a949c80ecef96a611a865167f6dc11188e98adbe98
+    tag: sha-ad3a2ed
+    digest: sha256:f2ca23701403361ec1b8711be1214dda17f12644247bd35bfbbd8e48eb498719
     policy: auto-eligible
     reason: Publishes only latest and sha-* tags; updates by following latest
     auto:
@@ -252,8 +252,8 @@ images:
     tag: v2.1.20
     digest: sha256:9d4e4c1408f71f669ffdc34836d801442dddd7c176838c6d129938d2c1bd95b1
   signoz/signoz:
-    tag: v0.155.0
-    digest: sha256:4453d52c13f7c747bf68c76d56e6d27695285791da4bf9f88d0448032fd3365c
+    tag: v0.156.0
+    digest: sha256:4bcaf7af38b3c33b315bc88917988f90b2601f8e49ef1ff8e541f5f1ffc73fb9
     compatibility:
       - signoz/signoz-otel-collector (versioned separately; check the release notes for the collector version SigNoz expects)
       - signoz/ingester/ingester.yaml and signoz/clickhouse/ (config is hand-maintained since leaving Foundry)
@@ -264,16 +264,16 @@ images:
       - signoz/signoz (versioned separately)
       - signoz/ingester/ingester.yaml
   clickhouse/clickhouse-server:
-    tag: 26.11.22
-    digest: sha256:cdcab7a4e8be06cd31237763e3303e841f88ec0a303f5db4ef60321ac8903289
+    tag: 26.11.23
+    digest: sha256:2a9c32a8ec9f899200b2a7def69829d895274f26bf2651e6c1a6e8970fcda3e7
     group: clickhouse
     reason: SigNoz's telemetry store
     compatibility:
       - The ClickHouse version SigNoz supports (SigNoz release notes and issues)
       - signoz/clickhouse/config-0-0.yaml (allow_simdjson must stay 1)
   clickhouse/clickhouse-keeper:
-    tag: 26.11.22
-    digest: sha256:4e9650ac865f1741a01a7e678d4a630e2209f1be560ebf9b687996c8a587a538
+    tag: 26.11.23
+    digest: sha256:ca9c025b3cf3608912d70465db39116903c336d508b02a089dd608aae481776f
     group: clickhouse
     reason: Moves with clickhouse/clickhouse-server
   johly/airtrail:
@@ -289,13 +289,12 @@ images:
     policy: approve
     reason: Copied into cve-scanner's image; lists each image's packages
   anchore/grype:
-    tag: v0.122.1
-    digest: sha256:661583704a253c0448ed63998b5ea2cd9d5a76ee71eedc4aed439b8ce3e93a1c
+    tag: v0.124.0
     policy: approve
     reason: Copied into cve-scanner's image; matches package lists against vulnerabilities
   ghcr.io/gizmo385/youtube-rss-manager-downloader:
-    tag: sha-c439e3d
-    digest: sha256:9dff82dcdbd1ba5db9e7bafa62013dc4edd8c907c9286ca47e9d5b06333e1906
+    tag: sha-ad3a2ed
+    digest: sha256:1e6614496fd0e598028663ac52a02d9f088c14d3bdae6bcce35fa18814e15472
     policy: auto-eligible
     # Same commit as the web image. Not a group (follow can't be grouped): both
     # follow latest on the same schedule, so they're due, and go out, together.
@@ -311,5 +310,5 @@ images:
     tag: 2.39.0
     digest: sha256:2a75a62a6f03133ec03a9464f925269fb97c9ccc2d044a469641d79297cf10ed
   ghcr.io/futo-org/backups/standalone:
-    tag: v1
-    digest: sha256:b71ee9b8f2957e3fe104b3be05576f6b76099a523d3506ae0c1c8c498c89d811
+    tag: v1.40.0
+    digest: sha256:2576be739d8eacc28952d19292fe587ecee3732c9b2a48970a7b2aeac934f8d6

@@ -10,7 +10,7 @@ name: immich
 
 services:
   immich-proxy:
-    image: alangrainger/immich-public-proxy:4.2.0@sha256:ebf84972652c4cf5a7ef7d2359db35ddca46a5cf17714975abf5a8674b05935d
+    image: alangrainger/immich-public-proxy:4.3.0@sha256:52c7dbe3e9baeb75f93907a049ad8a8fff434dcde2f6401c6eae884c02798ed0
     container_name: immich_public_proxy
     restart: always
     expose:
