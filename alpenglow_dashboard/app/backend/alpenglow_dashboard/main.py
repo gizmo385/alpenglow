@@ -67,7 +67,11 @@ def create_app() -> FastAPI:
             candidate = STATIC_DIR / full_path
             if full_path and candidate.is_file() and candidate.resolve().is_relative_to(STATIC_DIR.resolve()):
                 return FileResponse(candidate)
-            return FileResponse(STATIC_DIR / "index.html")
+            # The page itself is revalidated on every load: it names the
+            # hashed bundles of the current build, and without this Safari
+            # (and an installed iOS web app) can keep serving an old copy
+            # from its heuristic cache for days after a rebuild.
+            return FileResponse(STATIC_DIR / "index.html", headers={"Cache-Control": "no-cache"})
 
     return app
 
