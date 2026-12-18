@@ -119,6 +119,10 @@ class JobResult:
     # The change since the repo copy was last applied to the server's
     # checkout (None: never applied, or not since a refresh).
     unapplied: str | None = None
+    # What this run alone changed ("" for nothing), and the change since the
+    # repo copy was last made into a pull request (None: unknown, or never).
+    turn_changes: str | None = None
+    since_pr: str | None = None
     # Hosts its egress proxy refused during the run, and how often (agents
     # with approvals only).
     blocked: dict[str, int] | None = None
@@ -244,6 +248,10 @@ END_MARK, CHANGES_MARK, STATE_MARK, DONE_MARK, TOO_BIG = (
 # The change since the repo copy was last applied to the server's checkout,
 # after a line saying it was ("applied"); without that line it never was.
 UNAPPLIED_MARK, APPLIED_LINE = "@@dispatcher-unapplied@@", "applied"
+# What this run alone changed (since the repo copy as it was just before
+# Claude started), and the change since the pull request was last made from
+# the repo copy, each after a line saying it's there.
+TURN_MARK, SINCE_PR_MARK, PRESENT_LINE = "@@dispatcher-turn@@", "@@dispatcher-since-pr@@", "present"
 STATE_MAX_BYTES = 64 * 1024 * 1024  # gzipped
 CHANGES_MAX_BYTES = 1_000_000
 
@@ -264,6 +272,11 @@ CHANGES_MAX_BYTES = 1_000_000
 # a dispatcher-applied tag, and from then on each run also prints the change
 # since that tag, which is what the next Apply would put on the server. A
 # refresh starts the repo copy over, so the tag goes with it.
+#
+# Just before Claude starts (after any tagging or refresh, so none of that
+# counts), the repo copy is written to a git tree, and afterwards the change
+# since that tree is printed too: what this turn alone did. While the
+# dispatcher-pr tag is there, so is the change since it.
 SESSION_SH = f"""
 fail() {{ echo "$1" >&2; exit 3; }}
 if [ "${{INPUT_BYTES:-0}}" -gt 0 ]; then
@@ -302,6 +315,10 @@ if [ -d /work/repo ] && [ ! -d /work/repo/.git ]; then
   (cd /work/repo && git init -q && git add -A && git commit -q --allow-empty -m snapshot \
     && git tag dispatcher-snapshot) >/dev/null 2>&1
 fi
+turn_tree=""
+if [ -d /work/repo/.git ]; then
+  turn_tree=$(git -C /work/repo add -A >/dev/null 2>&1 && git -C /work/repo write-tree 2>/dev/null)
+fi
 # Through cat: claude (Node) sets its stdout non-blocking, and on a shared
 # pipe that makes the base64 below fail part way with EAGAIN.
 {{ claude "$@"; echo $? > /tmp/.code; }} | cat
@@ -317,6 +334,17 @@ if git -C /work/repo rev-parse -q --verify dispatcher-applied >/dev/null 2>&1; t
   echo "{APPLIED_LINE}"
   git -C /work/repo diff dispatcher-applied 2>/dev/null | head -c {CHANGES_MAX_BYTES} | base64
 fi
+echo "{TURN_MARK}"
+if [ -n "$turn_tree" ]; then
+  echo "{PRESENT_LINE}"
+  git -C /work/repo add -A -N >/dev/null 2>&1
+  git -C /work/repo diff "$turn_tree" 2>/dev/null | head -c {CHANGES_MAX_BYTES} | base64
+fi
+echo "{SINCE_PR_MARK}"
+if git -C /work/repo rev-parse -q --verify dispatcher-pr >/dev/null 2>&1; then
+  echo "{PRESENT_LINE}"
+  git -C /work/repo diff dispatcher-pr 2>/dev/null | head -c {CHANGES_MAX_BYTES} | base64
+fi
 echo "{STATE_MARK}"
 tar -cz -f /tmp/.state.tgz -C / --exclude=home/node/.claude/.credentials.json work home/node/.claude 2>/dev/null
 size=$(wc -c < /tmp/.state.tgz)
@@ -331,7 +359,7 @@ def _sections(rest: str) -> dict[str, list[str]]:
     sections: dict[str, list[str]] = {}
     current = None
     for line in rest.splitlines():
-        if line in (CHANGES_MARK, UNAPPLIED_MARK, STATE_MARK, DONE_MARK):
+        if line in (CHANGES_MARK, UNAPPLIED_MARK, TURN_MARK, SINCE_PR_MARK, STATE_MARK, DONE_MARK):
             current = line
             sections[line] = []
         elif current is not None:
@@ -350,11 +378,17 @@ def split_unapplied(stdout: str) -> str | None:
     """A session run's change since its repo copy was last applied to the
     server's checkout: None if it never was (or not since a refresh), "" if
     nothing changed since."""
-    _, mark, rest = stdout.partition(END_MARK)
-    if not mark or DONE_MARK not in rest:
+    return split_marked(stdout, UNAPPLIED_MARK, APPLIED_LINE)
+
+
+def split_marked(stdout: str, mark: str, present: str = PRESENT_LINE) -> str | None:
+    """A diff printed after ``mark`` and a line saying it's there: None if it
+    isn't (or the job stopped before printing it), "" for no change."""
+    _, end, rest = stdout.partition(END_MARK)
+    if not end or DONE_MARK not in rest:
         return None
-    lines = _sections(rest).get(UNAPPLIED_MARK, [])
-    if not lines or lines[0] != APPLIED_LINE:
+    lines = _sections(rest).get(mark, [])
+    if not lines or lines[0] != present:
         return None
     raw = decode(lines[1:])
     if raw is None:
@@ -787,8 +821,11 @@ class Runner:
             extra: dict = {}
             if session is not None:
                 unapplied = split_unapplied(stdout)
+                turn_changes = split_marked(stdout, TURN_MARK)
+                since_pr = split_marked(stdout, SINCE_PR_MARK)
                 stdout, changes, state, note = split_session_output(stdout)
-                extra = {"changes": changes, "unapplied": unapplied, "state": state, "state_note": note}
+                extra = {"changes": changes, "unapplied": unapplied, "turn_changes": turn_changes,
+                         "since_pr": since_pr, "state": state, "state_note": note}
             result = result_line(stdout)
             if result is None:
                 stderr = container.logs(stdout=False, stderr=True).decode(errors="replace")

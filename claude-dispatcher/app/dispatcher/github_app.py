@@ -148,6 +148,15 @@ class PullRequest:
     created: bool
 
 
+def _pull_info(pr: dict) -> dict:
+    state = "merged" if pr.get("merged_at") else "open" if pr.get("state") == "open" else "closed"
+    return {
+        "state": state,
+        "at": pr.get("merged_at") or pr.get("closed_at"),
+        "by": (pr.get("merged_by") or {}).get("login") if state == "merged" else None,
+    }
+
+
 class GitHubApp:
     def __init__(self, app_id: str, private_key_pem: bytes, client: httpx.Client | None = None):
         self.app_id = app_id
@@ -187,12 +196,32 @@ class GitHubApp:
 
     def pull_state(self, repo: str, number: int) -> str | None:
         """"open", "merged" or "closed" (without merging), or None if it's gone."""
+        info = self.pull_info(repo, number)
+        return info["state"] if info else None
+
+    def pull_info(self, repo: str, number: int) -> dict | None:
+        """A pull request's state ("open", "merged" or "closed"), when it
+        was merged or closed, and who merged it; None if it's gone."""
         pr = self._call("GET", f"/repos/{repo}/pulls/{number}", self.repo_token(repo), ok404=True)
-        if pr is None:
-            return None
-        if pr.get("merged_at"):
-            return "merged"
-        return "open" if pr.get("state") == "open" else "closed"
+        return _pull_info(pr) if pr is not None else None
+
+    def pulls_for_branch(self, repo: str, branch: str) -> list[dict]:
+        """Every pull request from ``branch`` (any state), each with its
+        number, url, when it was opened, its state as in pull_info, and when
+        each of its commits was made, oldest first (history.py)."""
+        if not BRANCH.fullmatch(branch):
+            raise GitHubError(f"not a claude/ branch: {branch!r}")
+        token = self.repo_token(repo)
+        owner = repo.split("/")[0]
+        found = self._call("GET", f"/repos/{repo}/pulls?state=all&per_page=20&head={owner}:{branch}", token) or []
+        out = []
+        for pr in found if isinstance(found, list) else []:
+            commits = self._call("GET", f"/repos/{repo}/pulls/{pr['number']}/commits?per_page=100", token) or []
+            out.append({
+                **_pull_info(pr), "number": pr["number"], "url": pr.get("html_url"), "opened_at": pr.get("created_at"),
+                "commits": [c["commit"]["committer"]["date"] for c in commits if isinstance(c, dict)],
+            })
+        return sorted(out, key=lambda p: p["opened_at"] or "")
 
     def open_or_update(
         self, repo: str, base_commit: str, branch: str, state: bytes, title: str, body: str,

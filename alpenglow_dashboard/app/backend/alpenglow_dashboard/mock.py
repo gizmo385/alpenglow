@@ -1146,7 +1146,7 @@ def agent_run(run_id: str) -> dict | None:
                                "createdAt": _mock_run(mine[0], False)["createdAt"],
                                "updatedAt": _mock_run(mine[-1], False)["createdAt"]},
                    "runs": [{**_mock_run(r, with_result=True), "changes": None,
-                             "turnChanges": _MOCK_TURN_CHANGES.get(r[0])} for r in mine],
+                             "turnChanges": _MOCK_TURN_CHANGES.get(r[0], "")} for r in mine],
                    "sites": list(_MOCK_APPROVED), "blockedSites": list(_MOCK_KEPT_BLOCKED), "approvals": True, "pullRequests": True,
                    "actions": _mock_actions(),
                    "directApply": True}

@@ -125,6 +125,31 @@ ALTER TABLE sessions ADD COLUMN IF NOT EXISTS applied_sha TEXT;
 ALTER TABLE sessions ADD COLUMN IF NOT EXISTS applied_commit TEXT;
 ALTER TABLE sessions ADD COLUMN IF NOT EXISTS applied_by TEXT;
 ALTER TABLE sessions ADD COLUMN IF NOT EXISTS applied_at TIMESTAMPTZ;
+-- What a session run alone changed in the repo copy ('' for nothing; NULL:
+-- not known, as for runs from before this was recorded until history.py
+-- works it out), and its change since the last pull request was made.
+ALTER TABLE runs ADD COLUMN IF NOT EXISTS turn_changes TEXT;
+ALTER TABLE runs ADD COLUMN IF NOT EXISTS since_pr TEXT;
+-- What became of a session's changes between its turns: a pull request
+-- opened, updated, merged or closed, or a commit to the server's checkout,
+-- after the run named. ``number`` and ``url`` are the pull request's,
+-- ``commit`` the server's.
+CREATE TABLE IF NOT EXISTS session_events (
+    id         BIGSERIAL PRIMARY KEY,
+    session_id TEXT NOT NULL REFERENCES sessions (id) ON DELETE CASCADE,
+    kind       TEXT NOT NULL,
+    after_run  TEXT,
+    number     INTEGER,
+    url        TEXT,
+    commit_sha TEXT,
+    by_whom    TEXT,
+    at         TIMESTAMPTZ NOT NULL,
+    backfilled BOOLEAN NOT NULL DEFAULT FALSE
+);
+CREATE INDEX IF NOT EXISTS session_events_session ON session_events (session_id, at);
+-- Whether history.py has worked out the per-turn diffs and events of a
+-- session from before they were recorded (new sessions don't need it).
+ALTER TABLE sessions ADD COLUMN IF NOT EXISTS history_done BOOLEAN NOT NULL DEFAULT FALSE;
 -- Proving stacks (brokers/proving_log.py), written by the brokers: the files
 -- of every up, so a stack's code outlives the stack; what was done to each
 -- stack and by whom; and expiries someone moved later (+7 days).
@@ -215,7 +240,7 @@ MAX_STEPS = 400
 COLUMNS = (
     "id", "profile", "trigger", "task_id", "title", "requested_by", "status", "created_at",
     "started_at", "finished_at", "turns", "cost_usd", "verdict", "result", "repo", "session_id", "request",
-    "changes", "blocked", "holds", "model", "unapplied",
+    "changes", "blocked", "holds", "model", "unapplied", "turn_changes", "since_pr",
 )
 CHANGES_MAX_CHARS = 1_000_000
 
@@ -252,11 +277,13 @@ class Run:
     holds: list[dict] | None = None
     model: str | None = None
     unapplied: str | None = None
+    turn_changes: str | None = None
+    since_pr: str | None = None
 
     def to_json(self, with_result: bool = True) -> dict:
         d = {k: _iso(v) for k, v in asdict(self).items()}
         if not with_result:
-            for k in ("result", "request", "changes", "unapplied"):
+            for k in ("result", "request", "changes", "unapplied", "turn_changes", "since_pr"):
                 d.pop(k)
         return d
 
@@ -280,9 +307,33 @@ class Session:
     applied_commit: str | None = None
     applied_by: str | None = None
     applied_at: dt.datetime | None = None
+    history_done: bool = True
+
+    def to_json(self) -> dict:
+        d = {k: _iso(v) for k, v in asdict(self).items()}
+        d.pop("history_done")
+        return d
+
+
+@dataclass(frozen=True)
+class SessionEvent:
+    """Something that happened to a session's changes after one of its runs
+    (``after_run``): pr-opened, pr-updated, pr-merged, pr-closed, applied."""
+
+    kind: str
+    after_run: str | None
+    at: dt.datetime
+    number: int | None = None
+    url: str | None = None
+    commit: str | None = None
+    by: str | None = None
+    backfilled: bool = False
 
     def to_json(self) -> dict:
         return {k: _iso(v) for k, v in asdict(self).items()}
+
+
+EVENT_KINDS = ("pr-opened", "pr-updated", "pr-merged", "pr-closed", "applied")
 
 
 def _run(row: dict) -> Run:
@@ -426,6 +477,59 @@ class Store:
         copy as what it was made from."""
         self._execute("UPDATE sessions SET pr_number = %s, pr_url = %s, pr_mark = TRUE WHERE id = %s",
                       (number, url, session_id))
+
+    def set_turn_changes(self, run_id: str, turn_changes: str) -> None:
+        self._execute("UPDATE runs SET turn_changes = %s WHERE id = %s",
+                      (turn_changes[:CHANGES_MAX_CHARS], run_id))
+
+    def set_since_pr(self, run_id: str, since_pr: str) -> None:
+        self._execute("UPDATE runs SET since_pr = %s WHERE id = %s", (since_pr[:CHANGES_MAX_CHARS], run_id))
+
+    def add_event(self, session_id: str, event: SessionEvent) -> None:
+        if event.kind not in EVENT_KINDS:
+            raise ValueError(f"not a session event: {event.kind}")
+        self._execute(
+            "INSERT INTO session_events (session_id, kind, after_run, number, url, commit_sha, by_whom, at, backfilled) "
+            "VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s)",
+            (session_id, event.kind, event.after_run, event.number, event.url, event.commit, event.by,
+             event.at, event.backfilled),
+        )
+
+    def session_events(self, session_id: str) -> list[SessionEvent]:
+        """What became of a session's changes, oldest first."""
+        rows = self._execute(
+            "SELECT kind, after_run, at, number, url, commit_sha AS commit, by_whom AS by, backfilled FROM session_events "
+            "WHERE session_id = %s ORDER BY at, id", (session_id,)
+        ).fetchall()
+        return [SessionEvent(**r) for r in rows]
+
+    def sessions_without_history(self, limit: int = 50) -> list[Session]:
+        rows = self._execute(
+            "SELECT * FROM sessions WHERE NOT history_done ORDER BY created_at LIMIT %s", (limit,)
+        ).fetchall()
+        return [Session(**r) for r in rows]
+
+    def history_found(self, session_id: str, turn_changes: dict[str, str], events: list[SessionEvent]) -> None:
+        """history.py's findings for a session from before they were
+        recorded: per-turn diffs where none is known yet, and the events it
+        could work out. Done once; a session it's done for is left alone."""
+        with self.lock:
+            with self.conn.transaction():
+                cur = self.conn.cursor()
+                done = cur.execute("SELECT history_done FROM sessions WHERE id = %s FOR UPDATE",
+                                   (session_id,)).fetchone()
+                if done is None or done["history_done"]:
+                    return
+                for run_id, diff in turn_changes.items():
+                    cur.execute("UPDATE runs SET turn_changes = %s WHERE id = %s AND session_id = %s "
+                                "AND turn_changes IS NULL", (diff[:CHANGES_MAX_CHARS], run_id, session_id))
+                for e in events:
+                    cur.execute(
+                        "INSERT INTO session_events (session_id, kind, after_run, number, url, commit_sha, by_whom, at, "
+                        "backfilled) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, TRUE)",
+                        (session_id, e.kind, e.after_run, e.number, e.url, e.commit, e.by, e.at),
+                    )
+                cur.execute("UPDATE sessions SET history_done = TRUE WHERE id = %s", (session_id,))
 
     def set_unapplied(self, run_id: str, unapplied: str) -> None:
         self._execute("UPDATE runs SET unapplied = %s WHERE id = %s", (unapplied[:CHANGES_MAX_CHARS], run_id))

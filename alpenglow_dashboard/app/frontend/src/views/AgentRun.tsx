@@ -333,8 +333,8 @@ function SessionEventRow({ e, turns }: { e: SessionEvent; turns: number[] }) {
     <li className={`${styles.turnEvent} ${e.kind === "pr-merged" ? styles.turnEventMerged : ""}`}>
       {icon}
       <span>{text}</span>
-      <span className={styles.turnEventMeta}>
-        {[e.by, relativeAgo(e.at)].filter(Boolean).join(" · ")}
+      <span className={styles.turnEventMeta} title={e.backfilled ? "Worked out from GitHub afterwards" : undefined}>
+        {e.pending ? "on GitHub · the next turn picks it up" : [e.by, relativeAgo(e.at)].filter(Boolean).join(" · ")}
       </span>
     </li>
   );
@@ -398,7 +398,7 @@ function Turn({
       {r.turnChanges ? (
         <TurnChip diff={r.turnChanges} shown={shown} badges={badges} onClick={onShowChanges} />
       ) : (
-        showNoChange && r.status === "done" && <span className={styles.turnNoChange}>Didn't change any files.</span>
+        showNoChange && r.turnChanges === "" && <span className={styles.turnNoChange}>Didn't change any files.</span>
       )}
       <span className={styles.turnLink}>
         turn {no} · run {r.id}
