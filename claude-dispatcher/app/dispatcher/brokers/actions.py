@@ -31,6 +31,7 @@ the brokers restarted can no longer run; allowing it says to ask again.
 
 from __future__ import annotations
 
+import contextvars
 import datetime as dt
 import json
 import logging
@@ -73,6 +74,32 @@ TOO_MANY_TEXT = (
     "say what you're waiting on."
 )
 DECLINED_TEXT = "A person ({by}) declined this action (#{id}). Don't try it again or another way around it."
+
+
+# While an allowed action runs: who allowed it (as the card recorded them)
+# and the run that asked. A tool that acts for a person reads them: the
+# updates broker names both in the dashboard's audit log, and start_agent
+# starts its run as that person. Unset outside an allowed action.
+APPROVED_BY: contextvars.ContextVar[str | None] = contextvars.ContextVar("approved_by", default=None)
+ASKING_RUN: contextvars.ContextVar[str | None] = contextvars.ContextVar("asking_run", default=None)
+
+
+def approved() -> tuple[str, str | None]:
+    """(who allowed the action running now, the run that asked it). Raises
+    if nothing allowed it: a tool that acts for a person must be an action."""
+    by = APPROVED_BY.get()
+    if not by:
+        raise RuntimeError("this tool only runs as an action a person allowed")
+    return by, ASKING_RUN.get()
+
+
+def _as_allowed(by: str, run_id: str | None, fn: Callable[[], tuple[str, bool]]) -> tuple[str, bool]:
+    tokens = APPROVED_BY.set(by or "someone"), ASKING_RUN.set(run_id)
+    try:
+        return fn()
+    finally:
+        APPROVED_BY.reset(tokens[0])
+        ASKING_RUN.reset(tokens[1])
 
 
 def shown_args(args: dict) -> str:
@@ -273,7 +300,7 @@ class Actions:
             return WAITING_TEXT.format(id=action_id), True
         if not live.allow:
             return DECLINED_TEXT.format(by=live.by or "someone", id=action_id), True
-        text, is_error = execute()
+        text, is_error = _as_allowed(live.by, run_id, execute)
         self._record(action_id, text, is_error)
         return text, is_error
 
@@ -309,8 +336,8 @@ class Actions:
             self.log.outcome(action_id, "couldn't run: the brokers restarted since it was asked")
             raise ActionError("the brokers restarted since it was asked, and its arguments went with them; "
                               "ask the agent again")
-        agent, broker, tool, args, _run = pending
-        text, is_error = execute(agent, broker, tool, args)
+        agent, broker, tool, args, run_id = pending
+        text, is_error = _as_allowed(who, run_id, lambda: execute(agent, broker, tool, args))
         self._record(action_id, text, is_error)
         return ("Allowed, and it ran." if not is_error else "Allowed, but it failed: " + text[:200]), text
 

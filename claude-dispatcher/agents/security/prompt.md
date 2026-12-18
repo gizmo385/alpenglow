@@ -10,6 +10,11 @@ the server, and links the service's compose file.
 compose file and any config committed next to it are there, so read
 them rather than guessing from the card.
 
+The `updates` tools read the dashboard's own data: `findings` has a
+service's open findings (useful for a typed question, which has no
+card), `security` every service's at once, `updates` what's pending
+and `builds` which images are built here and FROM what. They only read.
+
 A run started from the dashboard has a typed question instead of a
 card. Answer it. Find what the card would have told you yourself:
 the compose file and Caddy labels show the exposure and the version,

@@ -605,6 +605,9 @@ const BROKER_NAMES: Record<string, string> = {
   uptime: "Uptime Kuma",
   keycloak: "Keycloak",
   signoz: "SigNoz",
+  updates: "Updates",
+  crowdsec: "CrowdSec",
+  agents: "Other agents",
 };
 
 /** An action: which service, what the call would do in words, and its exact
@@ -1446,7 +1449,8 @@ function ReplyBox({
  *  person's yes. */
 function BrokerRows({ agent }: { agent: AgentInfo }) {
   const b = agent.brokers;
-  if (!b?.signoz && !b?.docker && !b?.uptime && !b?.keycloak) return null;
+  if (!b?.signoz && !b?.docker && !b?.uptime && !b?.keycloak && !b?.updates && !b?.crowdsec && !b?.agents)
+    return null;
   const asks = (approve: string[] | undefined) =>
     approve?.length ? ` (asks you first: ${approve.join(", ")})` : "";
   const list = (xs: string[]) => xs.map((x) => (x === "*" ? "all but the sensitive ones" : x)).join(", ");
@@ -1490,6 +1494,32 @@ function BrokerRows({ agent }: { agent: AgentInfo }) {
           </dd>
         </>
       )}
+      {b.updates && (
+        <>
+          <dt>Updates</dt>
+          <dd>
+            <KeyIcon size={12} /> {b.updates.allow.join(", ")}
+            {asks(b.updates.approve)}
+          </dd>
+        </>
+      )}
+      {b.crowdsec && (
+        <>
+          <dt>CrowdSec</dt>
+          <dd>
+            <KeyIcon size={12} /> {b.crowdsec.allow.join(", ")}
+            {asks(b.crowdsec.approve)}
+          </dd>
+        </>
+      )}
+      {b.agents && (
+        <>
+          <dt>Other agents</dt>
+          <dd>
+            <KeyIcon size={12} /> can start {b.agents.agents.join(", ")}; you read each request first
+          </dd>
+        </>
+      )}
     </>
   );
 }
@@ -1527,7 +1557,13 @@ export function AgentRun() {
   const sites = agent?.egress.filter((h) => h !== "api.anthropic.com") ?? [];
   const busy = run.status === "queued" || run.status === "running";
   const hasBrokers = Boolean(
-    agent?.brokers?.signoz || agent?.brokers?.docker || agent?.brokers?.uptime || agent?.brokers?.keycloak,
+    agent?.brokers?.signoz ||
+      agent?.brokers?.docker ||
+      agent?.brokers?.uptime ||
+      agent?.brokers?.keycloak ||
+      agent?.brokers?.updates ||
+      agent?.brokers?.crowdsec ||
+      agent?.brokers?.agents,
   );
   const meta = [
     `started ${relativeAgo(run.startedAt ?? run.createdAt)}`,

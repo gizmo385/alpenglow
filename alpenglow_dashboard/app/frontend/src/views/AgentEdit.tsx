@@ -503,10 +503,10 @@ function ToolsTab({ cat, orig, spec, update }: {
 }
 
 function BrokerScope({ b, g, o, set }: { b: CatalogueBroker; g: BrokerGrant; o?: BrokerGrant; set: (g: Partial<BrokerGrant>) => void }) {
-  const list = (key: "containers" | "services" | "metrics", label: string) => (
+  const list = (key: "containers" | "services" | "metrics" | "agents", label: string) => (
     <label className={cx(styles.scope, !same(g[key] ?? [], o?.[key] ?? []) && styles.scopeChanged)}>
       {label}
-      <input className="input" value={(g[key] ?? []).join(", ")} placeholder='"*" for all'
+      <input className="input" value={(g[key] ?? []).join(", ")} placeholder={key === "agents" ? "assistant" : '"*" for all'}
         onChange={(e) => set({ [key]: e.target.value.split(",").map((x) => x.trim()).filter(Boolean) })} />
     </label>
   );
@@ -521,6 +521,7 @@ function BrokerScope({ b, g, o, set }: { b: CatalogueBroker; g: BrokerGrant; o?:
   if (b.name === "signoz")
     return <span className={styles.scopes}>{list("services", "Services")}{list("metrics", "Metrics")}{num("max_hours", "Hours back", 24)}</span>;
   if (b.name === "proving") return <span className={styles.scopes}>{num("max_stacks", "Stacks", 3)}{num("ttl_days", "Days", 7)}</span>;
+  if (b.name === "agents") return <span className={styles.scopes}>{list("agents", "Agents it may start")}</span>;
   return <span className={styles.muted}>{b.description}</span>;
 }
 

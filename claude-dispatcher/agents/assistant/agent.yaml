@@ -82,6 +82,11 @@ brokers:
   keycloak:
     allow: [clients, client, create_client]
     approve: [create_client]
+  # Pending updates, builds and CVE findings, free to read (versions and CVE
+  # ids, nothing private); Update and Rebuild of a service ask.
+  updates:
+    allow: [updates, refresh, builds, security, findings, status, update, rebuild]
+    approve: [update, rebuild]
 
 # Mentions of the Discord bot (`@bot why did ...`) come here when the router
 # picks this agent (app/dispatcher/router.py). `when` and `examples` are how it

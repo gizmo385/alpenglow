@@ -21,7 +21,9 @@
  *
  * A base-image row (`baseImage`) is a FROM image in the service's Dockerfile:
  * Update repins it there and rebuilds the containers built from it instead of
- * pulling (builds.py, actions._deploy).
+ * pulling (builds.py, actions._deploy). When versions.yaml doesn't pin that
+ * base, or the row is the service's own built image (`caddy-caddy`), Update
+ * can't move it: the row says "needs a pin" and `updateBlocked` says why.
  *
  * A "rebuild" row is a pinned tag that now points at a different image (the
  * publisher re-pushed it, e.g. with a CVE fix): Latest shows the same tag,
@@ -442,9 +444,14 @@ export function Updates() {
                     <td className={`${styles.mono} ${styles.version} ${styles.latest}`}>
                       {e.latestVersion}
                       {e.source === "rebuild" && <div className={styles.rebuilt}>rebuilt</div>}
-                      {e.baseImage && (
+                      {e.baseImage && !e.updateBlocked && (
                         <div className={styles.rebuilt} title="A base image in its Dockerfile: Update repins it and rebuilds">
                           base image · rebuilds
+                        </div>
+                      )}
+                      {e.updateBlocked && (
+                        <div className={styles.rebuilt} title={e.updateBlocked}>
+                          built here · needs a pin
                         </div>
                       )}
                     </td>

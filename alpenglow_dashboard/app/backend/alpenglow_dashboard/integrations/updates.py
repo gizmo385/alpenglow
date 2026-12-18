@@ -184,7 +184,9 @@ def _match_entries(payload: dict) -> tuple[dict[str, list[dict]], list[str]]:
     Only real updates are considered (``tracker_pending``: ``has_updates=true``,
     and a latest that isn't the version running). An image is matched to the
     dir whose compose file names it, and to every dir whose Dockerfile builds
-    FROM it (those entries carry ``_base_image``; Update rebuilds them). A dir can have several
+    FROM it (those entries carry ``_base_image``; Update rebuilds them). An
+    image a dir builds itself (``caddy-caddy``) goes to that dir, marked
+    ``_built_image``: Update can't move it (repin.blocked). A dir can have several
     (signoz owns both ``signoz/signoz`` and ``signoz/signoz-otel-collector``);
     the entry whose ``repo`` matches the dir id comes first, as the dir's
     "primary" update, then the rest in tracker order.
@@ -196,6 +198,7 @@ def _match_entries(payload: dict) -> tuple[dict[str, list[dict]], list[str]]:
 
     img_map = _image_to_dir()
     base_map = builds.base_image_dirs()
+    built_map = builds.built_image_dirs()
     matched: dict[str, list[dict]] = {}
     unmatched: list[str] = []
     for entry in services:
@@ -205,6 +208,9 @@ def _match_entries(payload: dict) -> tuple[dict[str, list[dict]], list[str]]:
         sid = img_map.get(norm)
         if sid is not None:
             matched.setdefault(sid, []).append(entry)
+        elif norm in built_map:
+            sid = built_map[norm]
+            matched.setdefault(sid, []).append({**entry, "_built_image": True})
         # A Dockerfile's base image updates every dir that builds FROM it.
         for base_sid in base_map.get(norm, []):
             if base_sid != sid:
@@ -351,7 +357,10 @@ def _build_updates(payload: dict, annotations: Optional[dict] = None,
     if unmatched:
         log.info("updates: %d tracker entries unmatched to a service dir: %s",
                  len(unmatched), ", ".join(unmatched))
+    from .. import repin  # avoids an import cycle
+
     entries: list[models.UpdateEntry] = []
+    pins = _pins()
     for sid, tracker_entries in sorted(matched.items()):
         name, icon = _meta_for(sid)
         updated, update_error = actions.update_outcome(sid)
@@ -373,7 +382,8 @@ def _build_updates(payload: dict, annotations: Optional[dict] = None,
                     changelogUrl=fields["changelogUrl"],
                     updated=updated,
                     updateError=update_error,
-                    baseImage=bool(entry.get("_base_image")),
+                    baseImage=bool(entry.get("_base_image") or entry.get("_built_image")),
+                    updateBlocked=repin.blocked(sid, entry, pins) if pins is not None else None,
                     **_verdict_fields(entry, annotations or {}),
                 )
             )
@@ -385,6 +395,18 @@ def _build_updates(payload: dict, annotations: Optional[dict] = None,
         refreshing=bool(payload.get("refreshing")),
         trackerUnavailable=False,
     )
+
+
+def _pins() -> Optional[dict[str, dict]]:
+    """versions.yaml's pins, or None if it can't be read (no row is then
+    marked as one Update can't move)."""
+    from .. import repin  # avoids an import cycle
+
+    try:
+        return repin.load_pins(repin.repo_root())
+    except Exception:  # noqa: BLE001 - only a hint on the row
+        log.exception("updates: couldn't read versions.yaml")
+        return None
 
 
 def _with_security(entries: list[models.UpdateEntry], security: dict[str, dict]) -> list[models.UpdateEntry]:

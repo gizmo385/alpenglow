@@ -48,6 +48,14 @@ def dispatcher_key(secret: str) -> str:
     return _sign(secret, "dispatcher")
 
 
+def brokers_key(secret: str) -> str:
+    """What the brokers send as ``X-Brokers-Key`` to the dispatcher's
+    ``/brokers/runs`` (start_agent, brokers/agents.py), over a network only
+    the two share. Neither the dispatcher's key nor a proxy's: each way has
+    its own."""
+    return _sign(secret, "brokers")
+
+
 def _sign(secret: str, payload: str) -> str:
     return _b64(hmac.new(secret.encode(), payload.encode(), hashlib.sha256).digest())
 

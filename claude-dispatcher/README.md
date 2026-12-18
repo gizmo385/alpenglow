@@ -168,12 +168,14 @@ the job's tmpfs and goes with the container. See
 
 Some agents need things a job can't be trusted with: SigNoz (where anything
 that connects is an admin, since its own login is off) and the main Docker
-daemon, Uptime Kuma, Keycloak. The **brokers** service
+daemon, Uptime Kuma, Keycloak, the dashboard's Update button, CrowdSec, and
+starting another agent's run. The **brokers** service
 (`app/dispatcher/brokers/`) holds that access and offers a few narrow actions
 as MCP tools; an agent's `brokers:` grant says which, and over what
 (agents/README.md). Whatever changes the server (start, stop or restart a
-container, change a monitor, create a Keycloak client) waits for a person's
-yes on each call: see [Actions](#actions).
+container, change a monitor, create a Keycloak client, update or rebuild a
+service, remove a ban, start another agent) waits for a person's yes on each
+call: see [Actions](#actions).
 
 How a job reaches them, and what stops it doing more:
 
@@ -210,8 +212,9 @@ How a job reaches them, and what stops it doing more:
 - The dispatcher refuses to load an agent that can read something private
   without asking (SigNoz, Docker inspect and logs) and has egress hosts, a
   tool that writes or fetches (WebFetch, WebSearch, Bash, Write, Edit) or the
-  proving broker, or any broker agent with a Vikunja trigger, and its jobs
-  can't start subagents. Behind a person's yes per call, those reads may sit
+  proving broker, or a broker agent with a Vikunja trigger unless its grants
+  only read things that aren't private (the `updates` reads, say), and its
+  jobs can't start subagents. Behind a person's yes per call, those reads may sit
   with web access: the person decides what the agent gets to see. Their answers show links
   as plain text, so a reply can't carry data out in a link.
 
@@ -292,6 +295,62 @@ adds, edits (a short list of fields), pauses, resumes or deletes one, each as
 an action. Those socket events are Uptime Kuma's internals: check them when
 upgrading it.
 
+### Updates
+
+The updates broker (`app/dispatcher/brokers/updates.py`) is the dashboard's
+Updates, Builds and Security pages for agents: what's pending (with Claude's
+upgrade and security verdicts), a fresh check (`refresh`), the services built
+here and what they're built FROM, the nightly CVE scan and one service's
+findings, and how a service's last Update or Rebuild went (`status`, with its
+newest audit lines). `update` and `rebuild` are actions. They call the
+dashboard's `/internal/brokers` routes
+([../alpenglow_dashboard/app/README.md](../alpenglow_dashboard/app/README.md),
+"Agent brokers") with `BROKERS_API_TOKEN`, over `claude-brokers-dashboard`,
+a network only the brokers and the dashboard share; the dashboard does the
+work, as its Update and Rebuild buttons do, and its audit log names the
+person who allowed it and the agent. The person's yes stands in for the
+dashboard's confirm on its guarded services (Caddy, Postgres, the dashboard
+itself), which the card names. None of what it reads is private, so the
+reads are free even next to web access, and an agent with a Vikunja trigger
+may have them (`upgrade` and `security` do).
+
+### CrowdSec
+
+The crowdsec broker (`app/dispatcher/brokers/crowdsec.py`) logs in to
+CrowdSec's Local API as a machine of its own (`CROWDSEC_MACHINE_ID` and
+`CROWDSEC_MACHINE_PASSWORD` in `.brokers_env`), over
+`claude-brokers-crowdsec`. It lists alerts (when, which scenario, the source
+IP with its country and network, its decisions, and a few of the requests
+that set it off: path, method, status and user agent, never other headers)
+and active decisions; for one IP, the community blocklist's too. `unban`
+deletes every decision on one IP, as an action. It doesn't allowlist the IP:
+the same scenario can ban it again and a blocklist entry comes back with the
+next pull, so the lasting fix is the `home` allowlist
+(`../crowdsec/allowlist.sh`). Alerts are other people's IPs and requests, so
+both reads are sensitive tools: free only on an agent that sends nothing out
+(`ops`).
+
+### Starting agents
+
+The agents broker (`app/dispatcher/brokers/agents.py`) lets an agent start a
+run of another, named in its grant (`brokers.agents.agents`): `ops`, after an
+investigation, can hand the assistant a fix to make in the repo.
+`start_agent` is an action, and the card shows the whole request (at most
+900 characters, so it fits a card whole). Allowed, the broker calls the
+dispatcher's `POST /brokers/runs` over `claude-brokers-dispatcher` with
+`X-Brokers-Key` (an HMAC of `BROKER_SECRET` that only the brokers send); the
+dispatcher checks the asking agent's grant again and starts the run as the
+person who allowed it, within the usual limits, with a first line saying
+which agent and run asked and who allowed it. The run answers on its own
+page; the asking agent gets its link.
+
+The request is how what the asking agent read reaches the other one, and
+`ops` reads private logs while the assistant can reach the web. That's the
+trade: a person reads every word before it goes, the request is redacted the
+same way the card shows it, and only the agents a grant names can be
+started. Read a request for log lines, IPs or anything that looks like a
+token before allowing it.
+
 ### The proving broker
 
 The same service also serves the proving broker
@@ -342,12 +401,25 @@ role's password as `PGPASSWORD` in `.brokers_env`, and run
 `PROVING_DNS` in `.brokers_env` and do the host setup in
 [../proving/README.md](../proving/README.md) first.
 
-For Uptime Kuma and Keycloak:
+For Uptime Kuma, Keycloak, the dashboard and CrowdSec:
 
 ```sh
-(cd ../uptime_kuma && sudo docker compose up -d)   # creates claude-brokers-uptime; before the dispatcher
-(cd ../keycloak && sudo docker compose up -d)      # creates claude-brokers-keycloak; before the dispatcher
+(cd ../uptime_kuma && sudo docker compose up -d)          # creates claude-brokers-uptime; before the dispatcher
+(cd ../keycloak && sudo docker compose up -d)             # creates claude-brokers-keycloak; before the dispatcher
+(cd ../alpenglow_dashboard && sudo docker compose up -d)  # creates claude-brokers-dashboard; before the dispatcher
+(cd ../crowdsec && sudo docker compose up -d)             # creates claude-brokers-crowdsec; before the dispatcher
 ```
+
+For the updates broker, set `BROKERS_API_TOKEN` (`openssl rand -hex 32`) to
+the same value in `.brokers_env` and `../alpenglow_dashboard/.env`. For the
+crowdsec broker, make its machine and put its password in `.brokers_env`:
+
+```sh
+sudo docker exec crowdsec cscli machines add claude-brokers --password '<a long random password>' -f /dev/null
+```
+
+The agents broker needs nothing more: the dispatcher creates
+`claude-brokers-dispatcher` itself, and the key comes from `BROKER_SECRET`.
 
 Put Uptime Kuma's login in `.brokers_env` (and its TOTP secret, if its
 two-factor is on). In Keycloak's `acbc.house` realm, create the brokers'

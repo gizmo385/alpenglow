@@ -274,8 +274,15 @@ def job(repo: Path, monkeypatch, tmp_path: Path):
         t = targets.get(service_id)
         return t if isinstance(t, list) else [t] if t else []
 
+    stuck: dict[str, list[str]] = {}
+
+    async def fake_unpinned(service_id):
+        return stuck.get(service_id, [])
+
     monkeypatch.setattr(actions, "_run_commands", fake_commands)
     monkeypatch.setattr(repin, "targets", fake_targets)
+    monkeypatch.setattr(repin, "unpinned_builds", fake_unpinned)
+    targets["_stuck"] = stuck
     monkeypatch.setenv("AUDIT_PATH", str(tmp_path / "audit.jsonl"))
     rescans.clear()
 
@@ -542,3 +549,15 @@ def test_latest_is_the_image_tag_when_the_tracker_found_one():
     assert updates._entry_fields({**release, "latest_tag": "26.10.10"})["latestVersion"] == "26.10.10"
     assert updates._entry_fields(release)["latestVersion"] == "v26.10.10.3-stable"
     assert updates._entry_fields({**release, "latest_tag": ""})["latestVersion"] == "v26.10.10.3-stable"
+
+
+def test_an_unpinned_base_image_fails_instead_of_pulling(job, repo: Path):
+    """Pulling a service built here changes nothing when its Dockerfile's base
+    isn't pinned: Update says so, rather than reporting success."""
+    calls, _, audit_lines, targets = job
+    targets["_stuck"]["caddy"] = ["caddy's Dockerfile builds FROM caddy:2.11.9, which versions.yaml doesn't pin"]
+    run_update("caddy", "jellyfin")
+    assert calls == [("jellyfin", "pull")]
+    by = {a["service"]: a for a in audit_lines() if a["outcome"] != "accepted"}
+    assert by["caddy"]["outcome"] == "failed" and "doesn't pin" in by["caddy"]["stderr"]
+    assert by["jellyfin"]["outcome"] == "succeeded"

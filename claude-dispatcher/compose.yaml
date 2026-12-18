@@ -70,6 +70,10 @@ services:
       # Ollama (../ollama), for routing mentions. Only the dispatcher calls it;
       # jobs never get this network.
       ai:
+      # The brokers, which start a run here when a person allows an agent's
+      # start_agent call (the agents broker; README "Starting agents").
+      claude-brokers-dispatcher:
+        aliases: [claude-dispatcher]
 
   # Credential brokers (app/dispatcher/brokers/): SigNoz, Docker (reads, and
   # start/stop/restart only with a person's approval per call), Uptime Kuma,
@@ -122,6 +126,16 @@ services:
       KEYCLOAK_PUBLIC_URL: https://sso.acbc.house
       # A new client's URLs must be https on these domains or their subdomains.
       KEYCLOAK_DOMAINS: acbc.house
+      # The dashboard's /internal/brokers routes (brokers/updates.py): pending
+      # updates, builds, CVE findings, and Update and Rebuild as actions.
+      # BROKERS_API_TOKEN in .brokers_env, the same as the dashboard's .env.
+      DASHBOARD_URL: http://alpenglow_dashboard:8080
+      # CrowdSec's Local API (brokers/crowdsec.py), as its own machine:
+      # CROWDSEC_MACHINE_ID and CROWDSEC_MACHINE_PASSWORD in .brokers_env.
+      CROWDSEC_URL: http://crowdsec:8080
+      # The dispatcher, for start_agent (brokers/agents.py). The key is
+      # derived from BROKER_SECRET, which both already hold.
+      DISPATCHER_URL: http://claude-dispatcher:8080
     volumes:
       - ./agents:/config/agents:ro
       - /var/lib/claude-brokers:/run/brokers
@@ -137,6 +151,9 @@ services:
       - proving-api
       - claude-brokers-uptime
       - claude-brokers-keycloak
+      - claude-brokers-dashboard
+      - claude-brokers-crowdsec
+      - claude-brokers-dispatcher
 
   # The brokers' way to the proving daemon: the rootless Docker the proving
   # user runs (../proving/README.md), where proving stacks live. It runs as
@@ -247,3 +264,16 @@ networks:
   # ../keycloak/compose.yaml creates it: start Keycloak first.
   claude-brokers-keycloak:
     external: true
+  # Only the brokers and the dashboard's /internal/brokers routes.
+  # ../alpenglow_dashboard/compose.yaml creates it: start the dashboard first.
+  claude-brokers-dashboard:
+    external: true
+  # Only the brokers and CrowdSec's Local API. ../crowdsec/compose.yaml
+  # creates it: start CrowdSec first.
+  claude-brokers-crowdsec:
+    external: true
+  # Only the brokers and the dispatcher: the brokers start a run there when
+  # a person allows an agent's start_agent call.
+  claude-brokers-dispatcher:
+    name: claude-brokers-dispatcher
+    internal: true

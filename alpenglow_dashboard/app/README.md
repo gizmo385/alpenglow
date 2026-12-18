@@ -444,6 +444,19 @@ Either posts `POST /api/updates/apply` (admin, CSRF), which:
 2. then runs `docker compose pull` and `up -d` for each, two at a time. The
    dashboard's own service goes last.
 
+**Images built here.** A row marked *base image · rebuilds* is a FROM image
+in a service's Dockerfile (`anchore/syft` in cve-scanner's). Update repins
+it there, then rebuilds the containers built FROM it with `build --pull`
+before the pull and `up -d`: `--pull` fetches the new base rather than
+building on a copy already here, which a rebuilt tag (re-pushed under the
+same name, so the FROM line doesn't change) would otherwise keep. A row
+marked *built here · needs a pin* is one Update can't move: a Dockerfile
+base that versions.yaml doesn't pin, or the service's own built image
+(`caddy-caddy`, which the tracker follows through an override). Pulling
+would change nothing, so Update fails with the reason (hover the row for
+it) instead of reporting success: pin the base (`./pin set caddy 2.11.10`)
+so Update can, or edit the Dockerfile and use the service's Rebuild.
+
 **The dashboard updating or rebuilding itself.** `up -d` replaces the
 dashboard's container, which would stop the process running compose partway
 through. So for its own service the dashboard hands the whole sequence (pull
@@ -473,6 +486,30 @@ rows, and a summary of the results goes to Discord if
 channel: the dashboard is root-equivalent and shouldn't hold a bot token). The dashboard's own successful
 update ends the process first, so it isn't in a summary, and its row clears at the
 tracker's next scan. Failure reasons are posted, so mind who can read the channel.
+
+## Agent brokers
+
+The Claude agents' updates broker
+(`claude-dispatcher/app/dispatcher/brokers/updates.py`) reads and acts
+through `/internal/brokers` (`backend/alpenglow_dashboard/broker_api.py`),
+behind `BROKERS_API_TOKEN` as a bearer token (off, 404, without it), on
+`claude-brokers-dashboard`, a network only the dashboard and the brokers
+share. The routes are the same code as the pages:
+
+| Route | Is |
+|---|---|
+| `GET /internal/brokers/updates`, `POST .../updates/refresh` | The Updates view, and Check for updates |
+| `GET /internal/brokers/builds` | The services built here |
+| `GET /internal/brokers/security`, `GET .../services/{id}/security` | The Security view, and one service's findings |
+| `GET .../services/{id}/status` | Whether an Update or Rebuild is running, how the last went, its newest audit lines |
+| `POST .../services/{id}/update` | Update, as the button does |
+| `POST .../services/{id}/rebuild` | Rebuild (`noCache` for fresh base images) |
+
+Update and Rebuild take `{by, agent}`: the person who allowed the agent's
+call on its card, and the agent. The audit log records `chris (allowed for
+the ops agent)`. The broker only sends them once a person has allowed that
+one call, so they skip the `confirm` that guarded services need from the
+buttons.
 
 ## Automatic updates
 

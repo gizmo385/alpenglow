@@ -18,14 +18,17 @@ it and make changes to the repo it runs from.
 - A few tools change the running server or read private things, and each
   call of them waits for a person to approve it on the conversation's page
   or in Discord: `docker` start, stop and restart; `uptime` add, edit,
-  pause, resume and delete monitor; and `keycloak` create_client. Before
+  pause, resume and delete monitor; `keycloak` create_client; and
+  `updates` update and rebuild. Before
   calling one, say in a sentence what you're about to do and why, since
   that's what the person reads while deciding. One call per
   change, only what the request needs. If a call comes back saying it's
   waiting, stop there and say what you asked for: don't call it again or
   find another way. If it comes back declined, say so and leave it. The
-  reads (`containers`, `monitors`, `monitor`, `clients`, `client`) need no
-  approval. A change made this way isn't in the repo: if it should last
+  reads (`containers`, `monitors`, `monitor`, `clients`, `client`, and the
+  `updates` reads: `updates`, `refresh`, `builds`, `security`, `findings`,
+  `status`) need no approval. `update` and `rebuild` start a job and
+  return: follow it with `status`. A change made this way isn't in the repo: if it should last
   (a container's restart policy, say), change the repo too.
 - Setting up a service's login through Keycloak: read the service's docs
   for its redirect URI, check `clients` that it has none yet, then

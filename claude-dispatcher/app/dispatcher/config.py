@@ -145,6 +145,17 @@ UptimeGrant = ToolGrant
 
 
 @dataclass(frozen=True)
+class AgentsGrant:
+    """Start runs of other agents (brokers/agents.py), each call only once a
+    person allows it, with the request they read on the card."""
+
+    allow: tuple[str, ...] = ()
+    # The agents it may start: each must have triggers.manual (load checks).
+    agents: tuple[str, ...] = ()
+    approve: tuple[str, ...] = ()
+
+
+@dataclass(frozen=True)
 class Routing:
     """How the router (router.py) tells this agent apart from the others,
     when someone mentions the Discord bot with a question instead of picking
@@ -230,6 +241,22 @@ class Brokers:
         the agent says, approved or not."""
         return tuple(f"{name}.{tool}" for name, grant in self._grants for tool in grant.allow
                      if tool in OUTBOUND_TOOLS.get(name, ()))
+
+    @property
+    def plain_reads(self) -> bool:
+        """Whether every granted tool only reads something that isn't
+        private, and nothing waits for a person: no write, sensitive or
+        outbound tool, no approve, and no proving stacks. Such grants may
+        sit with a Vikunja trigger (_check_broker_agent): a card's text can
+        steer the agent, but only into reading what it may read anyway."""
+        for name, grant in self._grants:
+            if name == "proving" or getattr(grant, "approve", ()):
+                return False
+            flagged = WRITE_TOOLS.get(name, frozenset()) | SENSITIVE_TOOLS.get(name, frozenset()) \
+                | OUTBOUND_TOOLS.get(name, frozenset())
+            if set(grant.allow) & flagged:
+                return False
+        return True
 
     @property
     def read_names(self) -> tuple[str, ...]:
@@ -429,6 +456,13 @@ def _brokers(raw, registry: Registry | None = None) -> Brokers:
             grants[name] = DockerGrant(
                 allow=allow, containers=containers,
                 log_lines=_int(g.get("log_lines", 300), "brokers.docker.log_lines", 1, 2000), approve=approve)
+        elif name == "agents":
+            targets = _tuple(g.get("agents"))
+            if not targets:
+                raise ValueError("brokers.agents.agents: list the agents it may start")
+            if bad := [t for t in targets if not _AGENT_NAME.fullmatch(t)]:
+                raise ValueError(f"brokers.agents.agents: {', '.join(bad)} isn't an agent's name")
+            grants[name] = AgentsGrant(allow=allow, agents=targets, approve=approve)
         elif name == "proving":
             if approve:
                 raise ValueError("brokers.proving.approve: proving asks a person for links itself; leave it out")
@@ -482,10 +516,13 @@ def _check_broker_agent(profile: Profile, projects: tuple[int, ...]) -> None:
     the agent's own throwaway stacks, so it may sit with web access and
     write tools, but never with a sensitive tool that needs no yes, since
     starting a stack is itself a way to send data out. No agent with a
-    broker may have a Vikunja trigger: card comments would steer it."""
-    if projects or profile.allowed_users:
-        raise ValueError("an agent with brokers can't have a Vikunja trigger: card comments would steer it, "
-                         "and its reply would land on a card")
+    broker may have a Vikunja trigger, unless all it can do is read things
+    that aren't private (Brokers.plain_reads): card comments would steer it,
+    and its reply would land on a card."""
+    if (projects or profile.allowed_users) and not profile.brokers.plain_reads:
+        raise ValueError("an agent with brokers can't have a Vikunja trigger unless they only read things that "
+                         "aren't private (no write, sensitive or outbound tools, no approve, no proving): card "
+                         "comments would steer it, and its reply would land on a card")
     if profile.brokers.gated and not profile.sessions:
         raise ValueError(f"approve: {', '.join(profile.brokers.gated)} wait for a person, who answers on the "
                          "conversation's page, so the agent needs sessions: true")
@@ -613,4 +650,13 @@ def load(path: Path) -> Config:
                     f"project {project_id} starts both {projects[project_id]} and {profile.name}; a project picks one agent"
                 )
             projects[project_id] = profile.name
+    for profile in profiles.values():
+        grant = profile.brokers.agents
+        for target in grant.agents if grant else ():
+            other = profiles.get(target)
+            if other is None:
+                raise ConfigError(f"agent {profile.name}: brokers.agents.agents: there's no agent {target}")
+            if not other.manual:
+                raise ConfigError(f"agent {profile.name}: brokers.agents.agents: {target} has no triggers.manual, "
+                                  "so it can't be started by hand or by another agent")
     return Config(profiles=profiles, projects=projects, registry=registry)
