@@ -33,6 +33,44 @@
     box-shadow: var(--shadow-lg);
   }
 }
+/* With a side rail (iPhone Duo) the sidebar is the drawer at every width. */
+:global(html.side-rail) .sidebar {
+  position: fixed;
+  top: 0;
+  left: 0;
+  bottom: 0;
+  z-index: 60;
+  width: 264px;
+  max-width: 82vw;
+  overflow-y: auto;
+  transform: translateX(-100%);
+  transition: transform 0.22s ease, box-shadow 0.22s ease;
+  box-shadow: none;
+}
+:global(html.side-rail) .sidebar.open {
+  transform: translateX(0);
+  box-shadow: var(--shadow-lg);
+}
+/* A drawer runs under the notch or status column on the left, so pad it. */
+@media (max-width: 820px) {
+  .sidebar {
+    padding-top: calc(16px + env(safe-area-inset-top, 0px));
+    padding-left: calc(14px + env(safe-area-inset-left, 0px));
+  }
+}
+:global(html.side-rail) .sidebar {
+  padding-top: calc(16px + env(safe-area-inset-top, 0px));
+  padding-left: calc(14px + env(safe-area-inset-left, 0px));
+}
+:global(html.side-rail-left) .sidebar {
+  left: var(--rail-w);
+  padding-left: 14px;
+  transform: translateX(calc(-100% - var(--rail-w)));
+}
+:global(html.side-rail-left) .sidebar.open {
+  transform: translateX(0);
+}
+
 @media (prefers-reduced-motion: reduce) {
   .sidebar {
     transition: none;

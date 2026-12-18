@@ -1,0 +1,103 @@
+/* Side rail: fills the safe-area column iOS reserves for the status icons on
+   the iPhone Duo. Full height so the clock and battery sit on our colour;
+   the buttons start below --status-column-h (room for the system's icons,
+   which take ~150pt folded and less unfolded) and pack to the bottom. */
+
+.rail {
+  position: fixed;
+  top: 0;
+  bottom: 0;
+  right: 0;
+  z-index: 50; /* under the drawer (60) and its backdrop (55) */
+  width: var(--rail-w, 84px);
+  display: flex;
+  flex-direction: column;
+  border-left: 1px solid var(--color-divider);
+  background: var(--color-sidebar-top);
+}
+.left {
+  right: auto;
+  left: 0;
+  border-left: none;
+  border-right: 1px solid var(--color-divider);
+}
+
+.stack {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 4px;
+  padding: var(--status-column-h, 168px) 0 calc(env(safe-area-inset-bottom, 0px) + 12px);
+  overflow-y: auto;
+  scrollbar-width: none;
+}
+.stack::-webkit-scrollbar {
+  display: none;
+}
+
+.btn {
+  position: relative;
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: min(56px, calc(var(--rail-w, 84px) - 16px));
+  height: 48px;
+  border: none;
+  border-radius: 12px;
+  background: transparent;
+  color: var(--color-neutral-400);
+  cursor: pointer;
+  text-decoration: none;
+  -webkit-tap-highlight-color: transparent;
+  transition: background 0.15s ease, color 0.15s ease;
+}
+.btn:hover {
+  background: var(--color-neutral-900);
+  color: var(--color-text);
+}
+.btn:active {
+  background: var(--color-neutral-800);
+}
+.active,
+.active:hover {
+  background: color-mix(in srgb, var(--color-accent) 18%, transparent);
+  color: var(--color-accent-200);
+}
+
+.badge {
+  position: absolute;
+  top: 3px;
+  right: 2px;
+  min-width: 18px;
+  height: 18px;
+  padding: 0 5px;
+  border-radius: 9px;
+  font-size: 10.5px;
+  font-weight: 600;
+  line-height: 18px;
+  text-align: center;
+  background: var(--color-accent-700);
+  color: var(--color-accent-100);
+  box-shadow: 0 0 0 2px var(--color-sidebar-top);
+}
+.badgeHot {
+  background: #5a3238;
+  color: #f0a0a0;
+}
+
+.rule {
+  flex: none;
+  width: 28px;
+  height: 1px;
+  margin: 6px 0;
+  background: var(--color-divider);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .btn {
+    transition: none;
+  }
+}

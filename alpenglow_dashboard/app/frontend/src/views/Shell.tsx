@@ -8,7 +8,12 @@
    the sidebar is the usual fixed rail. On touch screens the drawer also
    follows a swipe in from the left edge on the home page (other pages leave
    that edge to the browser's back-swipe), and a swipe left closes it
-   (useDrawerSwipe). */
+   (useDrawerSwipe).
+
+   Side status column (iPhone Duo): when iOS reserves a column down one side
+   for the clock and battery (useSideRail), SideRail fills it with the page
+   buttons, search and a menu button. The top bar goes, and the sidebar
+   becomes the drawer at every width, so the content gets the room back. */
 
 import { useEffect, useRef, useState } from "react";
 import { ListIcon, MountainsIcon } from "@phosphor-icons/react";
@@ -16,9 +21,11 @@ import { Outlet, useLocation } from "react-router-dom";
 
 import { useCategories, useOverview, useServices } from "../api/hooks";
 import { useDrawerSwipe } from "../lib/useDrawerSwipe";
+import { useSideRail } from "../lib/useSideRail";
 import { DataContext } from "../store/data";
 import type { DataContextValue } from "../store/data";
 import { CommandPalette } from "./CommandPalette";
+import { SideRail } from "./SideRail";
 import { Sidebar } from "./Sidebar";
 import styles from "./Shell.module.css";
 
@@ -27,6 +34,7 @@ export function Shell() {
   const overview = useOverview();
   const categories = useCategories();
 
+  const rail = useSideRail();
   const [navOpen, setNavOpen] = useState(false);
   const location = useLocation();
   const drawerRef = useRef<HTMLElement>(null);
@@ -105,6 +113,10 @@ export function Shell() {
         <main className={`${styles.main} ag-scroll`}>
           <Outlet />
         </main>
+
+        {rail && (
+          <SideRail side={rail.side} navOpen={navOpen} onMenu={() => setNavOpen(true)} />
+        )}
       </div>
       <CommandPalette services={value.services} />
     </DataContext.Provider>
