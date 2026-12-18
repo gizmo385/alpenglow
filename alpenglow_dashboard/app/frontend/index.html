@@ -4,6 +4,14 @@
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
     <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
+    <!-- Home-screen icon: iOS ignores SVG icons and the manifest's icons, and
+         wants a full-bleed PNG it rounds itself (public/apple-touch-icon.png is
+         favicon.svg rendered square at 180px). -->
+    <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
+    <!-- use-credentials: the manifest is fetched without cookies otherwise, and
+         oauth2-proxy would answer it with a sign-in redirect. -->
+    <link rel="manifest" href="/manifest.webmanifest" crossorigin="use-credentials" />
+    <meta name="apple-mobile-web-app-title" content="Alpenglow" />
     <title>Alpenglow</title>
   </head>
   <body>
