@@ -9,7 +9,8 @@
  * once there is history, iOS (also in an installed web app) runs its own
  * back-swipe from that edge, and the two would fire together.
  *
- * Only active at the drawer breakpoint. A gesture is only claimed once it is
+ * Only active at the drawer breakpoint, or while the side rail (useSideRail)
+ * has turned the sidebar into a drawer at any width. A gesture is only claimed once it is
  * clearly horizontal, so vertical scrolling is untouched, and a touch that
  * starts inside sideways-scrolling content (tables, code, diffs) is left to
  * that content. While dragging, the drawer and backdrop are moved with inline
@@ -95,7 +96,9 @@ export function useDrawerSwipe({ open, setOpen, edgeSwipe, drawerRef, backdropRe
 
     const onStart = (e: TouchEvent) => {
       g = null;
-      if (!mq.matches || e.touches.length !== 1) return;
+      const drawerMode =
+        mq.matches || document.documentElement.classList.contains("side-rail");
+      if (!drawerMode || e.touches.length !== 1) return;
       const t = e.touches[0];
       const fromOpen = openRef.current;
       if (!fromOpen && (!edgeRef.current || t.clientX > EDGE)) return;

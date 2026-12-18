@@ -6,6 +6,11 @@
   overflow: hidden;
   background: var(--color-bg);
   color: var(--color-text);
+  /* viewport-fit=cover lays the page under the notch / side column, so keep
+     content inside the safe area ourselves. */
+  padding-top: env(safe-area-inset-top, 0px);
+  padding-left: env(safe-area-inset-left, 0px);
+  padding-right: env(safe-area-inset-right, 0px);
 }
 
 .main {
@@ -13,6 +18,7 @@
   min-width: 0; /* let wide mono content scroll inside main, not stretch the shell */
   overflow-y: auto;
   overflow-x: hidden;
+  padding-bottom: env(safe-area-inset-bottom, 0px);
 }
 
 /* ── mobile top bar (hidden on desktop) ── */
@@ -82,6 +88,7 @@
 @media (max-width: 820px) {
   .shell {
     flex-direction: column;
+    padding-top: 0; /* the top bar covers the status bar strip instead */
   }
   .backdrop {
     display: block;
@@ -98,9 +105,30 @@
     align-items: center;
     gap: 10px;
     flex: none;
-    height: 54px;
-    padding: 0 10px;
+    height: calc(54px + env(safe-area-inset-top, 0px));
+    padding: env(safe-area-inset-top, 0px) 10px 0;
     border-bottom: 1px solid var(--color-divider);
     background: var(--color-sidebar-top);
   }
+}
+
+/* ── side status column (iPhone Duo; see lib/useSideRail) ──
+   The rail sits in the column; the shell keeps clear of it by --rail-w (also
+   set when the column is faked with ?rail= on a desktop, where env() is 0).
+   No top bar: the menu lives in the rail, and the Duo has no status strip at
+   the top to colour. */
+:global(html.side-rail) .shell {
+  flex-direction: row;
+  padding-top: env(safe-area-inset-top, 0px);
+  padding-right: var(--rail-w);
+}
+:global(html.side-rail-left) .shell {
+  padding-right: env(safe-area-inset-right, 0px);
+  padding-left: var(--rail-w);
+}
+:global(html.side-rail) .topbar {
+  display: none;
+}
+:global(html.side-rail) .backdrop {
+  display: block;
 }

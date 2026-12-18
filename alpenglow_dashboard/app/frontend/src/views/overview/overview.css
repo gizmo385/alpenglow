@@ -66,7 +66,9 @@
     grid-column: 1 / -1;
   }
 }
-/* Phone: single column throughout. */
+/* Phone: single column throughout. With a side status column (iPhone Duo,
+   lib/useSideRail) the page is ~84px narrower than the viewport this query
+   sees, so the folded Duo (466 wide, 382 for the page) needs a wider one. */
 @media (max-width: 440px) {
   .ov-tiles {
     grid-template-columns: 1fr;
@@ -74,6 +76,16 @@
   .ov-tile,
   .ov-tile-backups,
   .ov-tile-span2 {
+    grid-column: auto;
+  }
+}
+@media (max-width: 540px) {
+  html.side-rail .ov-tiles {
+    grid-template-columns: 1fr;
+  }
+  html.side-rail .ov-tile,
+  html.side-rail .ov-tile-backups,
+  html.side-rail .ov-tile-span2 {
     grid-column: auto;
   }
 }

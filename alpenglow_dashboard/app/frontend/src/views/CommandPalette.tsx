@@ -35,6 +35,9 @@ function search(services: ServiceSummary[], query: string): ServiceSummary[] {
     .map((r) => r.s);
 }
 
+/** Fired on window to open the palette from a button (e.g. the side rail). */
+export const OPEN_PALETTE_EVENT = "alpenglow:open-palette";
+
 export function CommandPalette({ services }: { services: ServiceSummary[] }) {
   const [open, setOpen] = useState(false);
   const [query, setQuery] = useState("");
@@ -51,8 +54,13 @@ export function CommandPalette({ services }: { services: ServiceSummary[] }) {
         setOpen((o) => !o);
       }
     };
+    const onOpen = () => setOpen(true);
     window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
+    window.addEventListener(OPEN_PALETTE_EVENT, onOpen);
+    return () => {
+      window.removeEventListener("keydown", onKey);
+      window.removeEventListener(OPEN_PALETTE_EVENT, onOpen);
+    };
   }, []);
 
   // Reset + focus each time it opens.
