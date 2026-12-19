@@ -44,6 +44,7 @@ from dataclasses import dataclass
 from datetime import UTC, datetime
 
 from .links import FORWARDER_SOCKET_DIR, HOST_SOCKET_DIR, Link
+from . import rules as rules_mod
 from .spec import Plan, clean_path
 
 # Not under "proving.": the proving ingress reads every label with that
@@ -78,14 +79,8 @@ RESERVED_LABELS = ("caddy", "proving", "house.acbc.proving.")
 # Docker's defaults, minus raw sockets, device nodes and the audit log.
 CAPABILITIES = ("CHOWN", "DAC_OVERRIDE", "FOWNER", "FSETID", "KILL", "SETGID", "SETUID", "SETPCAP",
                 "NET_BIND_SERVICE", "SYS_CHROOT", "SETFCAP")
-PIDS_LIMIT = 512
-BUILD_MEMORY = 2 * 1024 * 1024 * 1024
-BUILD_CPUS = 2
-# A build is stopped after BUILD_SECONDS in all, or when it has printed
-# nothing for BUILD_SILENT_SECONDS.
-BUILD_SECONDS = 15 * 60
-BUILD_SILENT_SECONDS = 5 * 60
-MAX_IMAGE_BYTES = 4 * 1024 * 1024 * 1024
+# Processes, build limits, image size and log size come from the proving
+# rules (rules.py, proving/rules.yaml), read at each use.
 LOG_LINES_MAX = 500
 LINE_MAX = 1000
 SETTLE_SECONDS = 4
@@ -133,6 +128,12 @@ def connect(env):
 # dashboard (a signed-in admin, through the dispatcher). They manage every
 # stack; an agent only its own.
 PEOPLE = ("cli", "dashboard")
+
+
+def effective_expiry(label: int, moved: int | None) -> int:
+    """A stack's expiry: one a person set since its last up, or else the
+    one its network was labelled with at that up."""
+    return int(moved) if moved else int(label or 0)
 
 
 def may_manage(owner: str, stack_owner: str) -> bool:
@@ -239,8 +240,8 @@ class Runner:
 
     def describe(self, expiry=None) -> list[dict]:
         """Every stack as data, for the dashboard: owner, expiry (``expiry``
-        maps a name to a later one someone set), its sites, and each
-        service's state and limits."""
+        maps a name to one someone set, which replaces the label's), its
+        sites, and each service's state and limits."""
         expiry = expiry or {}
         out = []
         for name, s in sorted(self.stacks().items()):
@@ -265,7 +266,7 @@ class Runner:
                     "memory": int(host_cfg.get("Memory") or 0) or None,
                     "cpus": (int(host_cfg.get("NanoCpus") or 0) / 1e9) or None,
                 })
-            expires = max(s["expires"], int(expiry.get(name) or 0))
+            expires = effective_expiry(s["expires"], expiry.get(name))
             out.append({"name": name, "owner": s["owner"], "expires": expires, "urls": urls,
                         "services": services, "links": self.links(name),
                         "working": self._working(name), "last_up": self._last(name)})
@@ -316,7 +317,8 @@ class Runner:
             self.busy.pop(name, None)
 
     def up(self, plan: Plan, files: dict[str, bytes], owner: str, ttl_seconds: int,
-           max_stacks: int | None = None, links: tuple[Link, ...] = ()) -> str:
+           max_stacks: int | None = None, links: tuple[Link, ...] = (),
+           limits: dict[str, tuple[int | None, float | None]] | None = None) -> str:
         """Start (or replace) a stack. Volumes are kept across ups. ``links``
         are the links a person has allowed it (links.py): their forwarders
         are made again, since an up replaces every container."""
@@ -336,7 +338,7 @@ class Runner:
             self._begin(name, owner)
         pulled: list[str] = []
         try:
-            return self._up(plan, files, owner, ttl_seconds, existing, pulled, links)
+            return self._up(plan, files, owner, ttl_seconds, existing, pulled, links, limits or {})
         except Exception as err:
             text = str(err) if isinstance(err, ProvingError) else type(err).__name__
             self.status[name] = (owner, f"failed: {text}")
@@ -348,7 +350,8 @@ class Runner:
             self._end(name)
 
     def _up(self, plan: Plan, files: dict[str, bytes], owner: str, ttl_seconds: int, existing: dict | None,
-            pulled: list[str], links: tuple[Link, ...] = ()) -> str:
+            pulled: list[str], links: tuple[Link, ...] = (),
+            limits: dict[str, tuple[int | None, float | None]] | None = None) -> str:
         name = plan.name
         self._check_daemon()
         routed = any(svc.route for svc in plan.services)
@@ -396,7 +399,8 @@ class Runner:
 
         for svc in plan.services:
             self.status[name] = (owner, f"starting {svc.name}")
-            container = self._create_container(name, svc, images[svc.name], net_name, labels)
+            container = self._create_container(name, svc, images[svc.name], net_name, labels,
+                                               (limits or {}).get(svc.name))
             container.start()
 
         taken = {n for svc in plan.services for n in (svc.name, *svc.aliases)}
@@ -449,6 +453,29 @@ class Runner:
             if LABEL_LINK not in c.labels:
                 names.append(c.labels.get(LABEL_SERVICE, c.name))
         return f"Restarted {', '.join(sorted(names)) or 'nothing'} in {name}."
+
+    def set_limits(self, name: str, service: str, memory: int, cpus: float, owner: str) -> str:
+        """Change a running service's memory and CPUs in place (no restart),
+        within the proving rules."""
+        rules = rules_mod.current()
+        if not 16 * 1024 * 1024 <= memory <= rules.max_memory:
+            raise ProvingError(f"memory must be from 16m to {rules_mod.size_text(rules.max_memory)}")
+        if not 0.1 <= cpus <= rules.max_cpus:
+            raise ProvingError(f"CPUs must be from 0.1 to {rules.max_cpus:g}")
+        self._stack(name, owner)
+        for c in self.services(name):
+            if c.labels.get(LABEL_SERVICE) == service:
+                try:
+                    # The API directly: docker-py's update() can't set NanoCpus,
+                    # which is how the container was made.
+                    api = self.client.api
+                    resp = api._post_json(api._url("/containers/{0}/update", c.id),
+                                          data={"Memory": memory, "MemorySwap": memory, "NanoCpus": int(cpus * 1e9)})
+                    api._raise_for_status(resp)
+                except Exception as err:
+                    raise ProvingError(f"couldn't change {service}'s limits: {_short(err)[:300]}") from err
+                return f"{service} now has {rules_mod.size_text(memory)} and {cpus:g} CPUs."
+        raise ProvingError(f"{name} has no service called {service}")
 
     def link(self, link: Link, owner: str) -> str:
         """Connect a stack to a real service's port, which a person allowed
@@ -545,14 +572,15 @@ class Runner:
     def reap(self, expiry=None) -> list[str]:
         """Take down every stack past its expiry, and anything labelled for a
         stack that no longer exists (what a failed up or a crash left behind).
-        ``expiry`` maps a name to a later expiry someone set (+7 days on the
-        dashboard); a network's labels can't change. Returns the expired
+        ``expiry`` maps a name to an expiry someone set on the dashboard
+        (+N days, or a date on the Settings tab), which replaces the one in
+        the network's labels, since those can't change. Returns the expired
         stacks' names."""
         gone = []
         now = self.now()
         expiry = expiry or {}
         for name, stack in self.stacks().items():
-            expires = max(stack["expires"], int(expiry.get(name) or 0))
+            expires = effective_expiry(stack["expires"], expiry.get(name))
             if not stack["expires"] or expires >= now:
                 continue
             with self.guard:
@@ -675,8 +703,9 @@ class Runner:
         if bad:
             raise ProvingError(f"{what} carries labels the proving ingress reads as its own "
                                f"({', '.join(bad[:5])}), so it can't run as a proving stack")
-        if int(attrs.get("Size") or 0) > MAX_IMAGE_BYTES:
-            raise ProvingError(f"{what} is over the {MAX_IMAGE_BYTES // 1024 ** 3} GB a proving image may be")
+        most = rules_mod.current().max_image_bytes
+        if int(attrs.get("Size") or 0) > most:
+            raise ProvingError(f"{what} is over the {rules_mod.size_words(most)} a proving image may be")
 
     def _create_network(self, net_name: str, labels: dict) -> None:
         import docker.types
@@ -699,6 +728,7 @@ class Runner:
         """Build a service's image and return its id."""
         import json
 
+        rules = rules_mod.current()
         tag = f"proving-{name}_{svc.name}:latest"
         context = svc.build.context
         buf = io.BytesIO()
@@ -725,18 +755,19 @@ class Runner:
             # container is on and where containers can't reach each other
             # (`icc: false` in the proving daemon's config).
             "labels": json.dumps({LABEL_STACK: name}),
-            "memory": BUILD_MEMORY, "memswap": BUILD_MEMORY,
-            "cpuperiod": 100_000, "cpuquota": BUILD_CPUS * 100_000,
+            "memory": rules.build_memory, "memswap": rules.build_memory,
+            "cpuperiod": 100_000, "cpuquota": int(rules.build_cpus * 100_000),
         }
         if svc.build.args:
             params["buildargs"] = json.dumps(dict(svc.build.args))
         # The API directly, not images.build: for the CPU cap, and to hold
         # the response, since closing it is what stops a build.
         api = self.client.api
-        deadline = self.now() + BUILD_SECONDS
+        build_seconds, idle_seconds = rules.build_minutes * 60, rules.build_idle_minutes * 60
+        deadline = self.now() + build_seconds
         log: list[str] = []
         response = api._post(api._url("/build"), data=buf, params=params, stream=True,
-                             headers={"Content-Type": "application/tar"}, timeout=BUILD_SILENT_SECONDS)
+                             headers={"Content-Type": "application/tar"}, timeout=idle_seconds)
         try:
             if response.status_code >= 400:
                 raise ProvingError(f"building {svc.name} failed: {response.text[:500]}")
@@ -749,12 +780,12 @@ class Runner:
                     tail = "\n".join(log)[-3000:]
                     raise ProvingError(f"building {svc.name} failed:\n{tail}")
                 if self.now() > deadline:
-                    raise ProvingError(f"building {svc.name} took over {BUILD_SECONDS // 60} minutes and was stopped")
+                    raise ProvingError(f"building {svc.name} took over {rules.build_minutes} minutes and was stopped")
         except ProvingError:
             raise
         except Exception as err:  # a read timeout: nothing printed for too long
             raise ProvingError(f"building {svc.name} stopped: {_short(err)[:200]} (a build may print nothing for "
-                               f"at most {BUILD_SILENT_SECONDS // 60} minutes)") from err
+                               f"at most {rules.build_idle_minutes} minutes)") from err
         finally:
             response.close()  # unfinished, this drops the connection and Docker stops the build
         image = self._image(tag)
@@ -763,10 +794,17 @@ class Runner:
         self._vet(image, f"the image built for {svc.name}", built_for=name)
         return image.id
 
-    def _create_container(self, name: str, svc, image: str, net_name: str, stack_labels: dict):
+    def _create_container(self, name: str, svc, image: str, net_name: str, stack_labels: dict,
+                          limits: tuple[int | None, float | None] | None = None):
         import docker.types
 
         s = self.settings
+        rules = rules_mod.current()
+        memory, cpus = svc.memory, svc.cpus
+        if limits:  # set on the stack's Settings tab, kept across ups (within the rules)
+            memory = min(limits[0] or memory, rules.max_memory)
+            cpus = min(limits[1] or cpus, rules.max_cpus)
+        log_file_mb = max(1, rules.log_mb // 3)
         labels = {**stack_labels, LABEL_SERVICE: svc.name,
                   LABEL_IMAGE_REF: svc.image or f"built here ({svc.build.dockerfile})",
                   # So `docker compose -p proving-<name> ps` and the dashboard group it.
@@ -792,16 +830,17 @@ class Runner:
             networking_config=endpoints,
             mounts=[docker.types.Mount(target=m.target, source=f"proving-{name}_{m.volume}", type="volume",
                                        read_only=m.read_only) for m in svc.mounts],
-            mem_limit=svc.memory,
-            memswap_limit=svc.memory,  # the same as mem_limit: no swap on top
-            nano_cpus=int(svc.cpus * 1e9),
-            pids_limit=PIDS_LIMIT,
+            mem_limit=memory,
+            memswap_limit=memory,  # the same as mem_limit: no swap on top
+            nano_cpus=int(cpus * 1e9),
+            pids_limit=rules.processes,
             cap_drop=["ALL"],
             cap_add=list(CAPABILITIES),
             security_opt=["no-new-privileges:true"],
             privileged=False,
             restart_policy={"Name": "unless-stopped"},
-            log_config=docker.types.LogConfig(type="json-file", config={"max-size": "10m", "max-file": "3"}),
+            log_config=docker.types.LogConfig(type="json-file", config={"max-size": f"{log_file_mb}m",
+                                                                                 "max-file": "3"}),
             dns=list(s.dns) or None,
         )
 

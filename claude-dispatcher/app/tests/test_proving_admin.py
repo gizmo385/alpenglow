@@ -25,7 +25,16 @@ class MemLog:
     """ProvingLog's interface, in memory."""
 
     def __init__(self):
-        self.snaps, self.events_, self.expiries = [], [], {}
+        self.snaps, self.events_, self.expiries, self.limits_ = [], [], {}, {}
+
+    def set_limits(self, stack, service, memory, cpus, who):
+        self.limits_.setdefault(stack, {})[service] = (memory, cpus)
+
+    def limits(self, stack):
+        return dict(self.limits_.get(stack, {}))
+
+    def links(self, stack=None, run_ids=None, state=None):
+        return []
 
     def up(self, stack, owner, who, run_id, files, text):
         self.snaps.append({"id": len(self.snaps) + 1, "stack": stack, "owner": owner, "run_id": run_id,
@@ -113,7 +122,8 @@ def test_describe_and_expiry_moved_later(setup):
     [svc] = stack["services"]
     assert svc["state"] == "running" and svc["image"] == "nginx:1"
     assert r.describe({"one": NOW + 9999})[0]["expires"] == NOW + 9999
-    assert r.describe({"one": 5})[0]["expires"] == NOW + 3600  # never earlier than its label
+    # A person may also move it sooner (the Settings tab).
+    assert r.describe({"one": NOW + 60})[0]["expires"] == NOW + 60
 
 
 def test_reap_minds_a_moved_expiry(setup):

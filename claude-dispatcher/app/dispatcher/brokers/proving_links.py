@@ -15,10 +15,12 @@ from __future__ import annotations
 
 import logging
 import os
+import re
 import threading
 
 from ..permissions import request as permission_request
 from ..proving import links as L
+from ..proving import rules as rules_mod
 from ..proving.links import Link
 from ..proving.runner import ProvingError, may_manage
 
@@ -54,7 +56,8 @@ def target_info(target: str, containers: list[dict]) -> dict:
                            "shows it")
     labels = found.get("Labels") or {}
     project = labels.get("com.docker.compose.project", "")
-    if project in L.NEVER or target in L.NEVER:
+    never = set(rules_mod.current().never_link)
+    if project in never or target in never:
         raise ProvingError(f"{target} is part of {project or target}, which is never linked to a proving stack")
     networks = sorted(((found.get("NetworkSettings") or {}).get("Networks") or {}))
     if L.RELAY_NETWORK not in networks:
@@ -70,6 +73,57 @@ def target_info(target: str, containers: list[dict]) -> dict:
         # A link doesn't pass Caddy, so that check isn't in the way.
         "guarded": any("forward_auth" in f"{k} {v}" for k, v in labels.items() if k.startswith("caddy")),
     }
+
+
+_UPSTREAM_PORT = re.compile(r"\{\{\s*upstreams\s+(?:https?\s+)?(\d{1,5})\s*\}\}")
+
+
+def caddy_route(labels: dict) -> tuple[str | None, int | None]:
+    """The host Caddy serves a container at and the port it sends traffic
+    to, from its caddy labels (``caddy.@x.host``, ``caddy.reverse_proxy:
+    "@x {{upstreams http 80}}"``), so a person can link to a service by
+    name without looking up its port."""
+    host = port = None
+    for k, v in sorted(labels.items()):
+        if not k.startswith("caddy"):
+            continue
+        v = str(v)
+        if k.endswith(".host") and host is None:
+            host = v.split()[0] if v.split() else None
+        elif k.endswith("reverse_proxy") and port is None:
+            m = _UPSTREAM_PORT.search(v)
+            if m and 1 <= int(m.group(1)) <= 65535:
+                port = int(m.group(1))
+    if host is None:
+        plain = str(labels.get("caddy", "")).split(",")[0].strip()
+        host = plain if plain and "*" not in plain else None
+    return host, port
+
+
+def linkable(containers: list[dict]) -> list[dict]:
+    """The real services a stack could be linked to: containers on the
+    relay's network outside the rules' never list, each with the host and
+    port Caddy serves it at (the port to link to), and its other ports."""
+    never = set(rules_mod.current().never_link)
+    out = []
+    for c in containers:
+        names = [n.lstrip("/") for n in c.get("Names") or []]
+        if not names:
+            continue
+        labels = c.get("Labels") or {}
+        project = labels.get("com.docker.compose.project", "")
+        if project in never or names[0] in never:
+            continue
+        if L.RELAY_NETWORK not in ((c.get("NetworkSettings") or {}).get("Networks") or {}):
+            continue
+        host, port = caddy_route(labels)
+        ports = sorted({int(p["PrivatePort"]) for p in c.get("Ports") or []
+                        if p.get("Type", "tcp") == "tcp" and p.get("PrivatePort")})
+        out.append({"container": names[0], "project": project, "service": labels.get("com.docker.compose.service", ""),
+                    "host": host, "port": port or (ports[0] if len(ports) == 1 else None), "ports": ports,
+                    "running": c.get("State") == "running",
+                    "guarded": any("forward_auth" in f"{k} {v}" for k, v in labels.items() if k.startswith("caddy"))})
+    return sorted(out, key=lambda x: (x["port"] is None, x["project"] or x["container"], x["container"]))
 
 
 def view(row: dict) -> dict:
@@ -129,7 +183,7 @@ class Links:
         plog = self.get_log()
         rows = plog.links(stack)
         if not any((r["target"], r["port"]) == (link.target, link.port) for r in rows) \
-                and len(rows) >= L.MAX_PER_STACK:
+                and len(rows) >= rules_mod.current().max_links:
             raise ProvingError(f"{stack} already has {len(rows)} links asked for or allowed, the most one stack "
                                "may have")
         row = plog.link_request(link.stack, link.target, link.port, owner, run_id, reason, info)

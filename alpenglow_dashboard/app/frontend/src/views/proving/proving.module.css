@@ -86,7 +86,9 @@
 .linkBtns button + button { margin-left: 6px; }
 .warn a { color: inherit; font-weight: 600; }
 .logHead { display: flex; gap: 6px; align-items: center; padding: 10px 14px; border-bottom: 1px solid var(--color-divider); }
-.chip { font-size: 12px; padding: 2px 10px; border-radius: 999px; box-shadow: inset 0 0 0 1px var(--color-divider); color: var(--color-neutral-300); font-family: var(--font-mono); }
+.chip { font-size: 12px; padding: 2px 10px; border: 0; border-radius: 999px; background: transparent; box-shadow: inset 0 0 0 1px var(--color-divider); color: var(--color-neutral-300); font-family: var(--font-mono); cursor: pointer; }
+button.chip:hover { color: var(--color-neutral-100); box-shadow: inset 0 0 0 1px var(--color-neutral-600); }
+button.chip:focus-visible { outline: 2px solid var(--color-accent-400); outline-offset: 2px; }
 .chipOn { color: var(--color-neutral-100); background: color-mix(in srgb, var(--color-accent-400) 22%, transparent); }
 .logs { margin: 0; padding: 12px 14px; font-size: 12px; line-height: 1.55; color: var(--color-neutral-300); white-space: pre-wrap; }
 .activity { list-style: none; margin: 0; padding: 6px 14px; display: grid; }
@@ -153,3 +155,27 @@
 .goneRow > a { text-decoration: none; }
 .warn { white-space: pre-wrap; }
 .copyBtn { margin-left: auto; padding: 2px 8px; font-family: var(--font-sans, inherit); }
+
+/* Settings tab */
+.settingsBar { display: flex; justify-content: flex-end; gap: 8px; margin: -4px 0 12px; }
+.settingsGrid { display: grid; grid-template-columns: minmax(0, 1.4fr) minmax(320px, 1fr); gap: 16px; align-items: start; }
+.settingsSide { display: grid; gap: 16px; }
+.settingsCard h2 { font-size: 15px; margin: 0 0 12px; }
+.settingsCard .table td { vertical-align: middle; }
+.settingsCard .table { margin-bottom: 12px; }
+.inputChanged { box-shadow: inset 0 0 0 1px var(--color-accent-400); }
+.linkPick { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.linkPick .linkWarn { flex-basis: 100%; }
+.textBtn { border: 0; padding: 0; background: none; color: var(--color-accent-300); cursor: pointer; font: inherit; }
+.textBtn:hover { text-decoration: underline; }
+@media (max-width: 1000px) { .settingsGrid { grid-template-columns: 1fr; } }
+
+/* Files tab: editing */
+.filesSide { display: grid; gap: 8px; align-content: start; }
+.edited { margin-left: 6px; font-size: 11px; color: var(--color-accent-300); }
+.editArea { width: 100%; min-height: 460px; border: 0; border-radius: 0; resize: vertical; font-family: var(--font-mono); font-size: 12.5px; line-height: 1.55; tab-size: 2; white-space: pre; padding: 12px 14px; background: transparent; color: var(--color-neutral-200); }
+.editArea:focus { outline: none; box-shadow: inset 0 0 0 1px var(--color-accent-400); }
+.newFile { display: flex; gap: 6px; padding: 6px 14px; }
+.newFile input { flex: 1; min-width: 0; }
+.treeAdd { color: var(--color-neutral-500); }
+.deployRow { display: flex; justify-content: flex-end; align-items: center; gap: 8px; flex-wrap: wrap; }

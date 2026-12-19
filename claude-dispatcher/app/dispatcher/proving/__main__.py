@@ -3,7 +3,7 @@ uses, for a person on the server. ``proving/proving`` at the top of the repo
 runs it in the brokers image with the current folder mounted.
 
     proving check [DIR]             what up would run, or why it can't
-    proving up [DIR] [--name N] [--ttl-days 7]
+    proving up [DIR] [--name N] [--ttl-days N]   (default: the rules' lifetime)
     proving ls
     proving logs NAME SERVICE [--lines 100]
     proving restart NAME
@@ -29,6 +29,7 @@ import os
 import sys
 from pathlib import Path
 
+from . import rules as rules_mod
 from . import spec
 from .runner import ProvingError, Runner, Settings, connect
 
@@ -40,7 +41,7 @@ class _NoLog:
     """Without a database: nothing is kept."""
 
     def __getattr__(self, name):
-        return lambda *a, **k: {} if name == "expiry" else None
+        return lambda *a, **k: {} if name in ("expiry", "limits") else None
 
 
 def proving_log():
@@ -89,7 +90,7 @@ def main(argv: list[str] | None = None) -> int:
         p.add_argument("dir", nargs="?", default=".")
         p.add_argument("--name", help="the stack's name (default: the folder's)")
         if cmd == "up":
-            p.add_argument("--ttl-days", type=int, default=7)
+            p.add_argument("--ttl-days", type=int, default=None)
     sub.add_parser("ls")
     p = sub.add_parser("logs")
     p.add_argument("name")
@@ -117,15 +118,18 @@ def main(argv: list[str] | None = None) -> int:
                 for note in plan.notes:
                     print(f"note: {note}")
                 return 0
-            if not 1 <= args.ttl_days <= 30:
-                print("--ttl-days must be from 1 to 30", file=sys.stderr)
+            rules = rules_mod.current()
+            if args.ttl_days is None:
+                args.ttl_days = rules.lifetime_days
+            if not 1 <= args.ttl_days <= rules.max_days:
+                print(f"--ttl-days must be from 1 to {rules.max_days}", file=sys.stderr)
                 return 2
         runner = Runner(connect(os.environ), settings)
         plog = proving_log()
         if args.cmd == "up":
             files = read_files(folder)
             allowed = () if isinstance(plog, _NoLog) else proving_links(runner, plog).allowed(name)
-            text = runner.up(plan, files, OWNER, args.ttl_days * 86400, links=allowed)
+            text = runner.up(plan, files, OWNER, args.ttl_days * 86400, links=allowed, limits=plog.limits(name))
             plog.up(name, OWNER, OWNER, None, files, text)
             print(text)
         elif args.cmd == "ls":

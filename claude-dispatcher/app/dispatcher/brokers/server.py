@@ -520,6 +520,57 @@ def create_app(state: State | None = None) -> FastAPI:
         snap = snap if isinstance(snap, int) and not isinstance(snap, bool) else None
         return {"detail": await call(a.run_again, name, by, snap)}
 
+    @app.get("/proving/rules")
+    async def proving_rules(request: Request) -> dict:
+        return await call(admin(request).rules)
+
+    @app.post("/proving/rules/validate")
+    async def proving_rules_validate(request: Request) -> dict:
+        a = admin(request)
+        _, body = await who(request)
+        text = body.get("text")
+        if not isinstance(text, str) or len(text) > 64 * 1024:
+            raise HTTPException(status_code=422, detail="text: the rules file, at most 64 KB")
+        return a.validate_rules(text)
+
+    @app.post("/proving/stacks/{name}/expiry")
+    async def proving_expiry(name: str, request: Request) -> dict:
+        a = admin(request, name)
+        by, body = await who(request)
+        until = body.get("expires")
+        if isinstance(until, bool) or not isinstance(until, (int, float)):
+            raise HTTPException(status_code=422, detail="expires: unix seconds")
+        return {"expires": await call(a.set_expiry, name, int(until), by)}
+
+    @app.post("/proving/stacks/{name}/limits")
+    async def proving_limits(name: str, request: Request) -> dict:
+        a = admin(request, name)
+        by, body = await who(request)
+        services = body.get("services")
+        if not isinstance(services, dict) or not services or len(services) > 64 or not all(
+                isinstance(k, str) and proving.spec._SERVICE.fullmatch(k) for k in services):
+            raise HTTPException(status_code=422, detail="services: {service: {memory, cpus}}")
+        return {"detail": " ".join(await call(a.set_limits, name, services, by))}
+
+    @app.get("/proving/stacks/{name}/linkable")
+    async def proving_linkable(name: str, request: Request) -> dict:
+        return {"services": await call(admin(request, name).linkable, name)}
+
+    @app.post("/proving/stacks/{name}/link")
+    async def proving_link(name: str, request: Request) -> dict:
+        a = admin(request, name)
+        by, body = await who(request)
+        target, port = body.get("target"), body.get("port")
+        if not isinstance(target, str) or isinstance(port, bool) or not isinstance(port, int):
+            raise HTTPException(status_code=422, detail="target: a container's name; port: a number")
+        return {"detail": await call(a.add_link, name, target, port, by)}
+
+    @app.post("/proving/stacks/{name}/deploy")
+    async def proving_deploy(name: str, request: Request) -> dict:
+        a = admin(request, name)
+        by, body = await who(request)
+        return {"detail": await call(a.deploy, name, body.get("files"), by)}
+
     return app
 
 

@@ -30,7 +30,12 @@ import type {
   Me,
   Overview,
   ProvingFiles,
+  ProvingLinkable,
   ProvingOverview,
+  ProvingRulesDef,
+  ProvingRulesPreview,
+  ProvingRulesSaveResult,
+  ProvingRuleValues,
   ProvingStackDetail,
   SecuritySummary,
   ServiceSecurity,
@@ -230,6 +235,28 @@ export const api = {
     mutate<{ ok: boolean; detail?: string }>(`/api/proving/links/${id}/answer`, "POST", {
       answer: allow ? "allow" : "block",
     }),
+
+  // A stack's Settings and Files tabs.
+  provingSetExpiry: (name: string, expires: number) =>
+    mutate<{ expires: number }>(`/api/proving/stacks/${encodeURIComponent(name)}/expiry`, "POST", { expires }),
+  provingSetLimits: (name: string, services: Record<string, { memory: number; cpus: number }>) =>
+    mutate<{ detail?: string }>(`/api/proving/stacks/${encodeURIComponent(name)}/limits`, "POST", { services }),
+  provingLinkable: (name: string) =>
+    request<{ services: ProvingLinkable[] }>(`/api/proving/stacks/${encodeURIComponent(name)}/linkable`),
+  provingAddLink: (name: string, target: string, port: number) =>
+    mutate<{ detail?: string }>(`/api/proving/stacks/${encodeURIComponent(name)}/link`, "POST", { target, port }),
+  provingDeploy: (name: string, files: Record<string, string>) =>
+    mutate<{ detail?: string }>(`/api/proving/stacks/${encodeURIComponent(name)}/deploy`, "POST", { files }),
+
+  // The Proving rules page (proving/rules.yaml).
+  provingRules: () => request<ProvingRulesDef>("/api/proving/rules"),
+  provingRulesPreview: (body: { values: ProvingRuleValues; version: string }) =>
+    mutate<ProvingRulesPreview>("/api/proving/rules/preview", "POST", body),
+  provingRulesSave: (body: { values: ProvingRuleValues; version: string; sha256: string; message: string; mode: "server" | "pr" }) =>
+    mutate<ProvingRulesSaveResult>("/api/proving/rules/save", "POST", body),
+  provingRulesHistory: () => request<{ commits: AgentCommit[] }>("/api/proving/rules/history"),
+  provingRulesHistoryDiff: (commit: string) =>
+    request<{ patch: string }>(`/api/proving/rules/history/${encodeURIComponent(commit)}`),
 
   /** SSE log stream; caller owns the EventSource lifecycle. */
   logStream: (id: string) => new EventSource(`/api/services/${id}/logs`),

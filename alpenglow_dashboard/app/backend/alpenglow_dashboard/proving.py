@@ -18,6 +18,12 @@ and answers in camelCase:
   up (or of one up), by path.
 - ``POST /api/proving/stacks/{name}/restart|extend|down|run-again|delete`` (admins,
   like every mutating route): the signed-in user is sent as who did it.
+- ``POST /api/proving/stacks/{name}/expiry`` ``{expires}`` (unix seconds),
+  ``/limits`` ``{services: {name: {memory, cpus}}}``, ``/link`` ``{target,
+  port}`` and ``/deploy`` ``{files}`` (admins): the stack's Settings and
+  Files tabs. A link added here is allowed at once: an admin is a person.
+- ``GET /api/proving/stacks/{name}/linkable``: the real services it could
+  be linked to, each with the port Caddy sends its traffic to.
 - ``POST /api/proving/links/{id}/answer`` (admins): allow a link from a stack
   to a real service's port, or keep it blocked (which also takes an allowed
   one away), ``{"answer": "allow" | "block"}``. A stack's links come with the
@@ -129,6 +135,83 @@ async def files(name: str, snapshot: int | None = None) -> dict:
         return camel({**found["ups"][0], "files": MOCK_FILES.get(name, MOCK_FILES["weather-tracker"])})
     params = {"snapshot": snapshot} if snapshot is not None else None
     return camel(await _call("GET", f"/stacks/{name}/files", params=params))
+
+
+class Expiry(BaseModel):
+    expires: int
+
+
+class Limit(BaseModel):
+    memory: int
+    cpus: float
+
+
+class Limits(BaseModel):
+    services: dict[str, Limit]
+
+
+class NewLink(BaseModel):
+    target: str
+    port: int
+
+
+class Deploy(BaseModel):
+    files: dict[str, str]
+
+
+@router.get("/stacks/{name}/linkable")
+async def linkable(name: str) -> dict:
+    _name(name)
+    if mock.mock_enabled():
+        return camel({"services": MOCK_LINKABLE})
+    if not dispatcher_token():
+        raise HTTPException(status_code=409, detail="Not connected to the claude-dispatcher.")
+    return camel(await _call("GET", f"/stacks/{name}/linkable"))
+
+
+async def _setting(name: str, what: str, request: Request, payload: dict, mock_answer: dict) -> dict:
+    _name(name)
+    if mock.mock_enabled():
+        return mock_answer
+    if not dispatcher_token():
+        raise HTTPException(status_code=409, detail="Not connected to the claude-dispatcher.")
+    return camel(await _call("POST", f"/stacks/{name}/{what}", body={**_who(request), **payload}))
+
+
+@router.post("/stacks/{name}/expiry")
+async def set_expiry(name: str, body: Expiry, request: Request) -> dict:
+    return await _setting(name, "expiry", request, {"expires": body.expires}, {"expires": body.expires})
+
+
+@router.post("/stacks/{name}/limits")
+async def set_limits(name: str, body: Limits, request: Request) -> dict:
+    if not body.services or not all(SERVICE.fullmatch(s) for s in body.services):
+        raise HTTPException(status_code=422, detail="Not a service name.")
+    services = {s: {"memory": v.memory, "cpus": v.cpus} for s, v in body.services.items()}
+    return await _setting(name, "limits", request, {"services": services}, {"detail": "Limits changed (mock)."})
+
+
+@router.post("/stacks/{name}/link")
+async def add_link(name: str, body: NewLink, request: Request) -> dict:
+    if not SERVICE.fullmatch(body.target) or not 0 < body.port < 65536:
+        raise HTTPException(status_code=422, detail="A container's name and a port.")
+    if mock.mock_enabled():
+        _name(name)
+        found = MOCK_LINKS.setdefault(name, [])
+        found.append(_link(100 + len(found), name, body.target, body.port, "allowed", by="dev@localhost (dashboard)"))
+        return {"detail": f"{name} can reach {body.target}:{body.port} now (mock)."}
+    return await _setting(name, "link", request, {"target": body.target, "port": body.port}, {})
+
+
+@router.post("/stacks/{name}/deploy")
+async def deploy(name: str, body: Deploy, request: Request) -> dict:
+    if not body.files or sum(len(v) for v in body.files.values()) > 8 * 1024 * 1024:
+        raise HTTPException(status_code=422, detail="files: each path to its text, at most 8 MB in all.")
+    if mock.mock_enabled():
+        _name(name)
+        MOCK_FILES[name] = [_f(p, t) for p, t in sorted(body.files.items())]
+        return {"detail": f"Deploying {name} with the edited files (mock)."}
+    return await _setting(name, "deploy", request, {"files": body.files}, {})
 
 
 class Action(BaseModel):
@@ -374,3 +457,24 @@ MOCK_FILES = {
     "weather-tracker": [_f("compose.yaml", "services:\n  web:\n    build: .\n"), _f("Dockerfile", "FROM python:3.13-slim\n"),
                         _f("app.py", "print('weather')\n")],
 }
+
+# Real services a stack could link to, as the brokers list them.
+MOCK_LINKABLE = [
+    {"container": "audiobookshelf", "project": "audiobookshelf", "service": "audiobookshelf",
+     "host": "podcasts.acbc.house", "port": 80, "ports": [80], "running": True, "guarded": False},
+    {"container": "freshrss", "project": "freshrss", "service": "freshrss", "host": "news.acbc.house", "port": 80,
+     "ports": [80], "running": True, "guarded": False},
+    {"container": "homeassistant", "project": "home_assistant", "service": "homeassistant",
+     "host": "home.acbc.house", "port": 8123, "ports": [8123], "running": True, "guarded": False},
+    {"container": "immich_server", "project": "immich", "service": "immich-server", "host": "photos.acbc.house",
+     "port": 2283, "ports": [2283], "running": True, "guarded": False},
+    {"container": "glances", "project": "glances", "service": "glances", "host": "glances.acbc.house",
+     "port": 61208, "ports": [61208], "running": True, "guarded": True},
+    {"container": "vikunja", "project": "vikunja", "service": "vikunja", "host": "tasks.acbc.house", "port": 3456,
+     "ports": [3456], "running": True, "guarded": False},
+    {"container": "youtube_rss_manager-youtube_rss_manager-1", "project": "youtube_rss_manager",
+     "service": "youtube_rss_manager", "host": "rss.acbc.house", "port": 8000, "ports": [8000], "running": True,
+     "guarded": False},
+    {"container": "mosquitto", "project": "mosquitto", "service": "mosquitto", "host": None, "port": 1883,
+     "ports": [1883, 9001], "running": True, "guarded": False},
+]

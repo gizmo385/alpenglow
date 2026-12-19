@@ -940,6 +940,52 @@ export interface ProvingFiles extends Omit<ProvingUp, "files"> {
   files: ProvingFile[];
 }
 
+// ── Proving rules (/api/proving/rules) and a stack's Settings tab ──
+
+/** proving/rules.yaml as the form has it: section -> key -> value, with the
+ *  file's own keys (sizes like "512m", numbers, and links.never a list). */
+export type ProvingRuleValues = Record<string, Record<string, string | number | string[]>>;
+export interface ProvingRulesDef {
+  values: ProvingRuleValues;
+  defaults: ProvingRuleValues;
+  version: string;
+  exists: boolean;
+  error: string | null; // why the brokers aren't using the file, if they aren't
+  grants: Record<string, { maxStacks: number; ttlDays: number }>;
+  projects: string[]; // compose projects in the repo, for suggestions
+}
+export interface ProvingRuleChange {
+  label: string;
+  before: string | null;
+  after: string | null;
+  kind: "changed" | "added" | "removed";
+}
+export interface ProvingRulesPreview {
+  text: string;
+  diff: string;
+  sha256: string;
+  changes: ProvingRuleChange[];
+  ok: boolean;
+  problems: string[];
+  empty: boolean;
+}
+export interface ProvingRulesSaveResult {
+  mode: "server" | "pr";
+  commit?: string;
+  pullRequest?: { number: number; url: string; branch: string };
+}
+/** A real service a stack could be linked to. */
+export interface ProvingLinkable {
+  container: string;
+  project: string;
+  service: string;
+  host: string | null; // where Caddy serves it
+  port: number | null; // the port Caddy sends its traffic to (or its only port)
+  ports: number[];
+  running: boolean;
+  guarded: boolean; // Caddy puts a login in front of it, which a link goes around
+}
+
 // ── agent editor (/api/agents/{name}/definition, preview, save, history) ──
 
 export interface BrokerGrant {
