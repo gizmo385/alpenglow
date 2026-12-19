@@ -64,7 +64,7 @@ inputs:
 brokers:
   proving:
     allow: [up, ps, logs, restart, down]
-    max_stacks: 3
+    max_stacks: 5
     ttl_days: 7
   # The monitors' list and settings are free to read; every change asks.
   uptime:
