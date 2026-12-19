@@ -4,7 +4,8 @@
  *   /proving           every stack, the daemon's health, and the stacks taken
  *                      down whose files are still kept
  *   /proving/:name     one stack: Services, Files (editable), Settings, Logs, Activity
- *   /proving/rules     the limits every stack runs under (ProvingRules.tsx)
+ *   /proving?tab=      the limits every stack runs under: Limits, Links and
+ *                      History tabs beside Stacks (ProvingRules.tsx)
  *
  * Data: GET /api/proving (10s) and /api/proving/stacks/:name (5s), passed
  * through the claude-dispatcher to its brokers, who hold the proving daemon.
@@ -29,7 +30,6 @@ import {
   PlayIcon,
   RobotIcon,
   ShieldCheckIcon,
-  SlidersHorizontalIcon,
   TerminalIcon,
   TerminalWindowIcon,
   TrashIcon,
@@ -56,6 +56,7 @@ import { download, makeZip } from "../lib/zip";
 import { useToast } from "../store/toast";
 import css from "./proving/proving.module.css";
 import { SettingsTab } from "./proving/Settings";
+import { ProvingPage } from "./ProvingRules";
 import views from "./views.module.css";
 
 type Action = "restart" | "extend" | "down" | "run-again" | "delete";
@@ -427,39 +428,20 @@ export function Proving() {
 
   if (!data) {
     return (
-      <div className={`${views.page} ${views.wide}`}>
-        <h1>Proving</h1>
-        <p className={views.pageSub}>{error ? `Couldn't load proving stacks: ${errText(error, "")}` : "Loading…"}</p>
-      </div>
+      <ProvingPage stacksSub={error ? `Couldn't load proving stacks: ${errText(error, "")}` : "Loading…"} stacks={null} />
     );
   }
   if (!data.enabled) {
-    return (
-      <div className={`${views.page} ${views.wide}`}>
-        <h1>Proving</h1>
-        <p className={views.pageSub}>Not connected to the claude-dispatcher (CLAUDE_DISPATCHER_TOKEN isn't set).</p>
-      </div>
-    );
+    return <ProvingPage stacksSub="Not connected to the claude-dispatcher (CLAUDE_DISPATCHER_TOKEN isn't set)." stacks={null} />;
   }
   const agentCounts = Object.entries(data.limits).map(([agent, max]) => {
     const n = data.stacks.filter((s) => s.owner === `agent:${agent}`).length;
     return `the ${agent} has ${n} of ${max}`;
   });
+  const sub = `${data.stacks.length} stack${data.stacks.length === 1 ? "" : "s"} on the proving daemon${
+    agentCounts.length > 0 ? ` · ${agentCounts.join(" · ")}` : ""}`;
   return (
-    <div className={`${views.page} ${views.wide}`}>
-      <div className={views.pageHead}>
-        <div>
-          <h1>Proving</h1>
-          <p className={views.pageSub}>
-            {data.stacks.length} stack{data.stacks.length === 1 ? "" : "s"} on the proving daemon
-            {agentCounts.length > 0 && ` · ${agentCounts.join(" · ")}`}
-          </p>
-        </div>
-        <Link to="/proving/rules" className="btn btn-secondary">
-          <SlidersHorizontalIcon size={14} /> Rules
-        </Link>
-      </div>
-
+    <ProvingPage stacksSub={sub} stacks={<>
       <DaemonCard daemon={data.daemon} reapedAt={data.reapedAt} reapError={data.reapError} stacks={data.stacks} />
 
       {data.stacks.length === 0 ? (
@@ -498,7 +480,7 @@ export function Proving() {
       )}
 
       {downing && <TakeDown stack={downing} onClose={() => setDowning(null)} onDone={refresh} />}
-    </div>
+    </>} />
   );
 }
 

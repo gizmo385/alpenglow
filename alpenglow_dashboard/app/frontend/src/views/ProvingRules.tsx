@@ -1,4 +1,4 @@
-/* The Proving rules page: proving/rules.yaml as a form (the limits every
+/* The Proving page's frame and its rules tabs: proving/rules.yaml as a form (the limits every
  * proving stack runs under, and the services a stack may never be linked
  * to), then a review of the change before it's committed on the server or
  * opened as a pull request. The brokers re-read the file when it changes and
@@ -24,8 +24,9 @@ import styles from "./agents/edit.module.css";
 import { Suggest } from "./proving/Suggest";
 import rs from "./proving/rules.module.css";
 
-type Tab = "limits" | "links" | "history";
+type Tab = "stacks" | "limits" | "links" | "history";
 const TABS: [Tab, string][] = [
+  ["stacks", "Stacks"],
   ["limits", "Limits"],
   ["links", "Links"],
   ["history", "History"],
@@ -86,9 +87,13 @@ function countChanges(a: ProvingRuleValues, b: ProvingRuleValues): number {
   return n + x.filter((s) => !y.includes(s)).length + y.filter((s) => !x.includes(s)).length;
 }
 
-export function ProvingRules() {
+/** The Proving page: the Stacks tab (from Proving.tsx) beside the rules
+ *  tabs. Rule edits survive a visit to Stacks, and the Review button stays
+ *  in the header while there are any. */
+export function ProvingPage({ stacks, stacksSub }: { stacks: ReactNode; stacksSub: ReactNode }) {
   const [params, setParams] = useSearchParams();
-  const tab = (params.get("tab") as Tab) || "limits";
+  const asked = params.get("tab") as Tab | null;
+  const tab: Tab = asked && TABS.some(([t]) => t === asked) ? asked : "stacks";
   const [def, setDef] = useState<ProvingRulesDef | null>(null);
   const [values, setValues] = useState<ProvingRuleValues | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null);
@@ -113,7 +118,7 @@ export function ProvingRules() {
   }, [load]);
 
   const changes = def && values ? countChanges(def.values, values) : 0;
-  const setTab = (t: Tab) => setParams((p) => { p.set("tab", t); return p; }, { replace: true });
+  const setTab = (t: Tab) => setParams(t === "stacks" ? {} : { tab: t }, { replace: true });
   const set = (section: string, key: string, v: Value) =>
     setValues((s) => (s ? { ...s, [section]: { ...s[section], [key]: v } } : s));
 
@@ -130,41 +135,37 @@ export function ProvingRules() {
     }
   }
 
-  if (loadError || !def || !values) {
-    return (
-      <div className={views.page}>
-        <Crumbs />
-        <h1>Proving rules</h1>
-        {loadError ? <p className={styles.errorNote}>{loadError}</p> : <p className={views.pageSub}>Loading…</p>}
-      </div>
-    );
-  }
-
-  if (saved) {
+  if (def && values && saved) {
     return <SavedView result={saved} onDone={() => { setSaved(null); setReview(null); void load(); }} />;
   }
-  if (review) {
+  if (def && values && review) {
     return <ReviewView def={def} values={values} review={review} onBack={() => setReview(null)} onSaved={setSaved} />;
   }
 
+  const onRules = tab !== "stacks";
   return (
-    <div className={views.page}>
-      <Crumbs />
+    <div className={`${views.page} ${views.wide}`}>
       <div className={views.pageHead}>
         <div>
-          <h1>Proving rules</h1>
-          <p className={views.pageSub}>proving/rules.yaml{!def.exists && " · not in the repo yet, using the defaults"}</p>
+          <h1>Proving</h1>
+          <p className={views.pageSub}>
+            {onRules
+              ? <>proving/rules.yaml{def && !def.exists && " · not in the repo yet, using the defaults"}</>
+              : stacksSub}
+          </p>
         </div>
-        <div className={styles.headActions}>
-          <Button variant="ghost" disabled={!changes} onClick={() => setValues(def.values)}>
-            Discard
-          </Button>
-          <Button variant="primary" disabled={!changes || busy} onClick={() => void startReview()}>
-            {busy ? "Checking…" : changes ? `Review changes (${changes})` : "No changes"}
-          </Button>
-        </div>
+        {def && (onRules || changes > 0) && (
+          <div className={styles.headActions}>
+            <Button variant="ghost" disabled={!changes} onClick={() => setValues(def.values)}>
+              Discard
+            </Button>
+            <Button variant="primary" disabled={!changes || busy} onClick={() => void startReview()}>
+              {busy ? "Checking…" : changes ? `Review changes (${changes})` : "No changes"}
+            </Button>
+          </div>
+        )}
       </div>
-      {def.error && <p className={styles.errorNote}>The brokers aren't using this file: {def.error}</p>}
+      {onRules && def?.error && <p className={styles.errorNote}>The brokers aren't using this file: {def.error}</p>}
       {error && <p className={styles.errorNote}>{error}</p>}
 
       <div className={styles.tabs} role="tablist">
@@ -176,9 +177,18 @@ export function ProvingRules() {
         ))}
       </div>
 
-      {tab === "limits" && <LimitsTab def={def} values={values} set={set} />}
-      {tab === "links" && <LinksTab def={def} values={values} set={set} />}
-      {tab === "history" && <HistoryTab />}
+      {tab === "stacks" && stacks}
+      {onRules && (loadError ? (
+        <p className={styles.errorNote}>Couldn't load the rules: {loadError}</p>
+      ) : !def || !values ? (
+        <p className={views.pageSub}>Loading…</p>
+      ) : (
+        <>
+          {tab === "limits" && <LimitsTab def={def} values={values} set={set} />}
+          {tab === "links" && <LinksTab def={def} values={values} set={set} />}
+          {tab === "history" && <HistoryTab />}
+        </>
+      ))}
     </div>
   );
 }
@@ -186,7 +196,7 @@ export function ProvingRules() {
 function Crumbs({ extra }: { extra?: string }) {
   return (
     <div className={styles.crumbs}>
-      <Link to="/proving">Proving</Link> / <Link to="/proving/rules">Rules</Link>
+      <Link to="/proving?tab=limits">Proving</Link>
       {extra && <> / {extra}</>}
     </div>
   );
