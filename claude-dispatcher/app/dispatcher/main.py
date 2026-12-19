@@ -894,7 +894,8 @@ def create_app(
     broker_secret: str | None = None, router: Router | None = None,
 ) -> FastAPI:
     state: dict = {"dispatcher": dispatcher, "secret": secret, "runs_token": runs_token, "discord_token": discord_token,
-                   "tasks": set(), "brokers_transport": brokers_transport, "broker_secret": broker_secret,
+                   "tasks": set(), "brokers_transport": brokers_transport, "brokers_client": None,
+                   "broker_secret": broker_secret,
                    "router": router}
 
     @contextlib.asynccontextmanager
@@ -955,6 +956,8 @@ def create_app(
             state["tasks"].add(backfill)
             backfill.add_done_callback(state["tasks"].discard)
         yield
+        if state["brokers_client"] is not None:
+            await state["brokers_client"].aclose()
 
     app = FastAPI(title="claude-dispatcher", lifespan=lifespan)
 
@@ -1443,21 +1446,27 @@ def create_app(
     # ── the brokers ─────────────────────────────────────────────────────
 
     async def brokers(method: str, path: str, **kwargs) -> httpx.Response:
-        """Ask the brokers something over their socket, with the dispatcher's key."""
-        transport = state["brokers_transport"]
-        if transport is None:
-            sock = os.environ.get("BROKERS_SOCKET", "")
-            if not sock or not os.path.exists(sock):
-                raise HTTPException(status_code=503, detail="the brokers' socket isn't mounted (BROKERS_SOCKET)")
-            transport = state["brokers_transport"] = httpx.AsyncHTTPTransport(uds=sock)
+        """Ask the brokers something over their socket, with the dispatcher's key.
+
+        One client for the app's life: closing a client closes its transport,
+        so a client per call cut off any other call still in flight on the
+        shared socket pool (the dashboard's intermittent 502s on /proving)."""
+        client = state["brokers_client"]
+        if client is None:
+            transport = state["brokers_transport"]
+            if transport is None:
+                sock = os.environ.get("BROKERS_SOCKET", "")
+                if not sock or not os.path.exists(sock):
+                    raise HTTPException(status_code=503, detail="the brokers' socket isn't mounted (BROKERS_SOCKET)")
+                transport = state["brokers_transport"] = httpx.AsyncHTTPTransport(uds=sock)
+            client = state["brokers_client"] = httpx.AsyncClient(transport=transport, base_url="http://brokers", timeout=30)
         secret = state["broker_secret"] or os.environ.get("BROKER_SECRET", "")
         if not secret:
             raise HTTPException(status_code=503, detail="BROKER_SECRET isn't set")
         try:
-            async with httpx.AsyncClient(transport=transport, base_url="http://brokers", timeout=30) as client:
-                return await client.request(method, path, headers={
-                    "x-dispatcher-key": broker_tokens.dispatcher_key(secret), "content-type": "application/json"},
-                    **kwargs)
+            return await client.request(method, path, headers={
+                "x-dispatcher-key": broker_tokens.dispatcher_key(secret), "content-type": "application/json"},
+                **kwargs)
         except httpx.HTTPError as err:
             raise HTTPException(status_code=502, detail=f"the brokers didn't answer: {type(err).__name__}") from None
 
