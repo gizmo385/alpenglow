@@ -67,6 +67,7 @@ export function useSideRail(): SideRail {
   useLayoutEffect(() => {
     const probe = document.createElement("div");
     probe.setAttribute("aria-hidden", "true");
+    probe.dataset.sideRailProbe = "";
     probe.style.cssText =
       "position:fixed;top:0;left:0;width:0;height:0;visibility:hidden;pointer-events:none;" +
       "padding-left:env(safe-area-inset-left,0px);padding-right:env(safe-area-inset-right,0px);";
@@ -75,23 +76,58 @@ export function useSideRail(): SideRail {
     applyToRoot(first);
     setRail(first);
 
+    // iOS doesn't always say when the column changes: a cold launch can lay
+    // out once with the insets still 0, and coming back from the background
+    // or turning the phone can move the column without a resize event in
+    // the end state. So watch the probe itself: its padding *is* the insets,
+    // and a ResizeObserver on its border box fires whenever they change.
+    // The window events and the late re-reads are a backstop.
     let frame = 0;
+    const timers = new Set<number>();
+    const read = () => {
+      const next = measure(probe);
+      setRail((prev) =>
+        prev?.side === next?.side && prev?.width === next?.width ? prev : next,
+      );
+    };
     const update = () => {
       cancelAnimationFrame(frame);
-      // Insets settle a frame after a rotation or fold, so read on the next one.
-      frame = requestAnimationFrame(() => {
-        const next = measure(probe);
-        setRail((prev) =>
-          prev?.side === next?.side && prev?.width === next?.width ? prev : next,
-        );
-      });
+      frame = requestAnimationFrame(read);
+      for (const ms of [150, 500, 1200]) {
+        const t = window.setTimeout(() => {
+          timers.delete(t);
+          read();
+        }, ms);
+        timers.add(t);
+      }
     };
+    const onVisible = () => {
+      if (document.visibilityState === "visible") update();
+    };
+
+    const ro = new ResizeObserver(() => {
+      cancelAnimationFrame(frame);
+      frame = requestAnimationFrame(read);
+    });
+    ro.observe(probe, { box: "border-box" });
+    const orient = window.screen?.orientation;
     window.addEventListener("resize", update);
     window.addEventListener("orientationchange", update);
+    window.addEventListener("pageshow", update);
+    document.addEventListener("visibilitychange", onVisible);
+    window.visualViewport?.addEventListener("resize", update);
+    orient?.addEventListener("change", update);
+    update();
     return () => {
+      ro.disconnect();
       cancelAnimationFrame(frame);
+      timers.forEach((t) => window.clearTimeout(t));
       window.removeEventListener("resize", update);
       window.removeEventListener("orientationchange", update);
+      window.removeEventListener("pageshow", update);
+      document.removeEventListener("visibilitychange", onVisible);
+      window.visualViewport?.removeEventListener("resize", update);
+      orient?.removeEventListener("change", update);
       probe.remove();
     };
   }, []);
