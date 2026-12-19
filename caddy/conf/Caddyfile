@@ -118,7 +118,9 @@ http://:9180 {
 *.proving.acbc.house {
 	log
 	reverse_proxy unix//run/proving-ingress/http.sock {
-		header_down Set-Cookie "(?i);\s*domain=[^;]*" ""
+		# The replacement can't be empty: Caddy then reads this as `set` and
+		# every cookie becomes the regex itself. `;` leaves an empty attribute.
+		header_down Set-Cookie "(?i);\s*domain=[^;]*" ";"
 	}
 }
 
