@@ -59,7 +59,7 @@ import { Card } from "../components";
 import { relativeAgo } from "../lib/format";
 import { Markdown } from "../lib/markdown";
 import { Diff, parseDiff } from "./agents/Diff";
-import { AgentIcon, RunStatusPill, Trigger, Verdict, agentTitle, cost, took, triggerOf } from "./agents/bits";
+import { AgentIcon, AgentLink, RunStatusPill, Trigger, Verdict, agentTitle, cost, took, triggerOf } from "./agents/bits";
 import styles from "./agents/agents.module.css";
 import views from "./views.module.css";
 
@@ -1583,7 +1583,7 @@ export function AgentRun() {
               {run.title || agentTitle(run.profile)} <span className={styles.runIdBig}>{run.id}</span>
             </h1>
             <p className={views.pageSub}>
-              {agentTitle(run.profile)} agent · {meta.join(" · ")}
+              <AgentLink name={run.profile}>{agentTitle(run.profile)} agent</AgentLink> · {meta.join(" · ")}
             </p>
           </div>
         </div>
@@ -1647,7 +1647,7 @@ export function AgentRun() {
                 <Trigger {...triggerOf(run)} />
               </div>
               <div className={`${styles.chainItem} ${styles.chainHere}`}>
-                {agentTitle(run.profile)} run {run.id}
+                <AgentLink name={run.profile} /> run {run.id}
               </div>
             </div>
             <dl className={styles.kv}>
@@ -1714,7 +1714,9 @@ export function AgentRun() {
 
           <Card className={styles.sideCard}>
             <div className="card-kicker">Defined in</div>
-            <code className={styles.toolArg}>claude-dispatcher/agents/{run.profile}/</code>
+            <AgentLink name={run.profile}>
+              <code className={styles.toolArg}>claude-dispatcher/agents/{run.profile}/</code>
+            </AgentLink>
             <p className={styles.sideNote}>agent.yaml and prompt.md. Changing them is a reviewed change in git.</p>
           </Card>
         </aside>

@@ -7,7 +7,7 @@ import { PencilSimpleIcon, PlayIcon } from "@phosphor-icons/react";
 import type { AgentInfo } from "../../api/types";
 import { Button, Card } from "../../components";
 import { relativeAgo } from "../../lib/format";
-import { AgentIcon, RunStatusPill, agentTitle, cost } from "./bits";
+import { AgentIcon, AgentLink, RunStatusPill, agentTitle, cost } from "./bits";
 import styles from "./list.module.css";
 
 function startsFrom(a: AgentInfo): string {
@@ -41,7 +41,9 @@ export function AgentList({ agents, onRun }: { agents: AgentInfo[]; onRun: (name
             <div className={styles.agent}>
               <AgentIcon name={a.name} size={16} />
               <div className={styles.text}>
-                <div className={styles.name}>{agentTitle(a.name)}</div>
+                <div className={styles.name}>
+                  <AgentLink name={a.name} quiet />
+                </div>
                 <div className={styles.desc} title={a.description}>{a.description}</div>
               </div>
             </div>

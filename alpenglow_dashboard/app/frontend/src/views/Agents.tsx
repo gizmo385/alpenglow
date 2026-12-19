@@ -32,6 +32,7 @@ import { Button, Card } from "../components";
 import { relativeAgo } from "../lib/format";
 import {
   AgentIcon,
+  AgentLink,
   RunStatusPill,
   Trigger,
   Verdict,
@@ -64,7 +65,7 @@ function RunRow({ run, agent, inner }: { run: AgentRun; agent: AgentInfo | undef
       </td>
       <td className={styles.colAgent}>
         <span className={styles.runAgent}>
-          <AgentIcon name={run.profile} size={14} /> {agentTitle(run.profile)}
+          <AgentIcon name={run.profile} size={14} /> <AgentLink name={run.profile} quiet />
         </span>
       </td>
       <td className={styles.runInput} title={run.title || undefined}>
@@ -152,7 +153,7 @@ function ConversationRows({ runs, agent }: { runs: AgentRun[]; agent: AgentInfo 
         </td>
         <td className={styles.colAgent}>
           <span className={styles.runAgent}>
-            <AgentIcon name={latest.profile} size={14} /> {agentTitle(latest.profile)}
+            <AgentIcon name={latest.profile} size={14} /> <AgentLink name={latest.profile} quiet />
           </span>
         </td>
         <td className={styles.runInput}>

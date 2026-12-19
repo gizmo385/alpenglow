@@ -1,5 +1,7 @@
 /* Small shared pieces for the Agents pages. */
 
+import type { ReactNode } from "react";
+import { Link } from "react-router-dom";
 import type { Icon as PhosphorIcon } from "@phosphor-icons/react";
 import {
   ArrowsClockwiseIcon,
@@ -36,6 +38,31 @@ export function AgentIcon({ name, size = 18 }: { name: string; size?: number }) 
 /** "security" → "Security". Agent names are folder names under agents/. */
 export function agentTitle(name: string): string {
   return name ? name[0].toUpperCase() + name.slice(1).replace(/[-_]/g, " ") : name;
+}
+
+/** An agent's name as a link to its page in the agent editor. Quiet keeps the
+ * surrounding text's color until hovered, for names in lists and tables. A
+ * click doesn't reach a clickable row it sits in. */
+export function AgentLink({
+  name,
+  quiet,
+  children,
+}: {
+  name: string;
+  quiet?: boolean;
+  children?: ReactNode;
+}) {
+  return (
+    <Link
+      to={`/agents/${name}/edit`}
+      className={quiet ? styles.agentLinkQuiet : undefined}
+      title={`Open ${agentTitle(name)} in the agent editor`}
+      onClick={(e) => e.stopPropagation()}
+      onKeyDown={(e) => e.stopPropagation()}
+    >
+      {children ?? agentTitle(name)}
+    </Link>
+  );
 }
 
 /** "vikunja.task.created" → how it started, for a run row. */
