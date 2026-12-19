@@ -112,7 +112,8 @@ services:
       CLICKHOUSE_SKIP_USER_SETUP: "1"
       CLICKHOUSE_CONFIG: /etc/clickhouse-server/config-0-0.yaml
     healthcheck:
-      test: ["CMD", "wget", "--spider", "-q", "http://localhost:8123/ping"]
+      # 26.12's default image is FROM scratch: no wget or shell.
+      test: ["CMD", "clickhouse", "client", "--query", "SELECT 1"]
       interval: 30s
       timeout: 10s
       retries: 3
@@ -128,11 +129,11 @@ services:
   # One-shot: fetches SigNoz's histogramQuantile UDF (clickhouse/functions.yaml)
   # into the user-scripts volume.
   signoz-telemetrystore-clickhouse-user-scripts:
-    image: clickhouse/clickhouse-server:26.11.24@sha256:ed6637bcf984284c9f19dd9ca90e4414934eac7fa7ff0549f324603bcb2d1e19
+    image: alpine:3.23@sha256:469c9ea410b9215eaee7976ba6c0639039b444be8e5d638f7abbada189971eb2
     container_name: signoz-telemetrystore-clickhouse-user-scripts
     restart: on-failure
     command:
-      - bash
+      - sh
       - -c
       - |-
         version="v0.0.1"

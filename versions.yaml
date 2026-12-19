@@ -312,3 +312,6 @@ images:
   ghcr.io/futo-org/backups/standalone:
     tag: v1.42.1
     digest: sha256:299700e8fb62a279327c419aa0442d8a905c60cd704f6a7f6611ba7b68b24690
+  alpine:
+    tag: '3.23'
+    digest: sha256:469c9ea410b9215eaee7976ba6c0639039b444be8e5d638f7abbada189971eb2
