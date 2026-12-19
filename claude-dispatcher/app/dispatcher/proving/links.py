@@ -51,15 +51,12 @@ STACK = re.compile(r"[a-z][a-z0-9]*(?:-[a-z0-9]+)*")
 # Docker proxies, the dispatcher).
 RELAY_NETWORK = "caddy"
 
-# Compose projects (service folders) whose containers are never linked,
-# whoever asks and whoever answers: the edge, logins, the dashboard (which
-# can change the server), the firewall's brain, the backups, the LAN's DNS
-# and the logs of everything.
-NEVER = frozenset({"caddy", "keycloak", "alpenglow_dashboard", "crowdsec", "kopia", "pihole", "signoz",
-                   "docker-proxy", "postgres", "redis", "claude-dispatcher"})
-
-# At most this many links (waiting or allowed) for one stack.
-MAX_PER_STACK = 3
+# Which compose projects (service folders) are never linked, and how many
+# links one stack may have, are in the proving rules (rules.py,
+# proving/rules.yaml): ``never`` and ``max_per_stack`` under ``links``. The
+# defaults keep out the edge, logins, the dashboard (which can change the
+# server), the firewall's brain, the backups, the LAN's DNS, the logs of
+# everything and the databases.
 
 # Where the forwarders find their stack's sockets, on the server and inside
 # a forwarder.

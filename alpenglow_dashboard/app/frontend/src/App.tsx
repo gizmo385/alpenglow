@@ -39,6 +39,7 @@ export default function App() {
               <Route path="security" element={<Security />} />
               <Route path="agents" element={<Agents />} />
               <Route path="proving" element={<Proving />} />
+              <Route path="proving/rules" element={<Navigate to="/proving?tab=limits" replace />} />
               <Route path="proving/:name" element={<ProvingStack />} />
               <Route path="agents/runs/:id" element={<AgentRun />} />
               <Route path="agents/:name/edit" element={

@@ -16,6 +16,7 @@ from fastapi.testclient import TestClient
 from dispatcher.brokers import proving, server, tokens
 from dispatcher.brokers.proving_links import Links, target_info, view
 from dispatcher.proving import links as L
+from dispatcher.proving import rules as rules_mod
 from dispatcher.proving import spec
 from dispatcher.proving.links import Link, parse_subject, read_list, write_list
 from dispatcher.proving.relay import Relay
@@ -309,7 +310,7 @@ def test_which_containers_a_link_may_reach():
     # Whatever it's called, a container of one of those projects is never linked.
     with pytest.raises(ProvingError, match="never linked"):
         target_info("innocent", [container("innocent", "caddy")])
-    assert {"caddy", "keycloak", "alpenglow_dashboard", "crowdsec", "kopia", "pihole", "signoz"} <= L.NEVER
+    assert {"caddy", "keycloak", "alpenglow_dashboard", "crowdsec", "kopia", "pihole", "signoz"} <= set(rules_mod.DEFAULT.never_link)
 
 
 @pytest.fixture

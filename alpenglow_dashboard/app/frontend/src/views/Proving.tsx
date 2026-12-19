@@ -3,7 +3,9 @@
  *
  *   /proving           every stack, the daemon's health, and the stacks taken
  *                      down whose files are still kept
- *   /proving/:name     one stack: Services, Files, Controls, Logs, Activity
+ *   /proving/:name     one stack: Services, Files (editable), Settings, Logs, Activity
+ *   /proving?tab=      the limits every stack runs under: Limits and
+ *                      History tabs beside Stacks (ProvingRules.tsx)
  *
  * Data: GET /api/proving (10s) and /api/proving/stacks/:name (5s), passed
  * through the claude-dispatcher to its brokers, who hold the proving daemon.
@@ -42,7 +44,6 @@ import type {
   ProvingEvent,
   ProvingFile,
   ProvingFiles,
-  ProvingLink,
   ProvingPast,
   ProvingService,
   ProvingStack as Stack,
@@ -55,6 +56,8 @@ import { download, makeZip } from "../lib/zip";
 import { useToast } from "../store/toast";
 import { AgentLink } from "./agents/bits";
 import css from "./proving/proving.module.css";
+import { SettingsTab } from "./proving/Settings";
+import { ProvingPage } from "./ProvingRules";
 import views from "./views.module.css";
 
 type Action = "restart" | "extend" | "down" | "run-again" | "delete";
@@ -432,19 +435,11 @@ export function Proving() {
 
   if (!data) {
     return (
-      <div className={`${views.page} ${views.wide}`}>
-        <h1>Proving</h1>
-        <p className={views.pageSub}>{error ? `Couldn't load proving stacks: ${errText(error, "")}` : "Loading…"}</p>
-      </div>
+      <ProvingPage stacksSub={error ? `Couldn't load proving stacks: ${errText(error, "")}` : "Loading…"} stacks={null} />
     );
   }
   if (!data.enabled) {
-    return (
-      <div className={`${views.page} ${views.wide}`}>
-        <h1>Proving</h1>
-        <p className={views.pageSub}>Not connected to the claude-dispatcher (CLAUDE_DISPATCHER_TOKEN isn't set).</p>
-      </div>
-    );
+    return <ProvingPage stacksSub="Not connected to the claude-dispatcher (CLAUDE_DISPATCHER_TOKEN isn't set)." stacks={null} />;
   }
   const agentCounts = Object.entries(data.limits).map(([agent, max]) => {
     const n = data.stacks.filter((s) => s.owner === `agent:${agent}`).length;
@@ -454,19 +449,14 @@ export function Proving() {
       </span>
     );
   });
+  const sub = (
+    <>
+      {data.stacks.length} stack{data.stacks.length === 1 ? "" : "s"} on the proving daemon
+      {agentCounts}
+    </>
+  );
   return (
-    <div className={`${views.page} ${views.wide}`}>
-      <div className={views.pageHead}>
-        <div>
-          <h1>Proving</h1>
-          <p className={views.pageSub}>
-            {data.stacks.length} stack{data.stacks.length === 1 ? "" : "s"} on the proving daemon
-            {agentCounts} · trials off the home network, gone after a
-            week
-          </p>
-        </div>
-      </div>
-
+    <ProvingPage stacksSub={sub} stacks={<>
       <DaemonCard daemon={data.daemon} reapedAt={data.reapedAt} reapError={data.reapError} stacks={data.stacks} />
 
       {data.stacks.length === 0 ? (
@@ -505,13 +495,13 @@ export function Proving() {
       )}
 
       {downing && <TakeDown stack={downing} onClose={() => setDowning(null)} onDone={refresh} />}
-    </div>
+    </>} />
   );
 }
 
 // ── one stack ────────────────────────────────────────────────────────────
 
-const TABS = ["services", "files", "controls", "logs", "activity"] as const;
+const TABS = ["services", "files", "settings", "logs", "activity"] as const;
 type Tab = (typeof TABS)[number];
 
 function ServicesTab({ stack, onLogs }: { stack: Stack; onLogs: (service: string) => void }) {
@@ -562,13 +552,22 @@ function ServicesTab({ stack, onLogs }: { stack: Stack; onLogs: (service: string
   );
 }
 
-function FilesTab({ name, ups }: { name: string; ups: { id: number; at: string }[] }) {
+function FilesTab({ name, ups, running, onDeployed }: {
+  name: string; ups: { id: number; at: string }[]; running: boolean; onDeployed: () => void;
+}) {
   const [params, setParams] = useSearchParams();
   const toast = useToast();
   const snapshot = params.get("snapshot") ? Number(params.get("snapshot")) : null;
   const [snap, setSnap] = useState<ProvingFiles | null>(null);
   const [err, setErr] = useState<string | null>(null);
   const [file, setFile] = useState<string | null>(params.get("file"));
+  // Edits to the latest up's files, by path; a new file is one the up didn't have.
+  const [edits, setEdits] = useState<Record<string, string>>({});
+  const [naming, setNaming] = useState<string | null>(null);
+  const [deploying, setDeploying] = useState(false);
+  const latest = snapshot == null || snapshot === ups[0]?.id;
+  const editable = running && latest;
+  useEffect(() => setEdits({}), [name, snapshot, ups[0]?.id]);
   useEffect(() => {
     let live = true;
     setErr(null);
@@ -583,17 +582,51 @@ function FilesTab({ name, ups }: { name: string; ups: { id: number; at: string }
 
   const ordered = useMemo(() => {
     // compose.yaml first, then the rest by path.
-    const files = snap?.files ?? [];
+    const kept = snap?.files ?? [];
+    const added = Object.keys(edits)
+      .filter((p) => !kept.some((f) => f.path === p))
+      .map((p) => ({ path: p, size: 0, text: "" }) as ProvingFile);
+    const files = [...kept, ...added];
     return [...files].sort((a, b) =>
       a.path === "compose.yaml" ? -1 : b.path === "compose.yaml" ? 1 : a.path.localeCompare(b.path),
     );
-  }, [snap]);
+  }, [snap, edits]);
   if (err) return <p className={css.warn}>{err}</p>;
   if (!snap) return <p className={css.dim}>Loading…</p>;
   const shown: ProvingFile | undefined = ordered.find((f) => f.path === file) ?? ordered[0];
   const total = snap.files.reduce((n, f) => n + f.size, 0);
+  const changed = ordered.filter((f) => edits[f.path] != null && edits[f.path] !== (f.text ?? ""));
+  const notText = snap.files.filter((f) => f.text == null);
+  async function deploy() {
+    setDeploying(true);
+    try {
+      const files = Object.fromEntries(ordered.map((f) => [f.path, edits[f.path] ?? f.text ?? ""]));
+      const r = await api.provingDeploy(name, files);
+      toast(r.detail ?? `Deploying ${name}`);
+      setEdits({});
+      setParams({ tab: "files" });
+      onDeployed();
+    } catch (e) {
+      toast(errText(e, "Couldn't deploy"));
+    } finally {
+      setDeploying(false);
+    }
+  }
+  function addFile(path: string) {
+    const p = path.trim().replace(/^\/+/, "");
+    setNaming(null);
+    if (!p || ordered.some((f) => f.path === p)) return;
+    setEdits((x) => ({ ...x, [p]: "" }));
+    setFile(p);
+  }
   return (
     <div className={css.filesWrap}>
+      {changed.length > 0 && notText.length > 0 && (
+        <p className={css.warn}>
+          {notText.map((f) => f.path).join(", ")} {notText.length === 1 ? "isn't" : "aren't"} text, so this stack can't be
+          redeployed from here.
+        </p>
+      )}
       <Card className={css.tableCard}>
         <div className={css.filesHead}>
           <FolderIcon size={14} /> <b>{snap.files.length} files</b>
@@ -629,6 +662,17 @@ function FilesTab({ name, ups }: { name: string; ups: { id: number; at: string }
                 ))}
               </select>
             )}
+            {changed.length > 0 && (
+              <>
+                <Button variant="ghost" className={css.actBtn} disabled={deploying} onClick={() => setEdits({})}>
+                  Discard
+                </Button>
+                <Button variant="primary" className={css.actBtn} disabled={deploying || notText.length > 0} onClick={() => void deploy()}
+                  title={notText.length ? "Some files aren't text, so this stack can't be deployed from here" : undefined}>
+                  {deploying ? "Deploying…" : "Save and redeploy"}
+                </Button>
+              </>
+            )}
             <Button
               variant="ghost"
               className={css.actBtn}
@@ -642,17 +686,57 @@ function FilesTab({ name, ups }: { name: string; ups: { id: number; at: string }
           <ul className={css.tree}>
             {ordered.map((f) => (
               <li key={f.path} className={f.path === shown?.path ? css.treeOn : undefined} onClick={() => setFile(f.path)}>
-                <span className={css.mono}>{f.path}</span>
-                <span className={css.dim}>{formatBytes(f.size)}</span>
+                <span className={css.mono}>
+                  {f.path}
+                  {changed.includes(f) && <span className={css.edited}>{snap.files.includes(f) ? "edited" : "new"}</span>}
+                </span>
+                <span className={css.dim}>{formatBytes(edits[f.path] != null ? new Blob([edits[f.path]]).size : f.size)}</span>
+              </li>
+            ))}
+            {editable && (naming == null ? (
+              <li className={css.treeAdd} onClick={() => setNaming("")}>+ New file</li>
+            ) : (
+              <li className={css.newFile}>
+                <input className="input" autoFocus value={naming} placeholder="path/to/file" aria-label="New file's path"
+                  onChange={(e) => setNaming(e.target.value)}
+                  onKeyDown={(e) => {
+                    if (e.key === "Enter") addFile(naming);
+                    if (e.key === "Escape") setNaming(null);
+                  }} />
+                <Button variant="ghost" className={css.actBtn} onClick={() => addFile(naming)}>Add</Button>
               </li>
             ))}
           </ul>
-          {shown && <Code file={shown} />}
+          {shown && (editable && shown.text != null ? (
+            <div className={css.codePane}>
+              <div className={css.codeName}>
+                {shown.path} <span className={css.dim}>{languageOf(shown.path) ?? "text"}</span>
+                {edits[shown.path] != null && edits[shown.path] !== shown.text && (
+                  <button type="button" className={css.textBtn} onClick={() => setEdits(({ [shown.path]: _, ...rest }) => rest)}>
+                    Undo changes
+                  </button>
+                )}
+              </div>
+              <textarea className={css.editArea} spellCheck={false} aria-label={`Edit ${shown.path}`}
+                value={edits[shown.path] ?? shown.text}
+                rows={Math.min(40, Math.max(18, (edits[shown.path] ?? shown.text).split("\n").length + 2))}
+                onChange={(e) => setEdits((x) => ({ ...x, [shown.path]: e.target.value }))}
+                onKeyDown={(e) => {
+                  if (e.key !== "Tab") return;
+                  e.preventDefault();
+                  const t = e.currentTarget;
+                  const at = t.selectionStart;
+                  const v = t.value.slice(0, at) + "  " + t.value.slice(t.selectionEnd);
+                  setEdits((x) => ({ ...x, [shown.path]: v }));
+                  requestAnimationFrame(() => t.setSelectionRange(at + 2, at + 2));
+                }} />
+            </div>
+          ) : (
+            <Code file={shown} />
+          ))}
         </div>
       </Card>
-      <p className={css.dim}>
-        Kept from every up, so this is exactly what was started. A stack's files stay 30 days after it's taken down.
-      </p>
+      {!editable && running && <p className={css.dim}>An earlier up. Only the latest one can be edited.</p>}
     </div>
   );
 }
@@ -712,171 +796,6 @@ function Code({ file }: { file: ProvingFile }) {
         <code className={css.codeText} dangerouslySetInnerHTML={{ __html: highlight(file.text, lang) }} />
       </pre>
     </div>
-  );
-}
-
-type Control = { name: string; state: string; tone: "ok" | "open" | "fixed"; detail: string; enforced: string };
-
-function controlsOf(stack: Stack, links: ProvingLink[] = []): Control[] {
-  const open = links.filter((l) => l.state === "allowed");
-  const mem = Math.max(0, ...stack.services.map((s) => s.memory ?? 0));
-  const cpus = Math.max(0, ...stack.services.map((s) => s.cpus ?? 0));
-  const sites = stack.urls.map((u) => u.replace("https://", "")).join(", ") || "No site";
-  return [
-    { name: "Internet", state: "Open", tone: "open", detail: "Anything outside the home network, except outgoing mail ports.", enforced: "Host firewall on the proving user" },
-    { name: "Home network, Tailnet, the server", state: "Blocked", tone: "ok", detail: "LAN, Tailnet devices, the server's own ports and the real services' containers.", enforced: "Host firewall" },
-    open.length
-      ? { name: "Real services", state: `${open.length} linked`, tone: "open", detail: `${open.map((l) => `${l.detail.target}:${l.detail.port}`).join(", ")}, because a person allowed it. Straight to that port, not through Caddy. See Links below.`, enforced: "Link relay, one socket per link" }
-      : { name: "Real services", state: "Blocked", tone: "ok", detail: "None, unless a person allows a link to one port of one service. See Links below.", enforced: "Host firewall, no shared networks" },
-    { name: "Other stacks", state: "Blocked", tone: "ok", detail: "Its own network only; it can't see or claim another stack's address.", enforced: "Proving daemon networks" },
-    { name: "Reachable from", state: "Tailnet only", tone: "ok", detail: `${sites}, through the main Caddy; never from the internet.`, enforced: "Main Caddy and the proving ingress" },
-    { name: "Browser", state: "Contained", tone: "ok", detail: "Real services refuse requests from its pages (Origin check); its cookies stay on its own hostname.", enforced: "Main Caddy" },
-    { name: "Limits", state: `${mem ? formatBytes(mem, 0) : "?"} · ${cpus || "?"} CPU`, tone: "fixed", detail: "At most, per service. 512 processes, 30 MB of logs, no swap, no-new-privileges, fewer capabilities.", enforced: "Proving daemon (cgroups)" },
-    { name: "Images", state: "Checked", tone: "ok", detail: "No caddy or proving labels, under 4 GB; containers run the exact image checked.", enforced: "Runner, at every up" },
-    { name: "Expiry", state: dateText(stack.expires), tone: "fixed", detail: "Taken down with its volumes and images after this. +7 days moves it, up to 30 days from now.", enforced: "Reaper, every 10 minutes" },
-  ];
-}
-
-const TONE: Record<Control["tone"], string> = { ok: css.tOk, open: css.tOpen, fixed: css.tFixed };
-
-const LINK_STATE: Record<string, { label: string; cls: string }> = {
-  waiting: { label: "Waiting for you", cls: "tAsk" },
-  allowed: { label: "Allowed", cls: "tOpen" },
-  blocked: { label: "Blocked", cls: "tOk" },
-};
-
-/** A stack's links to real services: the ones an agent asked for and is
- *  waiting on, the ones allowed (with Revoke), and the ones kept blocked. */
-function LinksCard({ links, onChange }: { links: ProvingLink[]; onChange: () => void }) {
-  const [busy, setBusy] = useState<number | null>(null);
-  const toast = useToast();
-  const answer = async (link: ProvingLink, allow: boolean) => {
-    setBusy(link.id);
-    try {
-      const res = await api.provingLinkAnswer(link.id, allow);
-      toast(res.detail ?? (allow ? "Linked." : "Blocked."));
-    } catch (e) {
-      toast(errText(e, "That didn't go through."));
-    } finally {
-      setBusy(null);
-      onChange();
-    }
-  };
-  return (
-    <>
-      <h3 className={css.ctlHead}>Links to real services</h3>
-      <p className={css.ctlIntro}>
-        A link lets this stack open connections to one port of one real service, for trying an integration. Agents
-        can ask for one; only you can allow it. It goes straight to that port, not through Caddy, and ends when the
-        stack is taken down.
-      </p>
-      {links.length === 0 ? (
-        <p className={css.dim}>
-          None. From the server: <code>sudo proving/proving link NAME CONTAINER:PORT</code>
-        </p>
-      ) : (
-        <Card className={css.tableCard}>
-          <table className={css.table}>
-            <thead>
-              <tr>
-                <th>Real service</th>
-                <th>State</th>
-                <th>Asked by</th>
-                <th>The stack connects to</th>
-                <th />
-              </tr>
-            </thead>
-            <tbody>
-              {links.map((l) => {
-                const st = LINK_STATE[l.state] ?? { label: l.state, cls: "tFixed" };
-                return (
-                  <tr key={l.id}>
-                    <td>
-                      <b>
-                        {l.detail.target}:{l.detail.port}
-                      </b>
-                      {l.detail.guarded && (
-                        <div className={css.linkWarn}>
-                          <WarningIcon size={12} /> Caddy puts a login in front of this service. A link goes around
-                          it.
-                        </div>
-                      )}
-                    </td>
-                    <td>
-                      <span className={`${css.tone} ${css[st.cls]}`}>{st.label}</span>
-                      {l.by && <div className={css.dim}>by {l.by}</div>}
-                    </td>
-                    <td className={css.ctlDetail}>
-                      <Owner owner={l.detail.requestedBy} runId={l.detail.runId} />
-                      {l.detail.reason && <div className={css.dim}>“{l.detail.reason}”</div>}
-                    </td>
-                    <td>
-                      <code>{l.detail.address}</code>
-                    </td>
-                    <td className={css.linkBtns}>
-                      {l.state === "allowed" ? (
-                        <Button variant="secondary" disabled={busy !== null} onClick={() => void answer(l, false)}>
-                          Revoke
-                        </Button>
-                      ) : (
-                        <>
-                          {l.state === "waiting" && (
-                            <Button variant="secondary" disabled={busy !== null} onClick={() => void answer(l, false)}>
-                              Keep blocked
-                            </Button>
-                          )}
-                          <Button variant="primary" disabled={busy !== null} onClick={() => void answer(l, true)}>
-                            {busy === l.id ? "Allowing…" : "Allow"}
-                          </Button>
-                        </>
-                      )}
-                    </td>
-                  </tr>
-                );
-              })}
-            </tbody>
-          </table>
-        </Card>
-      )}
-    </>
-  );
-}
-
-function ControlsTab({ stack, links, onChange }: { stack: Stack; links: ProvingLink[]; onChange: () => void }) {
-  return (
-    <>
-      <p className={css.ctlIntro}>
-        What this stack can reach, who can reach it, and what holds it in. These are the proving ground's rules, the
-        same for every stack; a link is the one thing you can open, per stack.
-      </p>
-      <Card className={css.tableCard}>
-        <table className={css.table}>
-          <thead>
-            <tr>
-              <th>Control</th>
-              <th>State</th>
-              <th>What it means</th>
-              <th>Enforced by</th>
-            </tr>
-          </thead>
-          <tbody>
-            {controlsOf(stack, links).map((c) => (
-              <tr key={c.name}>
-                <td>
-                  <b>{c.name}</b>
-                </td>
-                <td>
-                  <span className={`${css.tone} ${TONE[c.tone]}`}>{c.state}</span>
-                </td>
-                <td className={css.ctlDetail}>{c.detail}</td>
-                <td className={css.dim}>{c.enforced}</td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
-      </Card>
-      <LinksCard links={links} onChange={onChange} />
-    </>
   );
 }
 
@@ -1069,12 +988,12 @@ export function ProvingStack() {
         </p>
       )}
       {stack?.lastUp && <p className={css.warn}>Last up: {stack.lastUp}</p>}
-      {stack && (data.links ?? []).some((l) => l.state === "waiting") && tab !== "controls" && (
+      {stack && (data.links ?? []).some((l) => l.state === "waiting") && tab !== "settings" && (
         <p className={css.warn}>
           <WarningIcon size={14} />
           <span>
             It asked to reach a real service and is waiting for your answer.{" "}
-            <Link to={`/proving/${name}?tab=controls`}>See Controls</Link>
+            <Link to={`/proving/${name}?tab=settings`}>See Settings</Link>
           </span>
         </p>
       )}
@@ -1090,11 +1009,11 @@ export function ProvingStack() {
       {tab === "services" && stack && <ServicesTab stack={stack} onLogs={(service) => setParams({ tab: "logs", service })} />}
       {tab === "files" &&
         (data.ups.length > 0 ? (
-          <FilesTab name={name} ups={data.ups} />
+          <FilesTab name={name} ups={data.ups} running={!!stack && !stack.working} onDeployed={refresh} />
         ) : (
           <p className={css.dim}>No files are kept for this stack. Stacks started before files were kept have none.</p>
         ))}
-      {tab === "controls" && stack && <ControlsTab stack={stack} links={data.links ?? []} onChange={refresh} />}
+      {tab === "settings" && stack && <SettingsTab stack={stack} links={data.links ?? []} onChange={refresh} />}
       {tab === "logs" && stack && <LogsTab stack={stack} />}
       {tab === "activity" && <ActivityTab events={data.events} />}
 
