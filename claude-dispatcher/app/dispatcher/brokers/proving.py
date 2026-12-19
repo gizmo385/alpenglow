@@ -25,9 +25,10 @@ import threading
 import time
 
 from ..config import Profile, ProvingGrant
+from ..proving import rules as rules_mod
 from ..proving import spec
-from ..proving.runner import ProvingError, Runner, Settings, connect
-from .proving_links import Links
+from ..proving.runner import ProvingError, Runner, Settings, connect, effective_expiry
+from .proving_links import Links, linkable, main_containers
 from .proving_log import ProvingLog, decode_files
 
 log = logging.getLogger("brokers.proving")
@@ -172,7 +173,7 @@ def tools(Tool, ToolError, get_runner=runner, up_wait: float = UP_WAIT_SECONDS, 
         def work():
             try:
                 result["text"] = r.up(plan, files, owner(profile), g.ttl_days * 86400, g.max_stacks,
-                                      links=get_links().allowed(name))
+                                      links=get_links().allowed(name), limits=get_log().limits(name))
                 get_log().up(name, owner(profile), owner(profile), run_id, files, result["text"])
             except ProvingError as err:
                 result["error"] = str(err)
@@ -313,8 +314,9 @@ def tools(Tool, ToolError, get_runner=runner, up_wait: float = UP_WAIT_SECONDS, 
 # person is "dashboard" to the runner, which may manage every stack, and is
 # named in the history.
 
-EXTEND_DAYS = 7
-MAX_DAYS_AHEAD = 30
+# How far +N days moves an expiry, and how far ahead one may be: the proving
+# rules' extend_days and max_days (rules.py).
+MAX_DEPLOY_FILES_BYTES = 8 * 1024 * 1024
 
 
 class Admin:
@@ -397,16 +399,18 @@ class Admin:
         self.get_links().sync_quietly()
         return f"Deleted what was kept of {name}."
 
-    def extend(self, name: str, who: str, days: int = EXTEND_DAYS) -> int:
+    def extend(self, name: str, who: str, days: int | None = None) -> int:
         r, plog = self.get_runner(), self.get_log()
+        rules = rules_mod.current()
+        days = days or rules.extend_days
         stack = r.stacks().get(name)
         if stack is None:
             raise ProvingError(f"there's no proving stack called {name}")
         now = self.now()
-        current = max(stack["expires"], plog.expiry().get(name, 0))
-        until = int(min(max(current, now) + days * 86400, now + MAX_DAYS_AHEAD * 86400))
+        current = effective_expiry(stack["expires"], plog.expiry().get(name))
+        until = int(min(max(current, now) + days * 86400, now + rules.max_days * 86400))
         if until <= current:
-            raise ProvingError(f"{name} already runs {MAX_DAYS_AHEAD} days from now, the most it may")
+            raise ProvingError(f"{name} already runs {rules.max_days} days from now, the most it may")
         plog.extend(name, until, who)
         plog.event(name, who, "extend", f"Expiry moved to {time.strftime('%Y-%m-%d %H:%M UTC', time.gmtime(until))}.")
         return until
@@ -428,7 +432,7 @@ class Admin:
         except spec.SpecError as err:
             raise ProvingError("Can't run this as a proving stack: " + "; ".join(err.problems)) from err
         stack_owner = snap["owner"]
-        max_stacks, ttl_days = None, EXTEND_DAYS
+        max_stacks, ttl_days = None, rules_mod.current().lifetime_days
         if stack_owner.startswith("agent:"):
             profile = self.cfg.profiles.get(stack_owner.removeprefix("agent:"))
             grant = profile.brokers.proving if profile else None
@@ -440,7 +444,7 @@ class Admin:
         def work():
             try:
                 text = r.up(plan, files, stack_owner, ttl_days * 86400, max_stacks,
-                            links=self.get_links().allowed(name))
+                            links=self.get_links().allowed(name), limits=plog.limits(name))
                 plog.up(name, stack_owner, who, snap.get("run_id"), files, "Run again from kept files.\n" + text)
                 self.starting.pop(name, None)
             except Exception as err:
@@ -452,3 +456,112 @@ class Admin:
 
         threading.Thread(target=work, name=f"proving-again-{name}", daemon=True).start()
         return f"Starting {name} again from its files."
+
+    # ── the Settings and Files tabs, and the Proving rules page ─────────
+
+    def rules(self) -> dict:
+        """The rules in force, the defaults, why the file isn't in force if
+        it isn't, and each agent's own share (from its grant)."""
+        return {"rules": rules_mod.current().to_json(), "defaults": rules_mod.DEFAULT.to_json(),
+                "error": rules_mod.load_error(),
+                "grants": {p.name: {"max_stacks": p.brokers.proving.max_stacks, "ttl_days": p.brokers.proving.ttl_days}
+                           for p in self.cfg.profiles.values() if p.brokers.proving is not None}}
+
+    @staticmethod
+    def validate_rules(text: str) -> dict:
+        """Whether a proposed rules file would load, with the same loader."""
+        try:
+            return {"ok": True, "rules": rules_mod.parse(text).to_json(), "problems": []}
+        except rules_mod.RulesError as err:
+            return {"ok": False, "rules": None, "problems": err.problems}
+
+    def set_expiry(self, name: str, until: int, who: str) -> int:
+        """Take a stack down at ``until`` (unix seconds): sooner or later
+        than now, up to the rules' max_days ahead."""
+        r, plog = self.get_runner(), self.get_log()
+        if name not in r.stacks():
+            raise ProvingError(f"there's no proving stack called {name}")
+        now = self.now()
+        most = rules_mod.current().max_days
+        if until < now + 600:
+            raise ProvingError("pick a time at least 10 minutes from now (Take down removes it at once)")
+        if until > now + most * 86400 + 3600:
+            raise ProvingError(f"a stack may run at most {most} days from now")
+        until = int(min(until, now + most * 86400))
+        plog.extend(name, until, who)
+        plog.event(name, who, "expiry", f"Expiry set to {time.strftime('%Y-%m-%d %H:%M UTC', time.gmtime(until))}.")
+        return until
+
+    def set_limits(self, name: str, services: dict, who: str) -> list[str]:
+        """Change services' memory and CPUs now, and keep them for later ups."""
+        r, plog = self.get_runner(), self.get_log()
+        done = []
+        for service, want in services.items():
+            if not isinstance(service, str) or not isinstance(want, dict):
+                raise ProvingError("limits: {service: {memory, cpus}}")
+            memory, cpus = want.get("memory"), want.get("cpus")
+            if isinstance(memory, bool) or not isinstance(memory, int):
+                raise ProvingError(f"{service}: memory must be a number of bytes")
+            if isinstance(cpus, bool) or not isinstance(cpus, (int, float)):
+                raise ProvingError(f"{service}: cpus must be a number")
+            text = r.set_limits(name, service, memory, float(cpus), "dashboard")
+            plog.set_limits(name, service, memory, float(cpus), who)
+            plog.event(name, who, "limits", text)
+            done.append(text)
+        return done
+
+    def linkable(self, name: str) -> list[dict]:
+        """Real services this stack could be linked to, for the picker."""
+        if name not in self.get_runner().stacks():
+            raise ProvingError(f"there's no proving stack called {name}")
+        return linkable(main_containers())
+
+    def add_link(self, name: str, target: str, port, who: str) -> str:
+        """A person links a stack to a real service from the Settings tab:
+        allowed and connected at once, like `proving link` on the server."""
+        if len(self.get_log().links(name)) >= rules_mod.current().max_links and not any(
+                (r["target"], r["port"]) == (target, port) for r in self.get_log().links(name)):
+            raise ProvingError(f"{name} already has {rules_mod.current().max_links} links, the most the rules allow")
+        return self.get_links().grant(name, target, port, who)
+
+    def deploy(self, name: str, raw: dict, who: str) -> str:
+        """Up a running stack again with edited files (the Files tab), as the
+        stack's owner, keeping its expiry and its links. Returns at once;
+        the stack page shows how it goes."""
+        r, plog = self.get_runner(), self.get_log()
+        stack = r.stacks().get(name)
+        if stack is None:
+            raise ProvingError(f"there's no proving stack called {name}")
+        if name in r.busy or self.starting.get(name, "") is None:
+            raise ProvingError(f"{name} is being changed; try again in a minute")
+        if not isinstance(raw, dict) or not raw or not all(isinstance(k, str) and isinstance(v, str)
+                                                           for k, v in raw.items()):
+            raise ProvingError("files: each path to its text")
+        files = {k: v.encode() for k, v in raw.items()}
+        if sum(len(v) for v in files.values()) > MAX_DEPLOY_FILES_BYTES:
+            raise ProvingError("the files are too big to deploy from here")
+        try:
+            plan = spec.parse(name, files, r.settings.domain)
+        except spec.SpecError as err:
+            raise ProvingError("Can't run this as a proving stack: " + "; ".join(err.problems)) from err
+        now = self.now()
+        expires = effective_expiry(stack["expires"], plog.expiry().get(name))
+        ttl = max(int(expires - now), 600)
+        stack_owner = stack["owner"]
+        self.starting[name] = None
+
+        def work():
+            try:
+                text = r.up(plan, files, stack_owner, ttl, None, links=self.get_links().allowed(name),
+                            limits=plog.limits(name))
+                plog.up(name, stack_owner, who, None, files, "Deployed edited files from the dashboard.\n" + text)
+                self.starting.pop(name, None)
+            except Exception as err:
+                why = str(err) if isinstance(err, ProvingError) else f"{type(err).__name__}: {str(err)[:300]}"
+                if not isinstance(err, ProvingError):
+                    log.exception("deploy of %s failed", name)
+                self.starting[name] = why
+                plog.event(name, who, "failed", f"Deploy failed: {why}")
+
+        threading.Thread(target=work, name=f"proving-deploy-{name}", daemon=True).start()
+        return f"Deploying {name} with the edited files."

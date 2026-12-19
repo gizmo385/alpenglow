@@ -198,6 +198,18 @@ CREATE TABLE IF NOT EXISTS proving_links (
     UNIQUE (stack, target, port)
 );
 CREATE INDEX IF NOT EXISTS proving_links_run ON proving_links (run_id);
+-- A proving stack's services' memory and CPUs, set on the dashboard's
+-- Settings tab: applied to the running container and kept for later ups,
+-- until the stack is taken down.
+CREATE TABLE IF NOT EXISTS proving_limits (
+    stack   TEXT NOT NULL,
+    service TEXT NOT NULL,
+    memory  BIGINT,
+    cpus    DOUBLE PRECISION,
+    set_by  TEXT,
+    set_at  TIMESTAMPTZ NOT NULL,
+    PRIMARY KEY (stack, service)
+);
 -- Broker calls that wait for a person's yes (brokers/actions.py): what was
 -- asked, by which run, and what a person answered. ``args`` is what the card
 -- shows, credentials redacted; the real arguments never leave the brokers'
@@ -223,7 +235,8 @@ CREATE INDEX IF NOT EXISTS broker_actions_run ON broker_actions (run_id);
 DO $$
 BEGIN
     IF EXISTS (SELECT FROM pg_roles WHERE rolname = 'claude_brokers') THEN
-        GRANT SELECT, INSERT, UPDATE, DELETE ON proving_snapshots, proving_events, proving_expiry, proving_links
+        GRANT SELECT, INSERT, UPDATE, DELETE
+            ON proving_snapshots, proving_events, proving_expiry, proving_links, proving_limits
             TO claude_brokers;
         GRANT USAGE ON SEQUENCE proving_snapshots_id_seq, proving_events_id_seq, proving_links_id_seq
             TO claude_brokers;

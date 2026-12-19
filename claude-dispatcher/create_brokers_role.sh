@@ -39,8 +39,9 @@ GRANT CONNECT ON DATABASE claude_dispatcher TO claude_brokers;
 GRANT USAGE ON SCHEMA public TO claude_brokers;
 REVOKE ALL ON ALL TABLES IN SCHEMA public FROM claude_brokers;
 GRANT SELECT (id, status, profile) ON runs TO claude_brokers;
-GRANT SELECT, INSERT, UPDATE, DELETE ON proving_snapshots, proving_events, proving_expiry TO claude_brokers;
-GRANT USAGE ON SEQUENCE proving_snapshots_id_seq, proving_events_id_seq TO claude_brokers;
+GRANT SELECT, INSERT, UPDATE, DELETE ON proving_snapshots, proving_events, proving_expiry, proving_links, proving_limits
+  TO claude_brokers;
+GRANT USAGE ON SEQUENCE proving_snapshots_id_seq, proving_events_id_seq, proving_links_id_seq TO claude_brokers;
 GRANT SELECT, INSERT, UPDATE ON broker_actions TO claude_brokers;
 GRANT USAGE ON SEQUENCE broker_actions_id_seq TO claude_brokers;
 SQL

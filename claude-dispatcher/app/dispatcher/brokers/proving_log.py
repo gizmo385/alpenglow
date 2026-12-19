@@ -18,13 +18,18 @@ import datetime as dt
 import logging
 import threading
 
+from ..proving import rules as rules_mod
+
 log = logging.getLogger("brokers.proving_log")
 
-# How long the files of a stack that's gone are kept, and how many ups of
-# one stack.
-KEEP_DAYS = 30
+# How many ups of one stack are kept. How long the files of a stack that's
+# gone are kept is in the proving rules (keep_files_days).
 KEEP_UPS = 10
 MAX_FILE_BYTES = 512 * 1024
+
+
+def keep_days() -> int:
+    return rules_mod.current().keep_files_days
 
 
 def encode_files(files: dict[str, bytes]) -> list[dict]:
@@ -109,6 +114,7 @@ class ProvingLog:
     def gone(self, stack: str, who: str, action: str, detail: str = "") -> None:
         """Taken down (``down``) or expired (``expired``)."""
         self._try("an expiry", "DELETE FROM proving_expiry WHERE stack = %s", (stack,))
+        self._try("limits", "DELETE FROM proving_limits WHERE stack = %s", (stack,))
         self.event(stack, who, action, detail)
 
     def extend(self, stack: str, until: int, who: str) -> None:
@@ -116,23 +122,40 @@ class ProvingLog:
                   "ON CONFLICT (stack) DO UPDATE SET expires = EXCLUDED.expires, set_by = EXCLUDED.set_by, "
                   "set_at = EXCLUDED.set_at", (stack, until, who))
 
+    def set_limits(self, stack: str, service: str, memory: int, cpus: float, who: str) -> None:
+        self._run("INSERT INTO proving_limits (stack, service, memory, cpus, set_by, set_at) "
+                  "VALUES (%s, %s, %s, %s, %s, now()) ON CONFLICT (stack, service) DO UPDATE SET "
+                  "memory = EXCLUDED.memory, cpus = EXCLUDED.cpus, set_by = EXCLUDED.set_by, set_at = EXCLUDED.set_at",
+                  (stack, service, memory, cpus, who))
+
+    def limits(self, stack: str) -> dict[str, tuple[int | None, float | None]]:
+        """Memory and CPUs set on the Settings tab, by service. Empty if the
+        table can't be read: the compose file's own limits stand."""
+        try:
+            rows = self._run("SELECT service, memory, cpus FROM proving_limits WHERE stack = %s", (stack,),
+                             fetch="all") or []
+        except Exception:
+            log.exception("couldn't read %s's limits", stack)
+            return {}
+        return {r["service"]: (r["memory"], r["cpus"]) for r in rows}
+
     def forget(self, stack: str) -> None:
         """Delete everything kept about a stack that's gone: files, history,
         moved expiry and links. Unlike the writes above, a failure is an error."""
-        for table in ("proving_snapshots", "proving_events", "proving_expiry", "proving_links"):
+        for table in ("proving_snapshots", "proving_events", "proving_expiry", "proving_links", "proving_limits"):
             self._run(f"DELETE FROM {table} WHERE stack = %s", (stack,))
 
     def prune(self, live: set[str]) -> None:
-        """Drop the files of stacks gone for KEEP_DAYS, and all but the last
+        """Drop the files of stacks gone for the rules' keep_files_days, and all but the last
         KEEP_UPS ups of any stack."""
         self._try("pruning", "DELETE FROM proving_snapshots s WHERE NOT (stack = ANY(%s::text[])) AND at < now() - %s * interval '1 day' "
                   "AND NOT EXISTS (SELECT 1 FROM proving_snapshots n WHERE n.stack = s.stack "
-                  "AND n.at >= now() - %s * interval '1 day')", (sorted(live), KEEP_DAYS, KEEP_DAYS))
+                  "AND n.at >= now() - %s * interval '1 day')", (sorted(live), keep_days(), keep_days()))
         self._try("pruning", "DELETE FROM proving_snapshots WHERE id IN (SELECT id FROM (SELECT id, row_number() "
                   "OVER (PARTITION BY stack ORDER BY at DESC) AS n FROM proving_snapshots) x WHERE n > %s)",
                   (KEEP_UPS,))
         self._try("pruning", "DELETE FROM proving_events WHERE at < now() - %s * interval '1 day' "
-                  "AND NOT (stack = ANY(%s::text[]))", (KEEP_DAYS * 3, sorted(live)))
+                  "AND NOT (stack = ANY(%s::text[]))", (keep_days() * 3, sorted(live)))
 
     # ── reading ─────────────────────────────────────────────────────────
 
@@ -181,7 +204,7 @@ class ProvingLog:
         for r in rows or ():
             r = _row(r)
             base = r.get("gone_at") or r["last_up"]
-            r["kept_until"] = (dt.datetime.fromisoformat(base) + dt.timedelta(days=KEEP_DAYS)).isoformat()
+            r["kept_until"] = (dt.datetime.fromisoformat(base) + dt.timedelta(days=keep_days())).isoformat()
             out.append(r)
         return out
 

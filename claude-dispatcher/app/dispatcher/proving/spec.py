@@ -23,16 +23,20 @@ from dataclasses import dataclass, field
 
 import yaml
 
+from . import rules as rules_mod
+from .rules import Rules
+
 COMPOSE_FILES = ("compose.yaml", "compose.yml", "docker-compose.yaml", "docker-compose.yml")
 
-MAX_SERVICES = 8
-MAX_FILES = 200
+# The defaults; what's in force comes from proving/rules.yaml (rules.py).
+MAX_SERVICES = rules_mod.DEFAULT.max_services
+MAX_FILES = rules_mod.DEFAULT.max_files
 MAX_FILE_BYTES = 1024 * 1024
 MAX_TOTAL_BYTES = 8 * 1024 * 1024
-DEFAULT_MEMORY = 512 * 1024 * 1024
-MAX_MEMORY = 2 * 1024 * 1024 * 1024
-DEFAULT_CPUS = 1.0
-MAX_CPUS = 2.0
+DEFAULT_MEMORY = rules_mod.DEFAULT.memory
+MAX_MEMORY = rules_mod.DEFAULT.max_memory
+DEFAULT_CPUS = rules_mod.DEFAULT.cpus
+MAX_CPUS = rules_mod.DEFAULT.max_cpus
 
 STACK_NAME = re.compile(r"[a-z](?:[a-z0-9]|-(?=[a-z0-9])){0,29}")
 # Also the end of a container name and an image tag, so no doubled or trailing
@@ -141,10 +145,11 @@ def host_allowed(host: str, stack: str, domain: str) -> bool:
     return prefix != host and re.fullmatch(r"[a-z0-9]{1,20}", prefix) is not None
 
 
-def check_files(files: dict[str, bytes]) -> list[str]:
+def check_files(files: dict[str, bytes], rules: Rules | None = None) -> list[str]:
+    rules = rules or rules_mod.current()
     problems = []
-    if len(files) > MAX_FILES:
-        problems.append(f"{len(files)} files; a stack may have at most {MAX_FILES}")
+    if len(files) > rules.max_files:
+        problems.append(f"{len(files)} files; a stack may have at most {rules.max_files}")
     if sum(len(v) for v in files.values()) > MAX_TOTAL_BYTES:
         problems.append(f"the files add up to more than {MAX_TOTAL_BYTES // (1024 * 1024)} MB")
     for path, content in files.items():
@@ -167,14 +172,16 @@ def clean_path(path: str) -> str | None:
     return norm
 
 
-def parse(name: str, files: dict[str, bytes], domain: str) -> Plan:
-    """The plan for stack ``name`` from its files, or SpecError."""
+def parse(name: str, files: dict[str, bytes], domain: str, rules: Rules | None = None) -> Plan:
+    """The plan for stack ``name`` from its files, or SpecError. ``rules``:
+    the proving rules (rules.py), the ones in force if not given."""
+    rules = rules or rules_mod.current()
     problems: list[str] = []
     notes: list[str] = []
     if not isinstance(name, str) or not STACK_NAME.fullmatch(name):
         raise SpecError([f"{name!r} isn't a stack name: lowercase letters, digits and single dashes, "
                          "starting with a letter, at most 30 characters"])
-    problems += check_files(files)
+    problems += check_files(files, rules)
     paths = {clean_path(p): p for p in files if clean_path(p)}
     compose_path = next((paths[c] for c in COMPOSE_FILES if c in paths), None)
     if compose_path is None:
@@ -209,12 +216,12 @@ def parse(name: str, files: dict[str, bytes], domain: str) -> Plan:
     services_raw = raw.get("services")
     if not isinstance(services_raw, dict) or not services_raw:
         raise SpecError(problems + ["no services"])
-    if len(services_raw) > MAX_SERVICES:
-        problems.append(f"{len(services_raw)} services; a stack may have at most {MAX_SERVICES}")
+    if len(services_raw) > rules.max_services:
+        problems.append(f"{len(services_raw)} services; a stack may have at most {rules.max_services}")
 
     services: dict[str, Service] = {}
     for sname, sraw in services_raw.items():
-        svc = _service(name, sname, sraw, paths, set(volumes), domain, problems, notes)
+        svc = _service(name, sname, sraw, paths, set(volumes), domain, problems, notes, rules)
         if svc:
             services[svc.name] = svc
 
@@ -238,7 +245,7 @@ def parse(name: str, files: dict[str, bytes], domain: str) -> Plan:
 
 
 def _service(stack: str, sname, sraw, paths: dict[str, str], volumes: set[str], domain: str,
-             problems: list[str], notes: list[str]) -> Service | None:
+             problems: list[str], notes: list[str], rules: Rules = rules_mod.DEFAULT) -> Service | None:
     if not isinstance(sname, str) or not _SERVICE.fullmatch(sname):
         problems.append(f"service name {sname!r} isn't allowed: lowercase letters and digits, with single - or _ "
                         "between them, at most 40 characters")
@@ -295,8 +302,8 @@ def _service(stack: str, sname, sraw, paths: dict[str, str], volumes: set[str], 
         working_dir=_abs_path(where, "working_dir", sraw.get("working_dir"), problems),
         user=_user(where, sraw.get("user"), problems),
         route=route,
-        memory=_memory(where, sraw.get("mem_limit"), problems),
-        cpus=_cpus(where, sraw.get("cpus"), problems),
+        memory=_memory(where, sraw.get("mem_limit"), problems, rules),
+        cpus=_cpus(where, sraw.get("cpus"), problems, rules),
         aliases=tuple(dict.fromkeys(aliases)),
     )
     return svc if len(problems) == start else None
@@ -474,31 +481,32 @@ def _user(where: str, raw, problems: list[str]) -> str | None:
     return raw
 
 
-def _memory(where: str, raw, problems: list[str]) -> int:
+def _memory(where: str, raw, problems: list[str], rules: Rules = rules_mod.DEFAULT) -> int:
     if raw is None:
-        return DEFAULT_MEMORY
+        return rules.memory
     m = _MEMORY.fullmatch(str(raw).strip())
     if not m:
         problems.append(f"{where}: mem_limit {raw!r} isn't a size like 512m or 1g")
-        return DEFAULT_MEMORY
+        return rules.memory
     value = float(m.group(1)) * {"": 1, "k": 1024, "m": 1024 ** 2, "g": 1024 ** 3}[m.group(2).lower()]
-    if value > MAX_MEMORY:
-        problems.append(f"{where}: mem_limit {raw} is over the 2g a proving service may have")
+    if value > rules.max_memory:
+        problems.append(f"{where}: mem_limit {raw} is over the {rules_mod.size_text(rules.max_memory)} "
+                        "a proving service may have")
     elif value < 16 * 1024 ** 2:
         problems.append(f"{where}: mem_limit {raw} is under 16m")
     return int(value)
 
 
-def _cpus(where: str, raw, problems: list[str]) -> float:
+def _cpus(where: str, raw, problems: list[str], rules: Rules = rules_mod.DEFAULT) -> float:
     if raw is None:
-        return DEFAULT_CPUS
+        return rules.cpus
     try:
         value = float(raw)
     except (TypeError, ValueError):
         problems.append(f"{where}: cpus {raw!r} isn't a number")
-        return DEFAULT_CPUS
-    if not 0.1 <= value <= MAX_CPUS:
-        problems.append(f"{where}: cpus must be from 0.1 to {MAX_CPUS:g}")
+        return rules.cpus
+    if not 0.1 <= value <= rules.max_cpus:
+        problems.append(f"{where}: cpus must be from 0.1 to {rules.max_cpus:g}")
     return value
 
 

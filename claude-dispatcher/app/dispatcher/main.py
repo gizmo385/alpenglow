@@ -35,6 +35,7 @@ from .holds import KIND as SITE_KIND
 from .holds import SiteHolds
 from .router import Router, RouterBusy, RouterError
 from .permissions import Kind, Permissions, request as permission_request
+from .proving import rules as proving_rules
 from .jobs import CHANGES_MAX_BYTES, SITE, JobResult, Runner, SessionIO, new_run_id
 from .sessions import SESSION_ID, SessionFiles
 from .steps import Step
@@ -873,9 +874,11 @@ def github_app() -> GitHubApp | None:
 
 # The dashboard's Proving page, passed through to the brokers, who hold the
 # proving daemon and the stacks' history (brokers/server.py, /proving).
-PROVING_PATH = re.compile(r"(stacks/[a-z][a-z0-9-]{0,29}(/(logs|files|restart|down|extend|run-again|delete))?"
-                          r"|links/\d{1,12}/answer)?")
-PROVING_POSTS = ("restart", "down", "extend", "run-again", "delete", "answer")
+PROVING_PATH = re.compile(r"(stacks/[a-z][a-z0-9-]{0,29}(/(logs|files|restart|down|extend|run-again|delete"
+                          r"|expiry|limits|linkable|link|deploy))?"
+                          r"|links/\d{1,12}/answer|rules(/validate)?)?")
+PROVING_POSTS = ("restart", "down", "extend", "run-again", "delete", "answer", "expiry", "limits", "/link", "deploy",
+                 "validate")
 LINK_KIND = "link"
 ACTION_KIND = "action"
 ACTION_CONTINUE_REPLY = "A person allowed {subject}. Carry on from where you stopped."
@@ -1124,6 +1127,39 @@ def create_app(
         try:
             pr = await asyncio.to_thread(d.github.open_files, repo, branch,
                                          {f"{prefix}/{name}/{f}": c.encode() for f, c in files.items()}, title, text)
+        except GitHubError as err:
+            raise HTTPException(status_code=502, detail=str(err)) from None
+        return {"number": pr.number, "url": pr.url, "branch": pr.branch}
+
+    @app.post("/proving-rules/pull-request")
+    async def proving_rules_pull_request(request: Request) -> dict:
+        """A draft pull request that sets proving/rules.yaml, for the
+        dashboard's Proving rules page. Checked with the brokers' loader
+        first."""
+        d = check_dashboard_auth(request)
+        try:
+            body = await request.json()
+        except ValueError:
+            body = {}
+        text = body.get("text") if isinstance(body, dict) else None
+        if not isinstance(text, str) or len(text) > 64 * 1024:
+            raise HTTPException(status_code=422, detail="text: the rules file, at most 64 KB")
+        try:
+            proving_rules.parse(text)
+        except proving_rules.RulesError as err:
+            raise HTTPException(status_code=422, detail="; ".join(err.problems)) from None
+        if d.github is None:
+            raise HTTPException(status_code=409, detail="the GitHub App isn't set up (README \"Pull requests\")")
+        repo = os.environ.get("AGENTS_REPO", "gizmo385/alpenglow")
+        title = str(body.get("title") or "Proving: change the rules")[:200]
+        desc = str(body.get("description") or "")[:20000]
+        by = body.get("requested_by") if isinstance(body.get("requested_by"), str) else None
+        if by:
+            desc += f"\n\nFrom the dashboard's Proving rules page, by {by}."
+        branch = f"claude/proving-rules-{dt.datetime.now(dt.UTC).strftime('%Y%m%d%H%M%S')}"
+        try:
+            pr = await asyncio.to_thread(d.github.open_files, repo, branch, {"proving/rules.yaml": text.encode()},
+                                         title, desc)
         except GitHubError as err:
             raise HTTPException(status_code=502, detail=str(err)) from None
         return {"number": pr.number, "url": pr.url, "branch": pr.branch}

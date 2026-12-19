@@ -1,0 +1,40 @@
+# Proving rules: the limits every proving stack runs under (README.md).
+# Edited from the dashboard's Proving > Rules page, or by hand. The brokers
+# re-read this file when it changes; containers already running keep the
+# limits they were made with until their next up.
+
+service:
+  # Each service gets these unless its compose file asks for more
+  # (mem_limit, cpus), up to the max.
+  memory: 512m
+  max_memory: 2g
+  cpus: 1
+  max_cpus: 2
+  processes: 512
+  logs_mb: 30
+
+stack:
+  max_services: 8
+  max_files: 200
+  max_image: 4g
+
+build:
+  memory: 2g
+  cpus: 2
+  timeout_minutes: 15
+  # Stopped when it prints nothing for this long.
+  idle_minutes: 5
+
+expiry:
+  # For stacks a person starts. An agent's comes from its grant in agent.yaml.
+  lifetime_days: 7
+  extend_days: 7
+  max_days: 30
+  # Files of a stack that's been taken down, for Run again.
+  keep_files_days: 30
+
+links:
+  max_per_stack: 3
+  # Compose projects (or container names) a stack is never linked to.
+  never: [caddy, keycloak, alpenglow_dashboard, crowdsec, kopia, pihole, signoz, docker-proxy, postgres, redis,
+          claude-dispatcher]
