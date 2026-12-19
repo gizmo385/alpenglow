@@ -54,6 +54,7 @@ import { highlight, languageOf } from "../lib/highlight";
 import hl from "../lib/highlight.module.css";
 import { download, makeZip } from "../lib/zip";
 import { useToast } from "../store/toast";
+import { AgentLink } from "./agents/bits";
 import css from "./proving/proving.module.css";
 import { SettingsTab } from "./proving/Settings";
 import { ProvingPage } from "./ProvingRules";
@@ -80,7 +81,7 @@ function Owner({ owner, runId }: { owner: string; runId?: string | null }) {
   if (owner.startsWith("agent:")) {
     return (
       <span className={css.owner}>
-        <RobotIcon size={12} /> {capital(owner.slice(6))}
+        <RobotIcon size={12} /> <AgentLink name={owner.slice(6)}>{capital(owner.slice(6))}</AgentLink>
         {runId && (
           <>
             {" · "}
@@ -198,7 +199,13 @@ function TakeDown({ stack, onClose, onDone }: { stack: Stack; onClose: () => voi
           <div>
             <div className={css.dialogTitle}>Take down {stack.name}?</div>
             <div className={css.dim}>
-              {stack.owner.startsWith("agent:") ? `The ${stack.owner.slice(6)} started it.` : "Started from the command line."}
+              {stack.owner.startsWith("agent:") ? (
+                <>
+                  The <AgentLink name={stack.owner.slice(6)}>{stack.owner.slice(6)}</AgentLink> started it.
+                </>
+              ) : (
+                "Started from the command line."
+              )}
             </div>
           </div>
           <Button variant="icon" onClick={onClose} aria-label="Close">
@@ -436,10 +443,18 @@ export function Proving() {
   }
   const agentCounts = Object.entries(data.limits).map(([agent, max]) => {
     const n = data.stacks.filter((s) => s.owner === `agent:${agent}`).length;
-    return `the ${agent} has ${n} of ${max}`;
+    return (
+      <span key={agent}>
+        {" · "}the <AgentLink name={agent}>{agent}</AgentLink> has {n} of {max}
+      </span>
+    );
   });
-  const sub = `${data.stacks.length} stack${data.stacks.length === 1 ? "" : "s"} on the proving daemon${
-    agentCounts.length > 0 ? ` · ${agentCounts.join(" · ")}` : ""}`;
+  const sub = (
+    <>
+      {data.stacks.length} stack{data.stacks.length === 1 ? "" : "s"} on the proving daemon
+      {agentCounts}
+    </>
+  );
   return (
     <ProvingPage stacksSub={sub} stacks={<>
       <DaemonCard daemon={data.daemon} reapedAt={data.reapedAt} reapError={data.reapError} stacks={data.stacks} />
@@ -616,7 +631,14 @@ function FilesTab({ name, ups, running, onDeployed }: {
         <div className={css.filesHead}>
           <FolderIcon size={14} /> <b>{snap.files.length} files</b>
           <span className={css.dim}>
-            from the up {relativeAgo(snap.at)} by {whoName(snap.owner)}
+            from the up {relativeAgo(snap.at)} by{" "}
+            {snap.owner?.startsWith("agent:") ? (
+              <>
+                the <AgentLink name={snap.owner.slice(6)}>{snap.owner.slice(6)}</AgentLink>
+              </>
+            ) : (
+              whoName(snap.owner)
+            )}
             {snap.runId && (
               <>
                 {" "}
@@ -844,7 +866,17 @@ function ActivityTab({ events }: { events: ProvingEvent[] }) {
           <li key={i}>
             <span className={css.when}>{dateText(e.at)}</span>
             <div>
-              <b>{whoName(e.who).startsWith("the ") ? capital(whoName(e.who)) : whoName(e.who)}</b>{" "}
+              <b>
+                {e.who?.startsWith("agent:") ? (
+                  <>
+                    The <AgentLink name={e.who.slice(6)}>{e.who.slice(6)}</AgentLink>
+                  </>
+                ) : whoName(e.who).startsWith("the ") ? (
+                  capital(whoName(e.who))
+                ) : (
+                  whoName(e.who)
+                )}
+              </b>{" "}
               {ACTION_WORDS[e.action] ?? e.action}
               {e.runId && (
                 <>

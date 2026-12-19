@@ -18,7 +18,7 @@ import type {
 import { Button, Card } from "../components";
 import { relativeAgo } from "../lib/format";
 import views from "./views.module.css";
-import { agentTitle } from "./agents/bits";
+import { AgentLink } from "./agents/bits";
 import { Diff } from "./agents/Diff";
 import styles from "./agents/edit.module.css";
 import { Suggest } from "./proving/Suggest";
@@ -257,7 +257,7 @@ function LimitsTab({ def, values, set }: {
             <tbody>
               {agents.map(([name, g]) => (
                 <tr key={name}>
-                  <td>{agentTitle(name)}</td>
+                  <td><AgentLink name={name} quiet /></td>
                   <td>{g.maxStacks}</td>
                   <td>{g.ttlDays} days</td>
                   <td><Link className={styles.linkBtn} to={`/agents/${name}/edit?tab=tools`}>Edit ›</Link></td>
