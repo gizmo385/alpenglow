@@ -16,7 +16,6 @@ import { ToastProvider } from "./store/toast";
 import { UiStateProvider } from "./store/ui";
 
 // The editor carries CodeMirror, so it loads only when opened.
-const ProvingRules = lazy(() => import("./views/ProvingRules").then((m) => ({ default: m.ProvingRules })));
 const AgentEdit = lazy(() => import("./views/AgentEdit").then((m) => ({ default: m.AgentEdit })));
 import { AgentRun } from "./views/AgentRun";
 import { Agents } from "./views/Agents";
@@ -40,7 +39,7 @@ export default function App() {
               <Route path="security" element={<Security />} />
               <Route path="agents" element={<Agents />} />
               <Route path="proving" element={<Proving />} />
-              <Route path="proving/rules" element={<Suspense fallback={null}><ProvingRules /></Suspense>} />
+              <Route path="proving/rules" element={<Navigate to="/proving?tab=limits" replace />} />
               <Route path="proving/:name" element={<ProvingStack />} />
               <Route path="agents/runs/:id" element={<AgentRun />} />
               <Route path="agents/:name/edit" element={
