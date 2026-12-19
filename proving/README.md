@@ -86,7 +86,8 @@ about can get through.
   the container is made from exactly the image that was looked at. One that
   carries `proving` or `caddy` labels is refused, because Docker copies an
   image's labels onto its containers and the proving ingress would read
-  them as its config. So is one over 4 GB.
+  them as its config. So is one over 4 GB (`stack.max_image` in
+  `proving/rules.yaml`).
 - **Refused:** `env_file` (put variables under `environment`), `privileged`,
   `cap_add`, `devices`, `network_mode`, `security_opt`, `volumes_from`,
   `extends`, top-level `include`, `secrets` and `configs`, and any other key
@@ -97,7 +98,8 @@ about can get through.
 - **Limits:** at most 8 services; each gets 512 MB and 1 CPU unless
   `mem_limit` and `cpus` ask for more (up to 2g and 2), no swap on top,
   512 processes, 30 MB of logs, Docker's default capabilities minus NET_RAW,
-  MKNOD and AUDIT_WRITE, and no-new-privileges.
+  MKNOD and AUDIT_WRITE, and no-new-privileges. The numbers are the defaults
+  in `proving/rules.yaml` (see [Rules](#rules)).
 - **Names:** containers are named `proving-<stack>_<service>`, and no
   service name, `container_name` or `hostname` may start with `proving-`.
   The ingress finds a routed service by that name, so no other stack may
@@ -167,7 +169,13 @@ the proving ingress.
 
 The dashboard's **Proving** page lists every stack (who started it, when it
 expires, each service's state), with its logs, and Restart, +7 days and Take
-down. Admins can manage every stack there, the assistant's included. It
+down. A stack's **Settings** tab sets each service's memory and CPUs (applied
+to the running containers, and kept for its next `up`), moves its expiry
+either way (up to `expiry.max_days` ahead), and lists and makes its links. Its
+**Files** tab can edit the latest up's files and **Save and redeploy**, which
+runs `up` again with them as the stack's owner, keeping its expiry, links and
+limits (not for a stack with files that aren't text). **Rules** edits
+`proving/rules.yaml`. Admins can manage every stack there, the assistant's included. It
 never talks to the proving daemon itself: the dispatcher passes the page
 through to the brokers' `/proving` routes on their socket, with a key only
 the dispatcher and the brokers can make, and the brokers do the work with
@@ -179,7 +187,8 @@ settings, as `proving/proving` does), so a stack's code outlives the stack:
 its Files tab shows them, and for 30 days after it's taken down it stays
 under Recently taken down, to download or run again (with empty volumes,
 for whoever started it, within that agent's limit). The Activity tab is
-who did what to it. +7 days can move an expiry up to 30 days from now; a
+who did what to it. +7 days can move an expiry up to 30 days from now (`expiry.extend_days` and
+`expiry.max_days`); a
 moved expiry is kept in the database, since a stack's network can't be
 relabelled, and the reaper honours it. The ingress's compose file is
 `ingress.compose.yaml`, not `compose.yaml`, so the dashboard doesn't list it
@@ -203,8 +212,10 @@ answers.
 **Asking and answering.** The assistant calls the `link` tool with the stack,
 the container's name, the port and a reason. Nothing is connected yet. The
 request shows up with **Allow** and **Keep blocked** on the run's page, in
-Discord, and on the stack's Controls tab on the Proving page, which also
-lists the links it has, each with **Revoke**. Allowed, the stack reaches the
+Discord, and on the stack's Settings tab on the Proving page, which also
+lists the links it has, each with **Revoke**. A person can also make one
+there: pick a service and the port comes from its Caddy route (or pick
+another). Allowed, the stack reaches the
 service at `http://<container name>:<port>` (a name with an underscore also
 answers with a hyphen), usually without a restart. From the server:
 
@@ -215,11 +226,11 @@ sudo ~/alpenglow/proving/proving unlink NAME CONTAINER:PORT
 ```
 
 **What can be linked.** A running container on the `caddy` network, by its
-container name, at most three links per stack. Never the plumbing: anything
-in the `caddy`, `keycloak`, `alpenglow_dashboard`, `crowdsec`, `kopia`,
-`pihole`, `signoz`, `docker-proxy`, `postgres`, `redis` or
-`claude-dispatcher` projects (`NEVER` in
-`claude-dispatcher/app/dispatcher/proving/links.py`). A link belongs to its
+container name, at most three links per stack (`links.max_per_stack`). Never
+the plumbing: anything in the projects listed under `links.never` in
+`proving/rules.yaml` (by default `caddy`, `keycloak`, `alpenglow_dashboard`,
+`crowdsec`, `kopia`, `pihole`, `signoz`, `docker-proxy`, `postgres`, `redis`
+and `claude-dispatcher`). A link belongs to its
 stack: it's made again on each `up`, and it's gone, with its request, when
 the stack is taken down or expires. Blocking a request keeps it from being
 asked again for that stack; you can still allow it later.
@@ -256,6 +267,22 @@ most 32 connections at once. The forwarder's image is pinned in
 `ingress.compose.yaml` (`proving-link-image`, a container that exits at
 once) so `pin` keeps it current and it's pulled with the ingress, not on a
 request.
+
+## Rules
+
+`proving/rules.yaml` holds the limits every stack runs under: per service
+(default and max memory and CPUs, processes, logs), per stack (services,
+files, image size), builds (memory, CPUs, timeouts), expiry (lifetime, how
+far +N days moves it, the furthest it can be, how long files are kept after
+a takedown) and links (how many, and the projects never linked). The
+dashboard's **Proving > Rules** page edits it like an agent: a review of the
+change and its diff, then a commit on the server's checkout or a draft pull
+request. The brokers mount `proving/` read-only and re-read the file when it
+changes, so a save needs no restart; a file that doesn't load is reported on
+that page and the last good rules stay in use. Without the file, the
+defaults in `claude-dispatcher/app/dispatcher/proving/rules.py` apply. What a
+stack's agent may do (how many stacks, their lifetime) stays in the agent's
+grant.
 
 ## Setup
 

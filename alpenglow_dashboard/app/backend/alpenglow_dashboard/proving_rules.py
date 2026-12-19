@@ -212,6 +212,8 @@ def projects() -> list[str]:
     """Compose projects in the repo (folders with a compose file), for the
     never list's suggestions."""
     root = repin.repo_root()
+    if mock.mock_enabled() and not root.is_dir():
+        root = Path(__file__).resolve().parents[4]  # the checkout this runs from
     try:
         return sorted(p.name for p in root.iterdir() if p.is_dir() and not p.name.startswith(".")
                       and any((p / f).is_file() for f in ("compose.yaml", "compose.yml", "docker-compose.yml")))
@@ -223,18 +225,24 @@ def projects() -> list[str]:
 
 
 def _local_rules():
-    """The dispatcher's rules module, from the checkout, for mock mode."""
-    app = str(repin.repo_root() / "claude-dispatcher" / "app")
-    if app not in sys.path:
-        sys.path.insert(0, app)
-    from dispatcher.proving import rules  # type: ignore[import-not-found]
+    """The dispatcher's rules module, from the checkout, for mock mode; None
+    if there's no checkout of it here (the mock image)."""
+    for root in (repin.repo_root(), Path(__file__).resolve().parents[4]):
+        app = root / "claude-dispatcher" / "app"
+        if (app / "dispatcher" / "proving" / "rules.py").is_file():
+            if str(app) not in sys.path:
+                sys.path.insert(0, str(app))
+            from dispatcher.proving import rules  # type: ignore[import-not-found]
 
-    return rules
+            return rules
+    return None
 
 
 async def _validate(text: str) -> dict:
     if mock.mock_enabled():
         rules = _local_rules()
+        if rules is None:
+            return {"ok": True, "problems": []}
         try:
             rules.parse(text)
             return {"ok": True, "problems": []}
@@ -264,7 +272,7 @@ async def definition() -> dict:
     text = read_text()
     state = await _brokers_state()
     return {"values": values_from(text), "defaults": DEFAULTS, "version": version_of(text),
-            "exists": text is not None, "error": state["error"], "grants": state["grants"],
+            "exists": text is not None, "error": state["error"], "grants": agents.camel(state["grants"]),
             "projects": projects()}
 
 

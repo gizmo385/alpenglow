@@ -93,7 +93,7 @@ def test_render_changes_only_what_changed_and_keeps_comments():
 
 def test_get_preview_and_save_to_the_server(client, checkout, brokers):
     got = client.get("/api/proving/rules").json()
-    assert got["values"]["links"]["max_per_stack"] == 3 and got["grants"]["assistant"]["max_stacks"] == 3
+    assert got["values"]["links"]["max_per_stack"] == 3 and got["grants"]["assistant"]["maxStacks"] == 3
     assert "audiobookshelf" in got["projects"] and "proving" not in got["projects"]
     values = got["values"]
     values["expiry"]["keep_files_days"] = 60

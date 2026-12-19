@@ -1,0 +1,70 @@
+/* Suggest.tsx */
+.wrap {
+  position: relative;
+}
+.input {
+  width: 100%;
+}
+.menu {
+  position: absolute;
+  top: calc(100% + 4px);
+  left: 0;
+  right: 0;
+  z-index: 30;
+  max-height: 320px;
+  overflow-y: auto;
+  background: var(--color-neutral-900);
+  border-radius: var(--radius-md);
+  box-shadow: var(--shadow-lg);
+  padding: 4px 0;
+}
+.item {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 12px;
+  width: 100%;
+  background: none;
+  border: none;
+  text-align: left;
+  font: inherit;
+  font-size: 14px;
+  color: var(--color-text);
+  padding: 7px 12px;
+  cursor: pointer;
+}
+.itemOn {
+  background: color-mix(in srgb, var(--color-accent) 18%, transparent);
+}
+.label {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  min-width: 0;
+}
+.mono {
+  font-family: var(--font-mono);
+  font-size: 13px;
+}
+.hit {
+  color: var(--color-accent-400);
+  font-weight: 600;
+}
+.sub {
+  font-size: 12px;
+  color: var(--color-neutral-500);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.right {
+  font-family: var(--font-mono);
+  font-size: 12px;
+  color: var(--color-neutral-400);
+  flex: none;
+}
+.none {
+  padding: 7px 12px;
+  font-size: 13px;
+  color: var(--color-neutral-500);
+}
