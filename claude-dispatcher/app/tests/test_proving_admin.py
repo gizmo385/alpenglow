@@ -273,6 +273,26 @@ def test_the_dispatcher_relays_only_proving_paths_with_its_key():
     assert len(seen) == n
 
 
+def test_the_relay_keeps_its_connection_pool_open_between_calls():
+    """Closing a client closes its transport: a client per call cut off other
+    calls in flight on the shared pool, the dashboard's intermittent 502s."""
+    from dispatcher.main import create_app
+
+    class Transport(httpx.MockTransport):
+        closed = 0
+
+        async def aclose(self) -> None:
+            Transport.closed += 1
+
+    app = create_app(dispatcher=object(), secret="x", runs_token="t0k",
+                     brokers_transport=Transport(lambda r: httpx.Response(200, json={})), broker_secret=SECRET)
+    c = TestClient(app)
+    auth = {"Authorization": "Bearer t0k"}
+    for _ in range(3):
+        assert c.get("/proving", headers=auth).status_code == 200
+    assert Transport.closed == 0
+
+
 # ── Postgres, as the brokers' role ───────────────────────────────────────
 
 DATABASE_URL = os.environ.get("TEST_DATABASE_URL", "")
