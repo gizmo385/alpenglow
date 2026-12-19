@@ -4,7 +4,7 @@
  *   /proving           every stack, the daemon's health, and the stacks taken
  *                      down whose files are still kept
  *   /proving/:name     one stack: Services, Files (editable), Settings, Logs, Activity
- *   /proving?tab=      the limits every stack runs under: Limits, Links and
+ *   /proving?tab=      the limits every stack runs under: Limits and
  *                      History tabs beside Stacks (ProvingRules.tsx)
  *
  * Data: GET /api/proving (10s) and /api/proving/stacks/:name (5s), passed

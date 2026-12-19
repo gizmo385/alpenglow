@@ -24,11 +24,10 @@ import styles from "./agents/edit.module.css";
 import { Suggest } from "./proving/Suggest";
 import rs from "./proving/rules.module.css";
 
-type Tab = "stacks" | "limits" | "links" | "history";
+type Tab = "stacks" | "limits" | "history";
 const TABS: [Tab, string][] = [
   ["stacks", "Stacks"],
   ["limits", "Limits"],
-  ["links", "Links"],
   ["history", "History"],
 ];
 
@@ -92,7 +91,8 @@ function countChanges(a: ProvingRuleValues, b: ProvingRuleValues): number {
  *  in the header while there are any. */
 export function ProvingPage({ stacks, stacksSub }: { stacks: ReactNode; stacksSub: ReactNode }) {
   const [params, setParams] = useSearchParams();
-  const asked = params.get("tab") as Tab | null;
+  const raw = params.get("tab");
+  const asked = (raw === "links" ? "limits" : raw) as Tab | null; // Links was its own tab once
   const tab: Tab = asked && TABS.some(([t]) => t === asked) ? asked : "stacks";
   const [def, setDef] = useState<ProvingRulesDef | null>(null);
   const [values, setValues] = useState<ProvingRuleValues | null>(null);
@@ -185,7 +185,6 @@ export function ProvingPage({ stacks, stacksSub }: { stacks: ReactNode; stacksSu
       ) : (
         <>
           {tab === "limits" && <LimitsTab def={def} values={values} set={set} />}
-          {tab === "links" && <LinksTab def={def} values={values} set={set} />}
           {tab === "history" && <HistoryTab />}
         </>
       ))}
@@ -245,6 +244,7 @@ function LimitsTab({ def, values, set }: {
           })}
         </Card>
       ))}
+      <LinksCard def={def} values={values} set={set} />
       <Card className={styles.card}>
         <h2>Agents</h2>
         {agents.length === 0 ? (
@@ -273,7 +273,7 @@ function LimitsTab({ def, values, set }: {
 
 // ── Links ───────────────────────────────────────────────────────────────
 
-function LinksTab({ def, values, set }: {
+function LinksCard({ def, values, set }: {
   def: ProvingRulesDef; values: ProvingRuleValues; set: (section: string, key: string, v: Value) => void;
 }) {
   const list = never(values);
@@ -290,7 +290,6 @@ function LinksTab({ def, values, set }: {
     if (n && !list.includes(n)) set("links", "never", [...list, n]);
   };
   return (
-    <div className={styles.cols2}>
       <Card className={styles.card}>
         <h2>Links</h2>
         <Field label="Max per stack" was={same(max, maxWas) ? null : shown(maxWas)}>
@@ -332,7 +331,6 @@ function LinksTab({ def, values, set }: {
           </div>
         </div>
       </Card>
-    </div>
   );
 }
 

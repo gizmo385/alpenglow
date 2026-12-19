@@ -174,7 +174,7 @@ to the running containers, and kept for its next `up`), moves its expiry
 either way (up to `expiry.max_days` ahead), and lists and makes its links. Its
 **Files** tab can edit the latest up's files and **Save and redeploy**, which
 runs `up` again with them as the stack's owner, keeping its expiry, links and
-limits (not for a stack with files that aren't text). The Limits, Links and History tabs beside Stacks edit
+limits (not for a stack with files that aren't text). The Limits and History tabs beside Stacks edit
 `proving/rules.yaml`. Admins can manage every stack there, the assistant's included. It
 never talks to the proving daemon itself: the dispatcher passes the page
 through to the brokers' `/proving` routes on their socket, with a key only
@@ -275,7 +275,7 @@ request.
 files, image size), builds (memory, CPUs, timeouts), expiry (lifetime, how
 far +N days moves it, the furthest it can be, how long files are kept after
 a takedown) and links (how many, and the projects never linked). The
-dashboard's Proving page edits it on its Limits, Links and History tabs, like an agent: a review of the
+dashboard's Proving page edits it on its Limits and History tabs, like an agent: a review of the
 change and its diff, then a commit on the server's checkout or a draft pull
 request. The brokers mount `proving/` read-only and re-read the file when it
 changes, so a save needs no restart; a file that doesn't load is reported on
