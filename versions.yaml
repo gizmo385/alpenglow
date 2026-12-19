@@ -100,8 +100,8 @@ images:
     tag: 0.44.0
     digest: sha256:7da31d62e6c46ee8b61280f872801e429ec6f3db81bb23aca11c83863939cade
   ghcr.io/music-assistant/server:
-    tag: 2.11.0
-    digest: sha256:2cb55dec1724650df3c265bae5a5d9af259a32122b749ec39adbd2a6fb2d43fb
+    tag: 2.11.1
+    digest: sha256:bc5fc89e943cd4821ee8af1c810a426c95121d9021cc4d8c7fd1105463bf84cc
     policy: auto-eligible
     auto:
       max_bump: minor
@@ -145,8 +145,8 @@ images:
     tag: 2.7.9
     digest: sha256:a131a8a43fa3811c1e5127f73059c95324c0fd6208564f29f2109fd5b2b84424
   vikunja/vikunja:
-    tag: 2.8.0
-    digest: sha256:35d937baf3b5d5803bed6b9e11d007448b7b536df9e4346dc35551e1072636c3
+    tag: 2.9.1
+    digest: sha256:16a1048ae97df4a591b5f58e7481445c96a1fbc66bf63c0d76533259612f200a
     policy: auto-eligible
     auto:
       max_bump: minor
@@ -200,8 +200,8 @@ images:
     tag: 35.0.4
     digest: sha256:96cdc543cdb9f211d6fbd68fc0fdc81e002fe796f053f20b4b36d8d89591be60
   ollama/ollama:
-    tag: 0.40.23
-    digest: sha256:fd07cd63f1f4bd2243d7d85d1b1b0ab89404ce29f21ad87128bf5e75426c93d8
+    tag: 0.40.24
+    digest: sha256:f9a92abdf334d4b28a0f4549ba42b155382ed8cfb154e9a88411daa61fad8c60
     policy: auto-eligible
     auto:
       max_bump: major
@@ -214,8 +214,8 @@ images:
     tag: 2.1.2-alpine
     digest: sha256:75d6662dee52c947dc9dd9c29f1d8d7ffef78ddaf38001caa09755681e8bbc98
   twentycrm/twenty:
-    tag: v2.73.0
-    digest: sha256:89299bb3ae657a1569d8dff5845ebb2955086e9746d3352805b611ca5d6a22ed
+    tag: v2.74.0
+    digest: sha256:b31a8ac3a15595c615ba304750915e8750f1566abd13e7361c5e6fa2066ba170
   ghcr.io/immich-app/immich-server:
     tag: v3.4.3
     digest: sha256:28d427a66d98fd2812211fb596639eab213d3450472b458601cf8de8d2e81440
@@ -264,16 +264,16 @@ images:
       - signoz/signoz (versioned separately)
       - signoz/ingester/ingester.yaml
   clickhouse/clickhouse-server:
-    tag: 26.11.23
-    digest: sha256:2a9c32a8ec9f899200b2a7def69829d895274f26bf2651e6c1a6e8970fcda3e7
+    tag: 26.11.24
+    digest: sha256:ed6637bcf984284c9f19dd9ca90e4414934eac7fa7ff0549f324603bcb2d1e19
     group: clickhouse
     reason: SigNoz's telemetry store
     compatibility:
       - The ClickHouse version SigNoz supports (SigNoz release notes and issues)
       - signoz/clickhouse/config-0-0.yaml (allow_simdjson must stay 1)
   clickhouse/clickhouse-keeper:
-    tag: 26.11.23
-    digest: sha256:ca9c025b3cf3608912d70465db39116903c336d508b02a089dd608aae481776f
+    tag: 26.11.24
+    digest: sha256:851bc2e4dcb77b50b0d20ffa5aadce6bd69f1fdc44f034576828f23d8e387c73
     group: clickhouse
     reason: Moves with clickhouse/clickhouse-server
   johly/airtrail:
@@ -310,5 +310,5 @@ images:
     tag: 2.39.0
     digest: sha256:2a75a62a6f03133ec03a9464f925269fb97c9ccc2d044a469641d79297cf10ed
   ghcr.io/futo-org/backups/standalone:
-    tag: v1.40.0
-    digest: sha256:2576be739d8eacc28952d19292fe587ecee3732c9b2a48970a7b2aeac934f8d6
+    tag: v1.42.1
+    digest: sha256:299700e8fb62a279327c419aa0442d8a905c60cd704f6a7f6611ba7b68b24690
