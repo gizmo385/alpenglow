@@ -15,7 +15,7 @@ services:
       - futo-backups
 
   futo-backups:
-    image: ghcr.io/futo-org/backups/standalone:v1.42.1@sha256:299700e8fb62a279327c419aa0442d8a905c60cd704f6a7f6611ba7b68b24690
+    image: ghcr.io/futo-org/backups/standalone:v1.44.0@sha256:19d0013580ebaa224358e3757b0684185159e4057528c0ecad9c1b88e9722d5b
     container_name: futo-backups
     restart: unless-stopped
     environment:

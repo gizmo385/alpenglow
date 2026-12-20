@@ -69,8 +69,8 @@ images:
       soak: 12h
       verdict: Easy
   freikin/dawarich:
-    tag: 1.25.0
-    digest: sha256:fdab10079b4cb8f2eacbcf1f929e0b5070d7a2ee9f8e03c1e1465fcc4be2dd85
+    tag: 1.26.0
+    digest: sha256:f6e803b5326119508e4e4014232e8b736d61e234161af151de0411d9def0b108
   freshrss/freshrss:
     tag: 1.31.0
     digest: sha256:31b0acfcb8e11600aa6ce697ff8d9d7ea620c85d766e5e764f487b433d20d066
@@ -83,8 +83,8 @@ images:
     policy: float
     reason: Built from main with no release tags yet; pin once the repo publishes them
   ghcr.io/home-assistant/home-assistant:
-    tag: 2026.12.2
-    digest: sha256:03c0f60f78b6957be16883a996aca11ba3b8bb9cdde4110e6f926a85cdcb2c6d
+    tag: 2026.12.3
+    digest: sha256:fa89e5dd48140095bf5294949a4c8fdf5fd1bcf25bd2ef5b94638a68a140bbae
   ghcr.io/immichframe/immichframe:
     tag: v1.0.37.0
     digest: sha256:edae2c0b9ab6e1384634582b2bab6246429e14bc209ff6ecc091fc9eedd4582c
@@ -142,8 +142,8 @@ images:
     tag: v7.15.6
     digest: sha256:c3415e8660af553f5e18f5d90db050614c02493c0ac6260ac59442f6d9b12048
   vabene1111/recipes:
-    tag: 2.7.9
-    digest: sha256:a131a8a43fa3811c1e5127f73059c95324c0fd6208564f29f2109fd5b2b84424
+    tag: 2.7.10
+    digest: sha256:474a7e8e8421f146b4041370ae848b203bbd652b7a238a876d7daee69a32477c
   vikunja/vikunja:
     tag: 2.9.1
     digest: sha256:16a1048ae97df4a591b5f58e7481445c96a1fbc66bf63c0d76533259612f200a
@@ -198,10 +198,10 @@ images:
       verdict: Easy
   nextcloud:
     tag: 35.0.4
-    digest: sha256:96cdc543cdb9f211d6fbd68fc0fdc81e002fe796f053f20b4b36d8d89591be60
+    digest: sha256:5595ae2387a168ecb18f68deb26bd6d18da38e10da689a1b229cc74a231a40cc
   ollama/ollama:
-    tag: 0.40.24
-    digest: sha256:f9a92abdf334d4b28a0f4549ba42b155382ed8cfb154e9a88411daa61fad8c60
+    tag: 0.40.25
+    digest: sha256:d77166071334b4e4f1047054cbf9492e444b2d34dcd4b4dea571ef3aeeed896d
     policy: auto-eligible
     auto:
       max_bump: major
@@ -217,12 +217,12 @@ images:
     tag: v2.74.0
     digest: sha256:b31a8ac3a15595c615ba304750915e8750f1566abd13e7361c5e6fa2066ba170
   ghcr.io/immich-app/immich-server:
-    tag: v3.4.3
-    digest: sha256:28d427a66d98fd2812211fb596639eab213d3450472b458601cf8de8d2e81440
+    tag: v4.0.0
+    digest: sha256:88829492f94adbfd74200408039fb0be870ebeff1c374976a55a8bfdc7f90ed0
     group: immich
   ghcr.io/immich-app/immich-machine-learning:
-    tag: v3.4.3
-    digest: sha256:a8a8c972335745250e80b45d4bbaa5f011c3d66f17729f4ecb0ce9147d07525d
+    tag: v4.0.0
+    digest: sha256:bf48002b2d1a0e0a63fd4c9d9f43e554fc92c3f488bcf11952f3efe33fb5ca87
     group: immich
   ghcr.io/gizmo385/servo:
     policy: float
@@ -264,16 +264,16 @@ images:
       - signoz/signoz (versioned separately)
       - signoz/ingester/ingester.yaml
   clickhouse/clickhouse-server:
-    tag: 26.11.24
-    digest: sha256:ed6637bcf984284c9f19dd9ca90e4414934eac7fa7ff0549f324603bcb2d1e19
+    tag: 26.12.1
+    digest: sha256:09752fcff42ad5e71c0f1f4db2048557633225f81a0b55aa5cdd4b96937cbf45
     group: clickhouse
     reason: SigNoz's telemetry store
     compatibility:
       - The ClickHouse version SigNoz supports (SigNoz release notes and issues)
       - signoz/clickhouse/config-0-0.yaml (allow_simdjson must stay 1)
   clickhouse/clickhouse-keeper:
-    tag: 26.11.24
-    digest: sha256:851bc2e4dcb77b50b0d20ffa5aadce6bd69f1fdc44f034576828f23d8e387c73
+    tag: 26.12.1
+    digest: sha256:f566f1bca49a53b507ab4a51af30110f0e3bbe017988026db852b6f1b36b6ef7
     group: clickhouse
     reason: Moves with clickhouse/clickhouse-server
   johly/airtrail:
@@ -310,8 +310,8 @@ images:
     tag: 2.39.0
     digest: sha256:2a75a62a6f03133ec03a9464f925269fb97c9ccc2d044a469641d79297cf10ed
   ghcr.io/futo-org/backups/standalone:
-    tag: v1.42.1
-    digest: sha256:299700e8fb62a279327c419aa0442d8a905c60cd704f6a7f6611ba7b68b24690
+    tag: v1.44.0
+    digest: sha256:19d0013580ebaa224358e3757b0684185159e4057528c0ecad9c1b88e9722d5b
   alpine:
     tag: '3.23'
     digest: sha256:469c9ea410b9215eaee7976ba6c0639039b444be8e5d638f7abbada189971eb2
