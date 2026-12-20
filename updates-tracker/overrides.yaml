@@ -74,6 +74,8 @@ exclude_releases:
     twentyhq/twenty: [sdk]
     # Tags are vYY.M.x.y-stable or -lts; we run the monthly stable track
     ClickHouse/ClickHouse: [lts]
+    # Also publishes desktop client releases tagged windows-vX.Y.Z and linux-vX.Y.Z
+    futo-org/backups: [windows, linux]
 
 ignore:
   # We're on a fork of these
