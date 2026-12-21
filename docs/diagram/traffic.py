@@ -9,9 +9,9 @@ Writes docs/traffic.svg, linked from the README's "Public vs. Tailnet Access":
 
     uv run docs/diagram/traffic.py
 
-Three routes, one per kind of client: the public internet (through the router,
-caddy-edge and Caddy's :10443 listener), tailnet devices (Pi-hole for DNS, then
-Caddy's :443 over Tailscale) and LAN devices (Pi-hole, then *.internal sites).
+Two routes, one per kind of client: the public internet (through the router,
+caddy-edge and Caddy's :10443 listener) and tailnet devices (Pi-hole for DNS,
+then Caddy's :443 over Tailscale).
 The lists of sites come from the Caddy labels in each */compose.yaml, the same
 way generate.py reads them; the addresses and ports below are host facts.
 """
@@ -26,7 +26,6 @@ C, a, box, rect, text, path = g.C, g.a, g.box, g.rect, g.text, g.path
 
 # ── Host facts the repo can't tell us ─────────────────────────────────────
 TAILNET_IP = "100.113.29.26"  # pihole/etc-dnsmasq.d/10-acbc-wildcards.conf
-LAN_IP = "192.168.69.69"  # the same file
 EDGE_PORT = ":11443"  # caddy/edge.Caddyfile; the router forwards public :443 here
 
 PUB, TAIL, LAN = C["pub"], C["caddy"], C["home"]
@@ -54,12 +53,10 @@ def two_line_box(x, y, w, h, title, sub, stroke, color=C["ink"], fill=C["card"])
 def site_lists():
     services = g.load_services()
     public = sorted((s.label for s in services.values() if s.public), key=str.lower)
-    lan = sorted((s.label for s in services.values()
-                  if any(x.split(":")[0].endswith("internal.acbc.house") for x in s.sites)), key=str.lower)
     tailnet = sorted((s.label for s in services.values()
                       if not s.public and any(not x.split(":")[0].endswith("internal.acbc.house") for x in s.sites)),
                      key=str.lower)
-    return public, tailnet, lan
+    return public, tailnet
 
 
 def panel(x, y, w, title, sub, names, col):
@@ -75,12 +72,12 @@ def panel(x, y, w, title, sub, names, col):
 
 
 def draw():
-    public, tailnet, lan = site_lists()
+    public, tailnet = site_lists()
 
     W = 0  # set below
     # Columns, left to right
     CL = 40  # clients
-    RX = 400  # router / LAN device
+    RX = 400  # router
     SX = 650  # the server's left edge
     EX = SX + 50  # caddy-edge
     DX = SX + 280  # Docker Compose box
@@ -96,17 +93,14 @@ def draw():
     pub_y = 230
     tail_y, dns_t, ans_t = 420, 446, 476
     pi_y, pi_h = 520, 50
-    lan_dns, lan_ans, lan_https = 600, 630, 660
 
     # Site lists down the right, one per listener route
     pub_top = 166
     pub_bot = pub_top + 52 + (len(public) + 1) // 2 * 19 + 6
     tail_top = max(pub_bot + 26, 330)
     tail_bot = tail_top + 52 + (len(tailnet) + 1) // 2 * 19 + 6
-    lan_top = tail_bot + 26
-    lan_bot = lan_top + 52 + (len(lan) + 1) // 2 * 19 + 6
 
-    docker_b = max(lan_bot, lan_https) + 34
+    docker_b = max(tail_bot, pi_y + pi_h) + 34
     server_b = docker_b + 50
     home_b = server_b + 50
     key_y = home_b + 40
@@ -114,7 +108,7 @@ def draw():
 
     a(f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 {W} {H}" width="{W}" height="{H}" '
       'font-family="-apple-system, BlinkMacSystemFont, \'Segoe UI\', Helvetica, Arial, sans-serif" '
-      'role="img" aria-label="How traffic reaches Alpenglow: public, tailnet and LAN routes into Caddy">')
+      'role="img" aria-label="How traffic reaches Alpenglow: public and tailnet routes into Caddy">')
     a("<defs>" + "".join(
         f'<marker id="ah-{c[1:]}" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" '
         f'orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="{c}"/></marker>'
@@ -136,7 +130,6 @@ def draw():
     # ── Clients ──
     two_line_box(CL, pub_y - 25, 180, 50, "Public Client", "internet", PUB, PUB, C["bg"])
     two_line_box(CL, tail_y - 22, 180, 90, "Tailscale Client", "tailnet", TAIL, C["ink"], C["bg"])
-    two_line_box(RX, lan_dns - 14, 160, 82, "LAN Client", "home network", LAN, LAN, C["bg"])
 
     # ── Outside: Cloudflare holds the public records ──
     two_line_box(RX, 26, 160, 54, "Cloudflare DNS", "*.acbc.house", PUB, PUB, C["bg"])
@@ -149,11 +142,10 @@ def draw():
     rect(CX0, 166, CX1 - CX0, 336, C["caddy"], C["card"], rx=8, sw=1.4)
     text((CX0 + CX1) / 2, 190, "Caddy", 16, C["ink"], weight=600)
     two_line_box(CX0 + 14, pub_y - 26, CX1 - CX0 - 28, 52, ":10443 (Public)", "CrowdSec bouncer", PUB, PUB)
-    two_line_box(CX0 + 14, tail_y - 22, CX1 - CX0 - 28, 70, ":443 (Private)", "tailnet + LAN", TAIL)
+    two_line_box(CX0 + 14, tail_y - 22, CX1 - CX0 - 28, 70, ":443 (Tailnet)", "no bouncer", TAIL)
 
     panel(TX, pub_top, TW, "Public sites", "*.acbc.house:10443", public, PUB)
     panel(TX, tail_top, TW, "Tailnet sites", "*.acbc.house", tailnet, TAIL)
-    panel(TX, lan_top, TW, "LAN sites", "*.internal.acbc.house", lan, LAN)
 
     # ── Public route ──
     q, ans = 46, 62
@@ -182,23 +174,10 @@ def draw():
          TAIL, 1.6, arrow=True)
     badge(CX1 + 30, tail_y + 16, 4, TAIL)
 
-    # ── LAN route ──
-    path([(RX + 160, lan_dns), (PH + 50, lan_dns), (PH + 50, pi_y + pi_h + 2)], LAN, 1.6, arrow=True)
-    path([(PH + 110, pi_y + pi_h), (PH + 110, lan_ans), (RX + 162, lan_ans)], LAN, 1.6, arrow=True)
-    step(SX + 16, lan_dns - 16, 1, LAN, "DNS query (*.internal)")
-    step(SX + 16, lan_ans - 15, 2, LAN, f"LAN IP ({LAN_IP})")
-    path([(RX + 160, lan_https), ((CX0 + CX1) / 2, lan_https), ((CX0 + CX1) / 2, tail_y + 52)], LAN, 2, arrow=True)
-    step(PH + 186, lan_https + 22, 3, LAN, "HTTPS :443")
-    lan_mid = lan_top + 30
-    path([(CX1 - 14, tail_y + 30), (CX1 + 2, tail_y + 30), (CX1 + 2, lan_mid), (TX - 2, lan_mid)],
-         LAN, 1.6, arrow=True)
-    badge(CX1 + 24, lan_mid - 16, 4, LAN)
-
     # ── Key ──
     kx = 40
     text(kx, key_y, "Key", 14, C["muted"], anchor="start", weight=600)
-    for col, label, x in [(PUB, "Public", kx + 50), (TAIL, "Tailnet", kx + 170),
-                          (LAN, "LAN", kx + 290)]:
+    for col, label, x in [(PUB, "Public", kx + 50), (TAIL, "Tailnet", kx + 170)]:
         path([(x, key_y - 4), (x + 34, key_y - 4)], col, 2)
         text(x + 44, key_y, label, 12, C["ink"], anchor="start")
     a("</svg>")
