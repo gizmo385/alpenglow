@@ -71,13 +71,14 @@ Three domain patterns are used to further organize services:
 
 ### Shared Networks
 
-Two external Docker networks are used across services:
+[![Which services join each Docker network](./docs/networks.svg)](./docs/networks.svg)
 
-- **`caddy`** -- connects services to the reverse proxy.
-- **`postgres`** -- connects services to the shared PostgreSQL instance.
-
-Some services also define internal bridge networks for private communication
-between their own containers (e.g. an OAuth2 proxy talking to a backend).
+Each vertical line is a network shared by more than one service, and a ring
+marks the service that owns it. `caddy` connects services to the reverse proxy
+and `postgres` to the shared PostgreSQL instance; the rest are narrower, like
+one `claude-brokers-*` network per broker target. Networks only one service
+uses (an OAuth2 proxy talking to its backend, say) are listed on the right.
+Redraw it with `uv run docs/diagram/networks.py`.
 
 ## Database
 

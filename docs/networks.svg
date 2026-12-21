@@ -1,0 +1,324 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1652 1728" width="1652" height="1728" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" role="img" aria-label="Alpenglow Docker networks: which services join each shared network">
+<rect width="1652" height="1728" fill="#131116"/>
+<rect x="20" y="20" width="1612" height="1688" rx="14" fill="none" stroke="#5b9be0" stroke-width="1.5"/>
+<text x="40" y="60" font-size="30" fill="#5b9be0" text-anchor="start" font-weight="400">Alpenglow Server</text>
+<rect x="44" y="100" width="1564" height="1538" rx="12" fill="#14232a" stroke="#2f4b55" stroke-width="1.5"/>
+<text x="1590" y="1626" font-size="15" fill="#9a94a3" text-anchor="end" font-weight="400">Docker Compose</text>
+<text x="348" y="124" font-size="13" fill="#cfd6de" text-anchor="middle" font-weight="600">caddy</text>
+<path d="M348,129 L348,154" fill="none" stroke="#cfd6de" stroke-width="1" stroke-dasharray="2 3" stroke-linejoin="round"/>
+<text x="412" y="146" font-size="13" fill="#a68cf2" text-anchor="middle" font-weight="600">postgres</text>
+<path d="M412,151 L412,154" fill="none" stroke="#a68cf2" stroke-width="1" stroke-dasharray="2 3" stroke-linejoin="round"/>
+<text x="476" y="124" font-size="13" fill="#e3c44c" text-anchor="middle" font-weight="600">redis</text>
+<path d="M476,129 L476,154" fill="none" stroke="#e3c44c" stroke-width="1" stroke-dasharray="2 3" stroke-linejoin="round"/>
+<text x="540" y="146" font-size="13" fill="#6fb7f0" text-anchor="middle" font-weight="600">otel</text>
+<path d="M540,151 L540,154" fill="none" stroke="#6fb7f0" stroke-width="1" stroke-dasharray="2 3" stroke-linejoin="round"/>
+<text x="604" y="124" font-size="13" fill="#6fb7f0" text-anchor="middle" font-weight="600">signoz-network</text>
+<path d="M604,129 L604,154" fill="none" stroke="#6fb7f0" stroke-width="1" stroke-dasharray="2 3" stroke-linejoin="round"/>
+<text x="668" y="146" font-size="13" fill="#9fd36a" text-anchor="middle" font-weight="600">ai</text>
+<path d="M668,151 L668,154" fill="none" stroke="#9fd36a" stroke-width="1" stroke-dasharray="2 3" stroke-linejoin="round"/>
+<text x="732" y="124" font-size="13" fill="#9aa3b5" text-anchor="middle" font-weight="600">docker-proxy</text>
+<path d="M732,129 L732,154" fill="none" stroke="#9aa3b5" stroke-width="1" stroke-dasharray="2 3" stroke-linejoin="round"/>
+<text x="796" y="146" font-size="13" fill="#40c4b2" text-anchor="middle" font-weight="600">mosquitto</text>
+<path d="M796,151 L796,154" fill="none" stroke="#40c4b2" stroke-width="1" stroke-dasharray="2 3" stroke-linejoin="round"/>
+<text x="860" y="124" font-size="13" fill="#d9a066" text-anchor="middle" font-weight="600">board</text>
+<path d="M860,129 L860,154" fill="none" stroke="#d9a066" stroke-width="1" stroke-dasharray="2 3" stroke-linejoin="round"/>
+<text x="924" y="146" font-size="13" fill="#7fd1e8" text-anchor="middle" font-weight="600">agents-bot</text>
+<path d="M924,151 L924,154" fill="none" stroke="#7fd1e8" stroke-width="1" stroke-dasharray="2 3" stroke-linejoin="round"/>
+<text x="988" y="124" font-size="13" fill="#e08a45" text-anchor="middle" font-weight="600">proving-api</text>
+<path d="M988,129 L988,154" fill="none" stroke="#e08a45" stroke-width="1" stroke-dasharray="2 3" stroke-linejoin="round"/>
+<text x="1052" y="146" font-size="13" fill="#e07ad6" text-anchor="middle" font-weight="600">crowdsec</text>
+<path d="M1052,151 L1052,154" fill="none" stroke="#e07ad6" stroke-width="1" stroke-dasharray="2 3" stroke-linejoin="round"/>
+<text x="1116" y="124" font-size="13" fill="#e07ad6" text-anchor="middle" font-weight="600">dashboard</text>
+<path d="M1116,129 L1116,154" fill="none" stroke="#e07ad6" stroke-width="1" stroke-dasharray="2 3" stroke-linejoin="round"/>
+<text x="1180" y="146" font-size="13" fill="#e07ad6" text-anchor="middle" font-weight="600">dispatcher</text>
+<path d="M1180,151 L1180,154" fill="none" stroke="#e07ad6" stroke-width="1" stroke-dasharray="2 3" stroke-linejoin="round"/>
+<text x="1244" y="124" font-size="13" fill="#e07ad6" text-anchor="middle" font-weight="600">keycloak</text>
+<path d="M1244,129 L1244,154" fill="none" stroke="#e07ad6" stroke-width="1" stroke-dasharray="2 3" stroke-linejoin="round"/>
+<text x="1308" y="146" font-size="13" fill="#e07ad6" text-anchor="middle" font-weight="600">uptime</text>
+<path d="M1308,151 L1308,154" fill="none" stroke="#e07ad6" stroke-width="1" stroke-dasharray="2 3" stroke-linejoin="round"/>
+<path d="M1028,88 L1028,94 L1332,94 L1332,88" fill="none" stroke="#e07ad6" stroke-width="1.2" stroke-linejoin="round"/>
+<text x="1180" y="82" font-size="13" fill="#e07ad6" text-anchor="middle" font-weight="600">claude-brokers-*  (one per broker target)</text>
+<text x="1352" y="146" font-size="13" fill="#c3bdca" text-anchor="start" font-weight="600">Own networks</text>
+<path d="M348,156 L348,1616" fill="none" stroke="#cfd6de" stroke-width="2" stroke-linejoin="round"/>
+<path d="M412,156 L412,1616" fill="none" stroke="#a68cf2" stroke-width="2" stroke-linejoin="round"/>
+<path d="M476,156 L476,1616" fill="none" stroke="#e3c44c" stroke-width="2" stroke-linejoin="round"/>
+<path d="M540,156 L540,1616" fill="none" stroke="#6fb7f0" stroke-width="2" stroke-linejoin="round"/>
+<path d="M604,156 L604,1616" fill="none" stroke="#6fb7f0" stroke-width="2" stroke-linejoin="round"/>
+<path d="M668,156 L668,1616" fill="none" stroke="#9fd36a" stroke-width="2" stroke-linejoin="round"/>
+<path d="M732,156 L732,1616" fill="none" stroke="#9aa3b5" stroke-width="2" stroke-linejoin="round"/>
+<path d="M796,156 L796,1616" fill="none" stroke="#40c4b2" stroke-width="2" stroke-linejoin="round"/>
+<path d="M860,156 L860,1616" fill="none" stroke="#d9a066" stroke-width="2" stroke-linejoin="round"/>
+<path d="M924,156 L924,1616" fill="none" stroke="#7fd1e8" stroke-width="2" stroke-linejoin="round"/>
+<path d="M988,156 L988,1616" fill="none" stroke="#e08a45" stroke-width="2" stroke-linejoin="round"/>
+<path d="M1052,156 L1052,1616" fill="none" stroke="#e07ad6" stroke-width="2" stroke-linejoin="round"/>
+<path d="M1116,156 L1116,1616" fill="none" stroke="#e07ad6" stroke-width="2" stroke-linejoin="round"/>
+<path d="M1180,156 L1180,1616" fill="none" stroke="#e07ad6" stroke-width="2" stroke-linejoin="round"/>
+<path d="M1244,156 L1244,1616" fill="none" stroke="#e07ad6" stroke-width="2" stroke-linejoin="round"/>
+<path d="M1308,156 L1308,1616" fill="none" stroke="#e07ad6" stroke-width="2" stroke-linejoin="round"/>
+<text x="64" y="184" font-size="14" fill="#9a94a3" text-anchor="start" font-weight="600">Media and Home</text>
+<path d="M304,222 L476,222" fill="none" stroke="#4a5563" stroke-width="1.2" stroke-linejoin="round"/>
+<rect x="64" y="210" width="240" height="24" rx="5" fill="#1a1f26" stroke="#4a5563" stroke-width="1.4"/>
+<text x="184" y="226.68" font-size="13" fill="#e9e6ee" text-anchor="middle" font-weight="500">Immich</text>
+<circle cx="348" cy="222" r="5" fill="#cfd6de"/>
+<circle cx="412" cy="222" r="5" fill="#a68cf2"/>
+<circle cx="476" cy="222" r="5" fill="#e3c44c"/>
+<text x="1352" y="226.5" font-size="12.5" fill="#c3bdca" text-anchor="start" font-weight="400">default</text>
+<path d="M304,252 L796,252" fill="none" stroke="#4a5563" stroke-width="1.2" stroke-linejoin="round"/>
+<rect x="64" y="240" width="240" height="24" rx="5" fill="#1a1f26" stroke="#4a5563" stroke-width="1.4"/>
+<text x="184" y="256.68" font-size="13" fill="#e9e6ee" text-anchor="middle" font-weight="500">Home Assistant</text>
+<circle cx="348" cy="252" r="5" fill="#cfd6de"/>
+<circle cx="796" cy="252" r="5" fill="#40c4b2"/>
+<path d="M304,282 L796,282" fill="none" stroke="#4a5563" stroke-width="1.2" stroke-linejoin="round"/>
+<rect x="64" y="270" width="240" height="24" rx="5" fill="#1a1f26" stroke="#4a5563" stroke-width="1.4"/>
+<text x="184" y="286.68" font-size="13" fill="#e9e6ee" text-anchor="middle" font-weight="500">Amniotic</text>
+<circle cx="796" cy="282" r="5" fill="#40c4b2"/>
+<path d="M304,312 L348,312" fill="none" stroke="#4a5563" stroke-width="1.2" stroke-linejoin="round"/>
+<rect x="64" y="300" width="240" height="24" rx="5" fill="#1a1f26" stroke="#4a5563" stroke-width="1.4"/>
+<text x="184" y="316.68" font-size="13" fill="#e9e6ee" text-anchor="middle" font-weight="500">ImmichFrame</text>
+<circle cx="348" cy="312" r="5" fill="#cfd6de"/>
+<path d="M304,342 L348,342" fill="none" stroke="#4a5563" stroke-width="1.2" stroke-linejoin="round"/>
+<rect x="64" y="330" width="240" height="24" rx="5" fill="#1a1f26" stroke="#4a5563" stroke-width="1.4"/>
+<text x="184" y="346.68" font-size="13" fill="#e9e6ee" text-anchor="middle" font-weight="500">Jellyfin</text>
+<circle cx="348" cy="342" r="5" fill="#cfd6de"/>
+<path d="M304,372 L796,372" fill="none" stroke="#4a5563" stroke-width="1.2" stroke-linejoin="round"/>
+<rect x="64" y="360" width="240" height="24" rx="5" fill="#1a1f26" stroke="#4a5563" stroke-width="1.4"/>
+<text x="184" y="376.68" font-size="13" fill="#e9e6ee" text-anchor="middle" font-weight="500">Mosquitto</text>
+<circle cx="796" cy="372" r="7" fill="#131116" stroke="#40c4b2" stroke-width="2.2"/>
+<circle cx="796" cy="372" r="3" fill="#40c4b2"/>
+<path d="M304,402 L348,402" fill="none" stroke="#4a5563" stroke-width="1.2" stroke-linejoin="round"/>
+<rect x="64" y="390" width="240" height="24" rx="5" fill="#1a1f26" stroke="#4a5563" stroke-width="1.4"/>
+<text x="184" y="406.68" font-size="13" fill="#e9e6ee" text-anchor="middle" font-weight="500">motionEye</text>
+<circle cx="348" cy="402" r="5" fill="#cfd6de"/>
+<path d="M304,432 L348,432" fill="none" stroke="#4a5563" stroke-width="1.2" stroke-linejoin="round"/>
+<rect x="64" y="420" width="240" height="24" rx="5" fill="#1a1f26" stroke="#4a5563" stroke-width="1.4"/>
+<text x="184" y="436.68" font-size="13" fill="#e9e6ee" text-anchor="middle" font-weight="500">Music Assistant</text>
+<circle cx="348" cy="432" r="5" fill="#cfd6de"/>
+<text x="64" y="468" font-size="14" fill="#9a94a3" text-anchor="start" font-weight="600">Productivity</text>
+<path d="M304,506 L668,506" fill="none" stroke="#4a5563" stroke-width="1.2" stroke-linejoin="round"/>
+<rect x="64" y="494" width="240" height="24" rx="5" fill="#1a1f26" stroke="#4a5563" stroke-width="1.4"/>
+<text x="184" y="510.68" font-size="13" fill="#e9e6ee" text-anchor="middle" font-weight="500">Twenty</text>
+<circle cx="348" cy="506" r="5" fill="#cfd6de"/>
+<circle cx="412" cy="506" r="5" fill="#a68cf2"/>
+<circle cx="476" cy="506" r="5" fill="#e3c44c"/>
+<circle cx="668" cy="506" r="5" fill="#9fd36a"/>
+<text x="1352" y="510.5" font-size="12.5" fill="#c3bdca" text-anchor="start" font-weight="400">default</text>
+<path d="M304,536 L476,536" fill="none" stroke="#4a5563" stroke-width="1.2" stroke-linejoin="round"/>
+<rect x="64" y="524" width="240" height="24" rx="5" fill="#1a1f26" stroke="#4a5563" stroke-width="1.4"/>
+<text x="184" y="540.68" font-size="13" fill="#e9e6ee" text-anchor="middle" font-weight="500">Dawarich</text>
+<circle cx="348" cy="536" r="5" fill="#cfd6de"/>
+<circle cx="412" cy="536" r="5" fill="#a68cf2"/>
+<circle cx="476" cy="536" r="5" fill="#e3c44c"/>
+<text x="1352" y="540.5" font-size="12.5" fill="#c3bdca" text-anchor="start" font-weight="400">dawarich</text>
+<path d="M304,566 L668,566" fill="none" stroke="#4a5563" stroke-width="1.2" stroke-linejoin="round"/>
+<rect x="64" y="554" width="240" height="24" rx="5" fill="#1a1f26" stroke="#4a5563" stroke-width="1.4"/>
+<text x="184" y="570.68" font-size="13" fill="#e9e6ee" text-anchor="middle" font-weight="500">Linkwarden</text>
+<circle cx="348" cy="566" r="5" fill="#cfd6de"/>
+<circle cx="412" cy="566" r="5" fill="#a68cf2"/>
+<circle cx="668" cy="566" r="5" fill="#9fd36a"/>
+<path d="M304,596 L476,596" fill="none" stroke="#4a5563" stroke-width="1.2" stroke-linejoin="round"/>
+<rect x="64" y="584" width="240" height="24" rx="5" fill="#1a1f26" stroke="#4a5563" stroke-width="1.4"/>
+<text x="184" y="600.68" font-size="13" fill="#e9e6ee" text-anchor="middle" font-weight="500">Nextcloud</text>
+<circle cx="348" cy="596" r="5" fill="#cfd6de"/>
+<circle cx="412" cy="596" r="5" fill="#a68cf2"/>
+<circle cx="476" cy="596" r="5" fill="#e3c44c"/>
+<path d="M304,626 L668,626" fill="none" stroke="#4a5563" stroke-width="1.2" stroke-linejoin="round"/>
+<rect x="64" y="614" width="240" height="24" rx="5" fill="#1a1f26" stroke="#4a5563" stroke-width="1.4"/>
+<text x="184" y="630.68" font-size="13" fill="#e9e6ee" text-anchor="middle" font-weight="500">Tandoor</text>
+<circle cx="348" cy="626" r="5" fill="#cfd6de"/>
+<circle cx="412" cy="626" r="5" fill="#a68cf2"/>
+<circle cx="668" cy="626" r="5" fill="#9fd36a"/>
+<path d="M304,656 L860,656" fill="none" stroke="#4a5563" stroke-width="1.2" stroke-linejoin="round"/>
+<rect x="64" y="644" width="240" height="24" rx="5" fill="#1a1f26" stroke="#4a5563" stroke-width="1.4"/>
+<text x="184" y="660.68" font-size="13" fill="#e9e6ee" text-anchor="middle" font-weight="500">Vikunja</text>
+<circle cx="348" cy="656" r="5" fill="#cfd6de"/>
+<circle cx="412" cy="656" r="5" fill="#a68cf2"/>
+<circle cx="860" cy="656" r="7" fill="#131116" stroke="#d9a066" stroke-width="2.2"/>
+<circle cx="860" cy="656" r="3" fill="#d9a066"/>
+<path d="M304,686 L540,686" fill="none" stroke="#4a5563" stroke-width="1.2" stroke-linejoin="round"/>
+<rect x="64" y="674" width="240" height="24" rx="5" fill="#1a1f26" stroke="#4a5563" stroke-width="1.4"/>
+<text x="184" y="690.68" font-size="13" fill="#e9e6ee" text-anchor="middle" font-weight="500">YouTube RSS</text>
+<circle cx="348" cy="686" r="5" fill="#cfd6de"/>
+<circle cx="412" cy="686" r="5" fill="#a68cf2"/>
+<circle cx="540" cy="686" r="5" fill="#6fb7f0"/>
+<path d="M304,716 L412,716" fill="none" stroke="#4a5563" stroke-width="1.2" stroke-linejoin="round"/>
+<rect x="64" y="704" width="240" height="24" rx="5" fill="#1a1f26" stroke="#4a5563" stroke-width="1.4"/>
+<text x="184" y="720.68" font-size="13" fill="#e9e6ee" text-anchor="middle" font-weight="500">FreshRSS</text>
+<circle cx="348" cy="716" r="5" fill="#cfd6de"/>
+<circle cx="412" cy="716" r="5" fill="#a68cf2"/>
+<path d="M304,746 L540,746" fill="none" stroke="#4a5563" stroke-width="1.2" stroke-linejoin="round"/>
+<rect x="64" y="734" width="240" height="24" rx="5" fill="#1a1f26" stroke="#4a5563" stroke-width="1.4"/>
+<text x="184" y="750.68" font-size="13" fill="#e9e6ee" text-anchor="middle" font-weight="500">Servo</text>
+<circle cx="540" cy="746" r="5" fill="#6fb7f0"/>
+<text x="1352" y="750.5" font-size="12.5" fill="#c3bdca" text-anchor="start" font-weight="400">default</text>
+<path d="M304,776 L348,776" fill="none" stroke="#4a5563" stroke-width="1.2" stroke-linejoin="round"/>
+<rect x="64" y="764" width="240" height="24" rx="5" fill="#1a1f26" stroke="#4a5563" stroke-width="1.4"/>
+<text x="184" y="780.68" font-size="13" fill="#e9e6ee" text-anchor="middle" font-weight="500">TREK</text>
+<circle cx="348" cy="776" r="5" fill="#cfd6de"/>
+<text x="64" y="812" font-size="14" fill="#9a94a3" text-anchor="start" font-weight="600">Infrastructure and Monitoring</text>
+<path d="M304,850 L1180,850" fill="none" stroke="#4a5563" stroke-width="1.2" stroke-linejoin="round"/>
+<rect x="64" y="838" width="240" height="24" rx="5" fill="#1a1f26" stroke="#4a5563" stroke-width="1.4"/>
+<text x="184" y="854.68" font-size="13" fill="#e9e6ee" text-anchor="middle" font-weight="500">Claude Dispatcher</text>
+<circle cx="412" cy="850" r="5" fill="#a68cf2"/>
+<circle cx="668" cy="850" r="5" fill="#9fd36a"/>
+<circle cx="860" cy="850" r="5" fill="#d9a066"/>
+<circle cx="924" cy="850" r="5" fill="#7fd1e8"/>
+<circle cx="1180" cy="850" r="7" fill="#131116" stroke="#e07ad6" stroke-width="2.2"/>
+<circle cx="1180" cy="850" r="3" fill="#e07ad6"/>
+<path d="M304,880 L1308,880" fill="none" stroke="#4a5563" stroke-width="1.2" stroke-linejoin="round"/>
+<rect x="64" y="868" width="240" height="24" rx="5" fill="#1a1f26" stroke="#4a5563" stroke-width="1.4"/>
+<text x="184" y="884.68" font-size="13" fill="#e9e6ee" text-anchor="middle" font-weight="500">Claude Dispatcher · brokers</text>
+<circle cx="412" cy="880" r="5" fill="#a68cf2"/>
+<circle cx="604" cy="880" r="5" fill="#6fb7f0"/>
+<circle cx="732" cy="880" r="5" fill="#9aa3b5"/>
+<circle cx="988" cy="880" r="7" fill="#131116" stroke="#e08a45" stroke-width="2.2"/>
+<circle cx="988" cy="880" r="3" fill="#e08a45"/>
+<circle cx="1052" cy="880" r="5" fill="#e07ad6"/>
+<circle cx="1116" cy="880" r="5" fill="#e07ad6"/>
+<circle cx="1180" cy="880" r="7" fill="#131116" stroke="#e07ad6" stroke-width="2.2"/>
+<circle cx="1180" cy="880" r="3" fill="#e07ad6"/>
+<circle cx="1244" cy="880" r="5" fill="#e07ad6"/>
+<circle cx="1308" cy="880" r="5" fill="#e07ad6"/>
+<path d="M304,910 L988,910" fill="none" stroke="#4a5563" stroke-width="1.2" stroke-linejoin="round"/>
+<rect x="64" y="898" width="240" height="24" rx="5" fill="#1a1f26" stroke="#4a5563" stroke-width="1.4"/>
+<text x="184" y="914.68" font-size="13" fill="#e9e6ee" text-anchor="middle" font-weight="500">Claude Dispatcher · proving-api</text>
+<circle cx="988" cy="910" r="7" fill="#131116" stroke="#e08a45" stroke-width="2.2"/>
+<circle cx="988" cy="910" r="3" fill="#e08a45"/>
+<path d="M304,940 L348,940" fill="none" stroke="#4a5563" stroke-width="1.2" stroke-linejoin="round"/>
+<rect x="64" y="928" width="240" height="24" rx="5" fill="#1a1f26" stroke="#4a5563" stroke-width="1.4"/>
+<text x="184" y="944.68" font-size="13" fill="#e9e6ee" text-anchor="middle" font-weight="500">Claude Dispatcher · proving-links</text>
+<circle cx="348" cy="940" r="5" fill="#cfd6de"/>
+<path d="M304,970 L732,970" fill="none" stroke="#4a5563" stroke-width="1.2" stroke-linejoin="round"/>
+<rect x="64" y="958" width="240" height="24" rx="5" fill="#1a1f26" stroke="#4a5563" stroke-width="1.4"/>
+<text x="184" y="974.68" font-size="13" fill="#e9e6ee" text-anchor="middle" font-weight="500">SigNoz</text>
+<circle cx="348" cy="970" r="5" fill="#cfd6de"/>
+<circle cx="412" cy="970" r="5" fill="#a68cf2"/>
+<circle cx="476" cy="970" r="5" fill="#e3c44c"/>
+<circle cx="540" cy="970" r="7" fill="#131116" stroke="#6fb7f0" stroke-width="2.2"/>
+<circle cx="540" cy="970" r="3" fill="#6fb7f0"/>
+<circle cx="604" cy="970" r="7" fill="#131116" stroke="#6fb7f0" stroke-width="2.2"/>
+<circle cx="604" cy="970" r="3" fill="#6fb7f0"/>
+<circle cx="732" cy="970" r="5" fill="#9aa3b5"/>
+<text x="1352" y="974.5" font-size="12.5" fill="#c3bdca" text-anchor="start" font-weight="400">host: host-metrics, node-exporter</text>
+<path d="M304,1000 L1116,1000" fill="none" stroke="#4a5563" stroke-width="1.2" stroke-linejoin="round"/>
+<rect x="64" y="988" width="240" height="24" rx="5" fill="#1a1f26" stroke="#4a5563" stroke-width="1.4"/>
+<text x="184" y="1004.68" font-size="13" fill="#e9e6ee" text-anchor="middle" font-weight="500">Dashboard</text>
+<circle cx="348" cy="1000" r="5" fill="#cfd6de"/>
+<circle cx="732" cy="1000" r="5" fill="#9aa3b5"/>
+<circle cx="860" cy="1000" r="5" fill="#d9a066"/>
+<circle cx="924" cy="1000" r="7" fill="#131116" stroke="#7fd1e8" stroke-width="2.2"/>
+<circle cx="924" cy="1000" r="3" fill="#7fd1e8"/>
+<circle cx="1116" cy="1000" r="7" fill="#131116" stroke="#e07ad6" stroke-width="2.2"/>
+<circle cx="1116" cy="1000" r="3" fill="#e07ad6"/>
+<path d="M304,1030 L1244,1030" fill="none" stroke="#4a5563" stroke-width="1.2" stroke-linejoin="round"/>
+<rect x="64" y="1018" width="240" height="24" rx="5" fill="#1a1f26" stroke="#4a5563" stroke-width="1.4"/>
+<text x="184" y="1034.68" font-size="13" fill="#e9e6ee" text-anchor="middle" font-weight="500">Keycloak</text>
+<circle cx="348" cy="1030" r="5" fill="#cfd6de"/>
+<circle cx="412" cy="1030" r="5" fill="#a68cf2"/>
+<circle cx="1244" cy="1030" r="7" fill="#131116" stroke="#e07ad6" stroke-width="2.2"/>
+<circle cx="1244" cy="1030" r="3" fill="#e07ad6"/>
+<path d="M304,1060 L732,1060" fill="none" stroke="#4a5563" stroke-width="1.2" stroke-linejoin="round"/>
+<rect x="64" y="1048" width="240" height="24" rx="5" fill="#1a1f26" stroke="#4a5563" stroke-width="1.4"/>
+<text x="184" y="1064.68" font-size="13" fill="#e9e6ee" text-anchor="middle" font-weight="500">Updates Tracker</text>
+<circle cx="348" cy="1060" r="5" fill="#cfd6de"/>
+<circle cx="668" cy="1060" r="5" fill="#9fd36a"/>
+<circle cx="732" cy="1060" r="5" fill="#9aa3b5"/>
+<path d="M304,1090 L412,1090" fill="none" stroke="#4a5563" stroke-width="1.2" stroke-linejoin="round"/>
+<rect x="64" y="1078" width="240" height="24" rx="5" fill="#1a1f26" stroke="#4a5563" stroke-width="1.4"/>
+<text x="184" y="1094.68" font-size="13" fill="#e9e6ee" text-anchor="middle" font-weight="500">Airtrail</text>
+<circle cx="348" cy="1090" r="5" fill="#cfd6de"/>
+<circle cx="412" cy="1090" r="5" fill="#a68cf2"/>
+<path d="M304,1120 L732,1120" fill="none" stroke="#4a5563" stroke-width="1.2" stroke-linejoin="round"/>
+<rect x="64" y="1108" width="240" height="24" rx="5" fill="#1a1f26" stroke="#4a5563" stroke-width="1.4"/>
+<text x="184" y="1124.68" font-size="13" fill="#e9e6ee" text-anchor="middle" font-weight="500">Caddy</text>
+<circle cx="348" cy="1120" r="7" fill="#131116" stroke="#cfd6de" stroke-width="2.2"/>
+<circle cx="348" cy="1120" r="3" fill="#cfd6de"/>
+<circle cx="732" cy="1120" r="5" fill="#9aa3b5"/>
+<text x="1352" y="1124.5" font-size="12.5" fill="#c3bdca" text-anchor="start" font-weight="400">host: caddy-edge</text>
+<path d="M304,1150 L476,1150" fill="none" stroke="#4a5563" stroke-width="1.2" stroke-linejoin="round"/>
+<rect x="64" y="1138" width="240" height="24" rx="5" fill="#1a1f26" stroke="#4a5563" stroke-width="1.4"/>
+<text x="184" y="1154.68" font-size="13" fill="#e9e6ee" text-anchor="middle" font-weight="500">Copyparty</text>
+<circle cx="348" cy="1150" r="5" fill="#cfd6de"/>
+<circle cx="476" cy="1150" r="5" fill="#e3c44c"/>
+<text x="1352" y="1154.5" font-size="12.5" fill="#c3bdca" text-anchor="start" font-weight="400">backend</text>
+<path d="M304,1180 L1052,1180" fill="none" stroke="#4a5563" stroke-width="1.2" stroke-linejoin="round"/>
+<rect x="64" y="1168" width="240" height="24" rx="5" fill="#1a1f26" stroke="#4a5563" stroke-width="1.4"/>
+<text x="184" y="1184.68" font-size="13" fill="#e9e6ee" text-anchor="middle" font-weight="500">CrowdSec</text>
+<circle cx="348" cy="1180" r="5" fill="#cfd6de"/>
+<circle cx="1052" cy="1180" r="7" fill="#131116" stroke="#e07ad6" stroke-width="2.2"/>
+<circle cx="1052" cy="1180" r="3" fill="#e07ad6"/>
+<path d="M304,1210 L732,1210" fill="none" stroke="#4a5563" stroke-width="1.2" stroke-linejoin="round"/>
+<rect x="64" y="1198" width="240" height="24" rx="5" fill="#1a1f26" stroke="#4a5563" stroke-width="1.4"/>
+<text x="184" y="1214.68" font-size="13" fill="#e9e6ee" text-anchor="middle" font-weight="500">Cve Scanner</text>
+<circle cx="348" cy="1210" r="5" fill="#cfd6de"/>
+<circle cx="732" cy="1210" r="5" fill="#9aa3b5"/>
+<path d="M304,1240 L732,1240" fill="none" stroke="#4a5563" stroke-width="1.2" stroke-linejoin="round"/>
+<rect x="64" y="1228" width="240" height="24" rx="5" fill="#1a1f26" stroke="#4a5563" stroke-width="1.4"/>
+<text x="184" y="1244.68" font-size="13" fill="#e9e6ee" text-anchor="middle" font-weight="500">Glances</text>
+<circle cx="348" cy="1240" r="5" fill="#cfd6de"/>
+<circle cx="732" cy="1240" r="5" fill="#9aa3b5"/>
+<path d="M304,1270 L540,1270" fill="none" stroke="#4a5563" stroke-width="1.2" stroke-linejoin="round"/>
+<rect x="64" y="1258" width="240" height="24" rx="5" fill="#1a1f26" stroke="#4a5563" stroke-width="1.4"/>
+<text x="184" y="1274.68" font-size="13" fill="#e9e6ee" text-anchor="middle" font-weight="500">Pi-hole</text>
+<circle cx="348" cy="1270" r="5" fill="#cfd6de"/>
+<circle cx="540" cy="1270" r="5" fill="#6fb7f0"/>
+<text x="1352" y="1274.5" font-size="12.5" fill="#c3bdca" text-anchor="start" font-weight="400">pihole</text>
+<path d="M304,1300 L1308,1300" fill="none" stroke="#4a5563" stroke-width="1.2" stroke-linejoin="round"/>
+<rect x="64" y="1288" width="240" height="24" rx="5" fill="#1a1f26" stroke="#4a5563" stroke-width="1.4"/>
+<text x="184" y="1304.68" font-size="13" fill="#e9e6ee" text-anchor="middle" font-weight="500">Uptime Kuma</text>
+<circle cx="348" cy="1300" r="5" fill="#cfd6de"/>
+<circle cx="1308" cy="1300" r="7" fill="#131116" stroke="#e07ad6" stroke-width="2.2"/>
+<circle cx="1308" cy="1300" r="3" fill="#e07ad6"/>
+<path d="M304,1330 L348,1330" fill="none" stroke="#4a5563" stroke-width="1.2" stroke-linejoin="round"/>
+<rect x="64" y="1318" width="240" height="24" rx="5" fill="#1a1f26" stroke="#4a5563" stroke-width="1.4"/>
+<text x="184" y="1334.68" font-size="13" fill="#e9e6ee" text-anchor="middle" font-weight="500">Attic</text>
+<circle cx="348" cy="1330" r="5" fill="#cfd6de"/>
+<path d="M304,1360 L348,1360" fill="none" stroke="#4a5563" stroke-width="1.2" stroke-linejoin="round"/>
+<rect x="64" y="1348" width="240" height="24" rx="5" fill="#1a1f26" stroke="#4a5563" stroke-width="1.4"/>
+<text x="184" y="1364.68" font-size="13" fill="#e9e6ee" text-anchor="middle" font-weight="500">Audiobookshelf</text>
+<circle cx="348" cy="1360" r="5" fill="#cfd6de"/>
+<path d="M304,1390 L348,1390" fill="none" stroke="#4a5563" stroke-width="1.2" stroke-linejoin="round"/>
+<rect x="64" y="1378" width="240" height="24" rx="5" fill="#1a1f26" stroke="#4a5563" stroke-width="1.4"/>
+<text x="184" y="1394.68" font-size="13" fill="#e9e6ee" text-anchor="middle" font-weight="500">Beszel</text>
+<circle cx="348" cy="1390" r="5" fill="#cfd6de"/>
+<text x="1352" y="1394.5" font-size="12.5" fill="#c3bdca" text-anchor="start" font-weight="400">host: beszel-agent</text>
+<path d="M304,1420 L732,1420" fill="none" stroke="#4a5563" stroke-width="1.2" stroke-linejoin="round"/>
+<rect x="64" y="1408" width="240" height="24" rx="5" fill="#1a1f26" stroke="#4a5563" stroke-width="1.4"/>
+<text x="184" y="1424.68" font-size="13" fill="#e9e6ee" text-anchor="middle" font-weight="500">Docker Proxy</text>
+<circle cx="732" cy="1420" r="7" fill="#131116" stroke="#9aa3b5" stroke-width="2.2"/>
+<circle cx="732" cy="1420" r="3" fill="#9aa3b5"/>
+<text x="1352" y="1424.5" font-size="12.5" fill="#c3bdca" text-anchor="start" font-weight="400">none: beszel-socket-proxy</text>
+<path d="M304,1450 L348,1450" fill="none" stroke="#4a5563" stroke-width="1.2" stroke-linejoin="round"/>
+<rect x="64" y="1438" width="240" height="24" rx="5" fill="#1a1f26" stroke="#4a5563" stroke-width="1.4"/>
+<text x="184" y="1454.68" font-size="13" fill="#e9e6ee" text-anchor="middle" font-weight="500">Futo Backups</text>
+<circle cx="348" cy="1450" r="5" fill="#cfd6de"/>
+<text x="1352" y="1454.5" font-size="12.5" fill="#c3bdca" text-anchor="start" font-weight="400">backend</text>
+<path d="M304,1480 L348,1480" fill="none" stroke="#4a5563" stroke-width="1.2" stroke-linejoin="round"/>
+<rect x="64" y="1468" width="240" height="24" rx="5" fill="#1a1f26" stroke="#4a5563" stroke-width="1.4"/>
+<text x="184" y="1484.68" font-size="13" fill="#e9e6ee" text-anchor="middle" font-weight="500">Kopia</text>
+<circle cx="348" cy="1480" r="5" fill="#cfd6de"/>
+<path d="M304,1510 L668,1510" fill="none" stroke="#4a5563" stroke-width="1.2" stroke-linejoin="round"/>
+<rect x="64" y="1498" width="240" height="24" rx="5" fill="#1a1f26" stroke="#4a5563" stroke-width="1.4"/>
+<text x="184" y="1514.68" font-size="13" fill="#e9e6ee" text-anchor="middle" font-weight="500">Ollama</text>
+<circle cx="668" cy="1510" r="7" fill="#131116" stroke="#9fd36a" stroke-width="2.2"/>
+<circle cx="668" cy="1510" r="3" fill="#9fd36a"/>
+<path d="M304,1540 L412,1540" fill="none" stroke="#4a5563" stroke-width="1.2" stroke-linejoin="round"/>
+<rect x="64" y="1528" width="240" height="24" rx="5" fill="#1a1f26" stroke="#4a5563" stroke-width="1.4"/>
+<text x="184" y="1544.68" font-size="13" fill="#e9e6ee" text-anchor="middle" font-weight="500">Postgres</text>
+<circle cx="412" cy="1540" r="7" fill="#131116" stroke="#a68cf2" stroke-width="2.2"/>
+<circle cx="412" cy="1540" r="3" fill="#a68cf2"/>
+<path d="M304,1570 L476,1570" fill="none" stroke="#4a5563" stroke-width="1.2" stroke-linejoin="round"/>
+<rect x="64" y="1558" width="240" height="24" rx="5" fill="#1a1f26" stroke="#4a5563" stroke-width="1.4"/>
+<text x="184" y="1574.68" font-size="13" fill="#e9e6ee" text-anchor="middle" font-weight="500">Redis</text>
+<circle cx="476" cy="1570" r="7" fill="#131116" stroke="#e3c44c" stroke-width="2.2"/>
+<circle cx="476" cy="1570" r="3" fill="#e3c44c"/>
+<rect x="64" y="1588" width="240" height="24" rx="5" fill="#1a1f26" stroke="#4a5563" stroke-width="1.4"/>
+<text x="184" y="1604.68" font-size="13" fill="#e9e6ee" text-anchor="middle" font-weight="500">ddclient</text>
+<text x="1352" y="1604.5" font-size="12.5" fill="#c3bdca" text-anchor="start" font-weight="400">default</text>
+<text x="64" y="1682" font-size="14" fill="#9a94a3" text-anchor="start" font-weight="600">Key</text>
+<circle cx="124" cy="1678" r="5" fill="#cfd6de"/>
+<text x="136" y="1682" font-size="12.5" fill="#e9e6ee" text-anchor="start" font-weight="400">Joins the network</text>
+<circle cx="284" cy="1678" r="7" fill="#131116" stroke="#cfd6de" stroke-width="2.2"/>
+<circle cx="284" cy="1678" r="3" fill="#cfd6de"/>
+<text x="298" y="1682" font-size="12.5" fill="#e9e6ee" text-anchor="start" font-weight="400">Owns it (defines it, or it's named after it)</text>
+<text x="620" y="1682" font-size="12.5" fill="#c3bdca" text-anchor="start" font-weight="400">Own networks: used by that service alone, so they get no rail</text>
+</svg>
