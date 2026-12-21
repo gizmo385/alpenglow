@@ -10,11 +10,11 @@ Writes docs/networks.svg:
     uv run docs/diagram/networks.py
 
 The big shared networks are zones and each service sits inside every zone it
-joins, so overlaps show which services share more than one network. The
-small ones (two or three members, mostly the Claude dispatcher's) are listed
-beside the map, and so are the services only on `caddy`.
+joins, so overlaps show which services share more than one network. The small
+ones (two or three members, mostly the Claude dispatcher's) are lines between
+their members, and the services only on `caddy` line up along the bottom.
 
-The layout is placed by hand below (ZONES and SPOTS), but it's checked against
+The layout is placed by hand below (ZONES, SPOTS and LINKS), but it's checked against
 the compose files: if a service joins or leaves a zone's network, or a new
 one appears, the script stops and says what to move.
 """
@@ -36,10 +36,10 @@ SPLIT = {"claude-dispatcher"}
 CARD_W, CARD_H = 116, 28
 
 # ── Layout, by hand ───────────────────────────────────────────────────────
-# network: (x0, y0, x1, y1, colour, owner[, side of the name badge]). Colours match the server diagram's shared services.
+# network: (x0, y0, x1, y1, colour, owner[, "left" or "bottom" for the name badge]). Colours match the server diagram's shared services.
 ZONES = {
     "otel": (80, 60, 440, 250, "#6fb7f0", "signoz"),
-    "postgres": (300, 180, 1060, 690, "#a68cf2", "postgres"),
+    "postgres": (300, 180, 1060, 690, "#a68cf2", "postgres", "bottom"),
     "redis": (100, 300, 690, 560, "#e3c44c", "redis", "left"),
     "ai": (520, 360, 1200, 560, "#9fd36a", "ollama"),
     "docker-proxy": (560, 80, 1260, 420, "#9aa3b5", "docker-proxy"),
@@ -52,10 +52,35 @@ SPOTS = {  # card top-left
     "signoz": (566, 318), "twenty": (540, 455),
     "linkwarden": (720, 455), "tandoor": (720, 505), "claude-dispatcher/dispatcher": (880, 455),
     "updates-tracker": (1074, 378),
-    "claude-dispatcher/brokers": (720, 230),
-    "caddy": (600, 120), "alpenglow_dashboard": (760, 120), "cve-scanner": (920, 120), "glances": (1100, 230),
+    "claude-dispatcher/brokers": (580, 230),
+    "caddy": (600, 120), "alpenglow_dashboard": (760, 120), "cve-scanner": (920, 120), "glances": (1110, 130),
     "airtrail": (340, 610), "freshrss": (500, 610), "keycloak": (660, 610), "vikunja": (820, 610),
     "amniotic": (1142, 640), "home_assistant": (1142, 690),
+    # Outside every zone: the brokers' targets, then a strip of the services only on caddy
+    "claude-dispatcher/proving-api": (1300, 190), "crowdsec": (1300, 240), "uptime_kuma": (1300, 290),
+    "ddclient": (1440, 680),
+}
+STRIP_Y = 800  # services on caddy and nothing else line up along the bottom, in name order
+BROKERS = "#e07ad6"
+# Networks with two or three members, drawn as lines: network → (colour, members, paths)
+LINKS = {
+    "claude-brokers-dashboard": (BROKERS, {"claude-dispatcher/brokers", "alpenglow_dashboard"},
+                                 [[(680, 230), (680, 200), (800, 200), (800, 150)]]),
+    "claude-brokers-keycloak": (BROKERS, {"claude-dispatcher/brokers", "keycloak"},
+                                [[(696, 250), (705, 250), (705, 608)]]),
+    "claude-brokers-dispatcher": (BROKERS, {"claude-dispatcher/brokers", "claude-dispatcher/dispatcher"},
+                                  [[(705, 430), (930, 430), (930, 453)]]),
+    "claude-brokers-crowdsec": (BROKERS, {"claude-dispatcher/brokers", "crowdsec"},
+                                [[(696, 250), (1288, 250), (1288, 254), (1298, 254)]]),
+    "claude-brokers-uptime": (BROKERS, {"claude-dispatcher/brokers", "uptime_kuma"},
+                              [[(1288, 250), (1288, 304), (1298, 304)]]),
+    "proving-api": ("#e08a45", {"claude-dispatcher/brokers", "claude-dispatcher/proving-api"},
+                    [[(696, 238), (1280, 238), (1280, 204), (1298, 204)]]),
+    "signoz-network": ("#6fb7f0", {"claude-dispatcher/brokers", "signoz"}, [[(624, 318), (624, 260)]]),
+    "board": ("#d9a066", {"vikunja", "alpenglow_dashboard", "claude-dispatcher/dispatcher"},
+              [[(900, 610), (900, 485)], [(980, 453), (980, 158), (850, 158), (850, 150)]]),
+    "agents-bot": ("#7fd1e8", {"alpenglow_dashboard", "claude-dispatcher/dispatcher"},
+                   [[(992, 453), (992, 168), (838, 168), (838, 150)]]),
 }
 
 
@@ -105,6 +130,14 @@ def load():
     return joins
 
 
+def strip(joins):
+    """Services on caddy and on no other shared network: they line up along the bottom."""
+    owners = {z[5] for z in ZONES.values()}
+    linked = {m for _, members, _ in LINKS.values() for m in members}
+    return sorted(c for c, nets in joins.items()
+                  if "caddy" in nets and c not in SPOTS and c not in owners and c not in linked)
+
+
 def check(joins):
     """The hand layout has to agree with the compose files."""
     problems = []
@@ -120,6 +153,19 @@ def check(joins):
                if x0 < x and x + CARD_W < x1 and y0 < y and y + CARD_H < y1}
         if got != want:
             problems.append(f"{card} sits in {sorted(got)} but joins {sorted(want)}")
+    used = {}
+    for card, nets in joins.items():
+        for n in nets:
+            used.setdefault(n, set()).add(card)
+    small = {n for n, cards in used.items() if len(cards) > 1 and n not in ZONES and n != "caddy"}
+    for n in sorted(small - set(LINKS)):
+        problems.append(f"{n} is shared by {sorted(used[n])} but isn't in LINKS")
+    for n, (_, members, _) in LINKS.items():
+        if used.get(n, set()) != members:
+            problems.append(f"LINKS has {n} joining {sorted(members)}, the compose files say {sorted(used.get(n, set()))}")
+        for m in members:
+            if m not in SPOTS and m not in strip(joins):
+                problems.append(f"{m} is on {n} but has no card")
     for card in SPOTS:
         if card not in joins:
             problems.append(f"{card} is in SPOTS but not in any compose file")
@@ -141,21 +187,14 @@ def draw():
                     "proving-links": "Proving links"}.get(cname, cname)
         return label.get(sid, g._title(sid))
 
-    zone_owner = {z[5] for z in ZONES.values()} - set(SPOTS)
-    used = {}
-    for card, nets in joins.items():
-        for n in nets:
-            used.setdefault(n, set()).add(card)
-    small = sorted((n for n, cards in used.items() if len(cards) > 1 and n not in ZONES and n != "caddy"),
-                   key=lambda n: (n.startswith("claude-brokers-"), n))
-    only_caddy = sorted((c for c, nets in joins.items()
-                         if "caddy" in nets and c not in SPOTS and c not in zone_owner
-                         and not any(n in small for n in nets)), key=lambda c: name(c).lower())
-    loners = sorted(c for c, nets in joins.items()
-                    if c not in SPOTS and c not in zone_owner and c not in only_caddy
-                    and not any(n in small or n == "caddy" for n in nets))
+    spots = dict(SPOTS)
+    caddy_only = sorted(strip(joins), key=lambda c: name(c).lower())
+    STEP = CARD_W + 14
+    sx0 = (1700 - len(caddy_only) * STEP + 14) / 2
+    for i, card in enumerate(caddy_only):
+        spots[card] = (sx0 + i * STEP, STRIP_Y)
 
-    W, H = 1700, 850
+    W, H = 1700, 980
     a(f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 {W} {H}" width="{W}" height="{H}" '
       'font-family="-apple-system, BlinkMacSystemFont, \'Segoe UI\', Helvetica, Arial, sans-serif" '
       'role="img" aria-label="Alpenglow Docker networks as overlapping zones">')
@@ -168,51 +207,43 @@ def draw():
         a(f'<rect x="{x0}" y="{y0}" width="{x1 - x0}" height="{y1 - y0}" rx="14" fill="{col}" fill-opacity="0.07"/>')
     for n, (x0, y0, x1, y1, col, owner, *_) in ZONES.items():
         rect(x0, y0, x1 - x0, y1 - y0, col, rx=14, sw=1.8)
+    # The caddy-only strip, drawn like a zone in caddy's colour
+    rect(sx0 - 20, STRIP_Y - 30, len(caddy_only) * STEP + 26, CARD_H + 50, C["caddy"], rx=14, sw=1.4, dash="6 4")
+    text(sx0 - 4, STRIP_Y - 10, "only on caddy", 13, C["caddy"], anchor="start", weight=700)
+
+    # Small networks as lines between their members
+    for n, (col, members, paths) in LINKS.items():
+        for pts in paths:
+            path(pts, col, 2)
+
     # Each zone's name and the service that runs it, on the zone's top edge
     for n, (x0, y0, x1, y1, col, owner, *side) in ZONES.items():
         w = (len(n) + len(label.get(owner, owner))) * 7.4 + 40
         bx = x0 + 16 if side == ["left"] else x1 - w - 16
-        rect(bx, y0 - 14, w, 28, col, C["bg"], rx=14, sw=1.6)
-        text(bx + w / 2, y0 + 5, f'{n} <tspan fill="{SOFT}" font-weight="400">· {label.get(owner, owner)}</tspan>',
+        by = y1 if side == ["bottom"] else y0
+        rect(bx, by - 14, w, 28, col, C["bg"], rx=14, sw=1.6)
+        text(bx + w / 2, by + 5, f'{n} <tspan fill="{SOFT}" font-weight="400">· {label.get(owner, owner)}</tspan>',
              13, col, weight=700)
 
     # Service cards; dashed when the service isn't on caddy (no web UI), as in the server diagram
-    for card, (x, y) in SPOTS.items():
+    for card, (x, y) in spots.items():
         dashed = "caddy" not in joins[card]
         box(x, y, CARD_W, CARD_H, name(card), C["card_line"], 13, dash="4 3" if dashed else None)
+    if "ddclient" in spots:
+        x, y = spots["ddclient"]
+        text(x + CARD_W / 2, y - 10, "no shared network", 12, SOFT)
 
-    # The side panel: small networks and services on caddy alone
-    PX = 1340
-    y = 70
-    text(PX, y, "Small networks", 15, C["ink"], anchor="start", weight=600)
-    y += 26
-    for n in small:
-        members = ", ".join(name(c) for c in sorted(used[n], key=lambda c: name(c).lower()))
-        text(PX, y, n, 13, "#e07ad6" if n.startswith("claude-brokers-") else C["caddy"], anchor="start", weight=600)
-        text(PX, y + 18, members, 12.5, SOFT, anchor="start")
-        y += 42
-    y += 10
-    text(PX, y, "Only on caddy", 15, C["ink"], anchor="start", weight=600)
-    y += 24
-    names = [name(c) for c in only_caddy]
-    for i in range(0, len(names), 2):
-        text(PX, y, names[i], 12.5, SOFT, anchor="start")
-        if i + 1 < len(names):
-            text(PX + 150, y, names[i + 1], 12.5, SOFT, anchor="start")
-        y += 19
-    if loners:
-        y += 14
-        text(PX, y, "On no shared network", 15, C["ink"], anchor="start", weight=600)
-        text(PX, y + 22, ", ".join(name(c) for c in loners), 12.5, SOFT, anchor="start")
-
-    # Key
-    ky = H - 82
+    # Key: the line colours, then the card styles
+    ky = H - 100
     text(100, ky, "Key", 14, C["muted"], anchor="start", weight=600)
-    box(150, ky - 17, 60, 22, "", C["card_line"], 12)
-    text(220, ky, "Also on caddy", 12.5, C["ink"], anchor="start")
-    box(340, ky - 17, 60, 22, "", C["card_line"], 12, dash="4 3")
-    text(410, ky, "Not on caddy", 12.5, C["ink"], anchor="start")
-    text(530, ky, "A card sits inside every zone whose network it joins. Dispatcher and Brokers are the Claude dispatcher's containers.", 12.5, SOFT, anchor="start")
+    x = 150
+    for col, lbl in [(BROKERS, "claude-brokers-* (one per pair)"), ("#e08a45", "proving-api"),
+                     ("#6fb7f0", "signoz-network"), ("#d9a066", "board"), ("#7fd1e8", "agents-bot")]:
+        path([(x, ky - 4), (x + 30, ky - 4)], col, 2)
+        text(x + 38, ky, lbl, 12.5, C["ink"], anchor="start")
+        x += 38 + len(lbl) * 7.2 + 30
+    box(x + 10, ky - 17, 50, 22, "", C["card_line"], 12, dash="4 3")
+    text(x + 70, ky, "Not on caddy (every solid card is)", 12.5, C["ink"], anchor="start")
     a("</svg>")
     return "\n".join(g.out) + "\n"
 
