@@ -33,20 +33,22 @@ PUB, TAIL, LAN = C["pub"], C["caddy"], C["home"]
 
 
 def badge(x, y, n, col):
-    a(f'<circle cx="{x:g}" cy="{y:g}" r="9" fill="{C["bg"]}" stroke="{col}" stroke-width="1.4"/>')
-    text(x, y + 4, str(n), 11, col, weight=700)
+    a(f'<circle cx="{x:g}" cy="{y:g}" r="10" fill="{C["bg"]}" stroke="{col}" stroke-width="1.4"/>')
+    text(x, y + 4.5, str(n), 12, col, weight=700)
 
 
 def step(x, y, n, col, label):
     """A numbered step label sitting just above a line."""
     badge(x, y, n, col)
-    text(x + 15, y + 4, label, 12, C["muted"], anchor="start")
+    # A halo in the background colour keeps the label clear of any boundary it crosses
+    a(f'<text x="{x + 16:g}" y="{y + 4.5:g}" font-size="13" fill="{C["ink"]}" text-anchor="start" font-weight="500" '
+      f'stroke="{C["bg"]}" stroke-width="4" stroke-linejoin="round" paint-order="stroke">{label}</text>')
 
 
 def two_line_box(x, y, w, h, title, sub, stroke, color=C["ink"], fill=C["card"]):
     rect(x, y, w, h, stroke, fill, rx=5, sw=1.4)
     text(x + w / 2, y + h / 2 - 3, title, 14, color, weight=600)
-    text(x + w / 2, y + h / 2 + 14, sub, 11, C["muted"])
+    text(x + w / 2, y + h / 2 + 15, sub, 12, "#c3bdca")
 
 
 def site_lists():
@@ -66,7 +68,7 @@ def panel(x, y, w, title, sub, names, col):
     h = 52 + rows * 19 + 6
     rect(x, y, w, h, col, C["card"], rx=8, sw=1.4)
     text(x + 14, y + 22, title, 14, col, anchor="start", weight=600)
-    text(x + w - 14, y + 22, sub, 11, C["muted"], anchor="end")
+    text(x + w - 14, y + 22, sub, 12, "#c3bdca", anchor="end")
     for i, name in enumerate(names):
         text(x + 14 + (i % 2) * (w - 28) / 2, y + 48 + (i // 2) * 19, name, 12.5, C["ink"], anchor="start")
     return y + h
@@ -129,7 +131,7 @@ def draw():
 
     # The Tailscale tunnel: from anywhere, through the home network's edge, to the server
     rect(CL + 196, tail_y - 58, SX + 6 - CL - 196, dns_t - tail_y + 92, C["tail"], C["tail_fill"], rx=10, sw=1.4, dash="6 4")
-    text(CL + 212, tail_y - 36, "Tailscale (WireGuard)", 13, C["tail"], anchor="start", weight=600)
+    text(CL + 212, tail_y - 36, "Tailscale", 14, "#b3a89f", anchor="start", weight=600)
 
     # ── Clients ──
     two_line_box(CL, pub_y - 25, 180, 50, "Public Client", "internet", PUB, PUB, C["bg"])
