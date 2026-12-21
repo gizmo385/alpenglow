@@ -12,7 +12,8 @@ Writes docs/networks.svg:
 The big shared networks are zones and each service sits inside every zone it
 joins, so overlaps show which services share more than one network. The small
 ones (two or three members, mostly the Claude dispatcher's) are lines between
-their members, and the services only on `caddy` line up along the bottom.
+their members. caddy is a zone like the others, so a service sits inside its outline
+exactly when it's on caddy; the services only on caddy line up along the bottom.
 
 The layout is placed by hand below (ZONES, SPOTS and LINKS), but it's checked against
 the compose files: if a service joins or leaves a zone's network, or a new
@@ -38,58 +39,59 @@ CARD_W, CARD_H = 116, 28
 # ── Layout, by hand ───────────────────────────────────────────────────────
 # network: (x0, y0, x1, y1, colour, owner[, "left" or "bottom" for the name badge]). Colours match the server diagram's shared services.
 ZONES = {
-    "otel": (80, 60, 440, 250, "#6fb7f0", "signoz"),
-    "postgres": (300, 180, 1060, 690, "#a68cf2", "postgres", "bottom"),
-    "redis": (100, 300, 690, 560, "#e3c44c", "redis", "left"),
-    "ai": (520, 360, 1200, 560, "#9fd36a", "ollama"),
-    "docker-proxy": (560, 80, 1260, 420, "#9aa3b5", "docker-proxy"),
-    "mosquitto": (1100, 600, 1300, 740, "#40c4b2", "mosquitto"),
+    "otel": (80, 40, 440, 320, "#6fb7f0", "signoz"),
+    "postgres": (300, 250, 1060, 760, "#a68cf2", "postgres", "bottom"),
+    "redis": (100, 370, 690, 630, "#e3c44c", "redis", "left"),
+    "ai": (520, 430, 1200, 630, "#9fd36a", "ollama"),
+    "docker-proxy": (560, 150, 1260, 490, "#9aa3b5", "docker-proxy"),
+    "mosquitto": (1320, 670, 1640, 810, "#40c4b2", "mosquitto"),
 }
 SPOTS = {  # card top-left
-    "pihole": (110, 110), "servo_bot": (110, 160), "youtube_rss_manager": (312, 205),
-    "copyparty": (140, 420),
-    "dawarich": (320, 330), "immich": (320, 380), "nextcloud": (320, 430),
-    "keycloak": (442, 258), "signoz": (566, 302), "twenty": (540, 455),
-    "linkwarden": (700, 440), "tandoor": (700, 500), "claude-dispatcher/dispatcher": (840, 440),
-    "updates-tracker": (1074, 378),
-    "claude-dispatcher/brokers": (900, 300),
-    "caddy": (600, 120), "cve-scanner": (740, 120), "alpenglow_dashboard": (900, 120), "glances": (1110, 130),
-    "airtrail": (340, 610), "freshrss": (500, 610), "vikunja": (820, 610),
-    "amniotic": (1142, 640), "home_assistant": (1142, 690),
-    # Outside every zone: the brokers' other targets
-    "crowdsec": (1300, 304), "uptime_kuma": (1300, 354),
-    # Outside caddy
-    "claude-dispatcher/proving-api": (1490, 244), "ddclient": (1490, 680),
+    "servo_bot": (110, 64), "pihole": (110, 180), "youtube_rss_manager": (312, 275),
+    "copyparty": (140, 490),
+    "dawarich": (320, 400), "immich": (320, 450), "nextcloud": (320, 500),
+    "keycloak": (442, 328), "signoz": (566, 372), "twenty": (540, 525),
+    "linkwarden": (700, 510), "tandoor": (700, 570),
+    "claude-dispatcher/brokers": (880, 370), "claude-dispatcher/dispatcher": (880, 510),
+    "caddy": (580, 190), "cve-scanner": (720, 190), "glances": (1130, 170), "alpenglow_dashboard": (1090, 250),
+    "updates-tracker": (1074, 448),
+    "airtrail": (340, 680), "freshrss": (500, 680), "vikunja": (852, 680),
+    "home_assistant": (1330, 730), "amniotic": (1494, 730),
+    # On caddy and nothing else, but the brokers reach them
+    "crowdsec": (1300, 374), "uptime_kuma": (1300, 424),
+    # On no shared network
+    "claude-dispatcher/proving-api": (1490, 314), "ddclient": (1494, 540),
 }
-STRIP_Y = 790  # services on caddy and no other shared network line up along the bottom, in name order
-# caddy is the area around everything on it. A few services inside it aren't on caddy: those
-# cards carry a "no caddy" tag instead of being cut out. Anything outside it must not be on caddy.
-CADDY = (40, 36, 1460, 850)
+STRIP_Y = 860  # services on caddy and no other shared network line up along the bottom, in name order
+# caddy is an area like the others: everything inside its outline is on caddy and nothing outside is.
+# It's the outer edge of the map, with a bay cut in from the top for the dispatcher's
+# brokers and dispatcher, which share postgres, docker-proxy and ai but aren't on caddy.
+CADDY = [(40, 110), (848, 110), (848, 560), (1028, 560), (1028, 110), (1460, 110), (1460, 920), (40, 920)]
 BROKERS = "#e07ad6"
 # Networks with two or three members, drawn as lines: network → (colour, members, paths, label spot or None)
 LINKS = {
     "claude-brokers-keycloak": (BROKERS, {"claude-dispatcher/brokers", "keycloak"},
-                                [[(558, 272), (886, 272), (886, 306), (898, 306)]], None),
-    "signoz-network": ("#6fb7f0", {"claude-dispatcher/brokers", "signoz"}, [[(682, 318), (898, 318)]],
-                       (790, 312, "middle")),
+                                [[(558, 342), (862, 342), (862, 378), (878, 378)]], None),
+    "signoz-network": ("#6fb7f0", {"claude-dispatcher/brokers", "signoz"}, [[(682, 390), (878, 390)]],
+                       (780, 384, "middle")),
     "claude-brokers-dashboard": (BROKERS, {"claude-dispatcher/brokers", "alpenglow_dashboard"},
-                                 [[(958, 298), (958, 150)]], None),
+                                 [[(960, 368), (960, 230), (1140, 230), (1140, 248)]], None),
     "claude-brokers-dispatcher": (BROKERS, {"claude-dispatcher/brokers", "claude-dispatcher/dispatcher"},
-                                  [[(920, 330), (920, 438)]], None),
+                                  [[(920, 400), (920, 508)]], None),
     "proving-api": ("#e08a45", {"claude-dispatcher/brokers", "claude-dispatcher/proving-api"},
-                    [[(1018, 306), (1280, 306), (1280, 258), (1488, 258)]], (1150, 300, "middle")),
+                    [[(998, 376), (1280, 376), (1280, 328), (1488, 328)]], (1220, 370, "middle")),
     "claude-brokers-crowdsec": (BROKERS, {"claude-dispatcher/brokers", "crowdsec"},
-                                [[(1018, 318), (1298, 318)]], None),
+                                [[(998, 388), (1298, 388)]], None),
     "claude-brokers-uptime": (BROKERS, {"claude-dispatcher/brokers", "uptime_kuma"},
-                              [[(1288, 318), (1288, 368), (1298, 368)]], None),
+                              [[(1288, 388), (1288, 438), (1298, 438)]], None),
     "board": ("#d9a066", {"vikunja", "alpenglow_dashboard", "claude-dispatcher/dispatcher"},
-              [[(878, 608), (878, 470)], [(958, 448), (1042, 448), (1042, 128), (1018, 128)]],
-              (886, 545, "start")),
+              [[(910, 678), (910, 540)], [(998, 516), (1044, 516), (1044, 258), (1088, 258)]],
+              (918, 615, "start")),
     "agents-bot": ("#7fd1e8", {"alpenglow_dashboard", "claude-dispatcher/dispatcher"},
-                   [[(958, 460), (1030, 460), (1030, 140), (1018, 140)]], (1050, 230, "start")),
+                   [[(998, 528), (1058, 528), (1058, 270), (1088, 270)]], (1066, 318, "start")),
 }
 # Where the label for all the claude-brokers-* lines goes
-BROKER_LABEL = (700, 266, "middle")
+BROKER_LABEL = (712, 336, "middle")
 
 
 # ── Reading the repo ──────────────────────────────────────────────────────
@@ -151,8 +153,23 @@ def _inside(x, y, r):
     return x0 < x and x + CARD_W < x1 and y0 < y and y + CARD_H < y1
 
 
-def in_caddy(x, y):
-    return _inside(x, y, CADDY)
+def _in_poly(px, py, poly):
+    hit = False
+    for (x0, y0), (x1, y1) in zip(poly, poly[1:] + poly[:1]):
+        if (y0 > py) != (y1 > py) and px < x0 + (py - y0) * (x1 - x0) / (y1 - y0):
+            hit = not hit
+    return hit
+
+
+def caddy_side(x, y):
+    """"in" or "out" if the card sits wholly inside or outside the caddy outline, None if it straddles it."""
+    corners = [_in_poly(cx, cy, CADDY) for cx in (x, x + CARD_W) for cy in (y, y + CARD_H)]
+    cut = any(x <= vx <= x + CARD_W and y <= vy <= y + CARD_H for vx, vy in CADDY)
+    if all(corners) and not cut:
+        return "in"
+    if not any(corners) and not cut:
+        return "out"
+    return None
 
 
 def check(joins):
@@ -170,8 +187,11 @@ def check(joins):
                if x0 < x and x + CARD_W < x1 and y0 < y and y + CARD_H < y1}
         if got != want:
             problems.append(f"{card} sits in {sorted(got)} but joins {sorted(want)}")
-        if "caddy" in nets and not in_caddy(x, y):
-            problems.append(f"{card} is on caddy but sits outside the caddy area")
+        side = caddy_side(x, y)
+        if side is None:
+            problems.append(f"{card} straddles the edge of the caddy area")
+        elif ("caddy" in nets) != (side == "in"):
+            problems.append(f"{card} is {'' if 'caddy' in nets else 'not '}on caddy but sits {side}side the caddy area")
     used = {}
     for card, nets in joins.items():
         for n in nets:
@@ -193,6 +213,21 @@ def check(joins):
 
 
 # ── Drawing ───────────────────────────────────────────────────────────────
+def rounded(poly, r):
+    """An SVG path for a polygon with its corners rounded off."""
+    d = []
+    n = len(poly)
+    for i, (x, y) in enumerate(poly):
+        (px, py), (nx, ny) = poly[i - 1], poly[(i + 1) % n]
+        def toward(tx, ty):
+            ln = ((tx - x) ** 2 + (ty - y) ** 2) ** 0.5
+            k = min(r, ln / 2) / ln
+            return x + (tx - x) * k, y + (ty - y) * k
+        (ax, ay), (bx, by) = toward(px, py), toward(nx, ny)
+        d.append(f"{'M' if i == 0 else 'L'}{ax:g},{ay:g} Q{x:g},{y:g} {bx:g},{by:g}")
+    return " ".join(d) + " Z"
+
+
 def draw():
     joins = load()
     check(joins)
@@ -209,11 +244,12 @@ def draw():
     spots = dict(SPOTS)
     caddy_only = sorted(strip(joins), key=lambda c: name(c).lower())
     STEP = CARD_W + 8
-    sx0 = (CADDY[0] + CADDY[2] - len(caddy_only) * STEP + 8) / 2
+    cx0, cx1, cy1 = CADDY[0][0], CADDY[-2][0], CADDY[-1][1]
+    sx0 = (cx0 + cx1 - len(caddy_only) * STEP + 8) / 2
     for i, card in enumerate(caddy_only):
         spots[card] = (sx0 + i * STEP, STRIP_Y)
 
-    W, H = 1700, 980
+    W, H = 1700, 1050
     a(f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 {W} {H}" width="{W}" height="{H}" '
       'font-family="-apple-system, BlinkMacSystemFont, \'Segoe UI\', Helvetica, Arial, sans-serif" '
       'role="img" aria-label="Alpenglow Docker networks as overlapping zones">')
@@ -222,9 +258,9 @@ def draw():
     text(40, H - 40, "Alpenglow Server", 30, C["server"], anchor="start")
 
     # caddy: the area everything on it sits in
-    cx0, cy0, cx1, cy1 = CADDY
-    a(f'<rect x="{cx0}" y="{cy0}" width="{cx1 - cx0}" height="{cy1 - cy0}" rx="16" fill="{C["caddy"]}" fill-opacity="0.05"/>')
-    rect(cx0, cy0, cx1 - cx0, cy1 - cy0, C["caddy"], rx=16, sw=1.8)
+    d = rounded(CADDY, 16)
+    a(f'<path d="{d}" fill="{C["caddy"]}" fill-opacity="0.06"/>')
+    a(f'<path d="{d}" fill="none" stroke="{C["caddy"]}" stroke-width="2.6"/>')
 
     # Zones: a light wash so overlaps read as overlaps, then the borders on top
     for n, (x0, y0, x1, y1, col, owner, *_) in ZONES.items():
@@ -259,19 +295,14 @@ def draw():
         text(bx + w / 2, by + 5, f'{n} <tspan fill="{SOFT}" font-weight="400">· {label.get(owner, owner)}</tspan>',
              13, col, weight=700)
 
-    # Service cards. The few inside the caddy area that aren't on caddy get a "no caddy" tag.
-    NO = "#f27a9b"
+    # Service cards
     for card, (x, y) in spots.items():
-        off = "caddy" not in joins[card] and in_caddy(x, y)
-        box(x, y, CARD_W, CARD_H, name(card), NO if off else C["card_line"], 13)
-        if off:
-            rect(x + CARD_W - 66, y - 20, 66, 18, NO, C["bg"], rx=9, sw=1.2)
-            text(x + CARD_W - 33, y - 6.5, "no caddy", 11, NO, weight=600)
+        box(x, y, CARD_W, CARD_H, name(card), C["card_line"], 13)
     if "ddclient" in spots:
         x, y = spots["ddclient"]
         text(x + CARD_W / 2, y - 10, "no shared network", 12, SOFT)
 
-    # Key: the line colours, then the card styles
+    # Key: the line colours, then what the caddy outline means
     ky = H - 90
     text(100, ky, "Key", 14, C["muted"], anchor="start", weight=600)
     x = 150
@@ -280,9 +311,8 @@ def draw():
         path([(x, ky - 4), (x + 30, ky - 4)], col, 2)
         text(x + 38, ky, lbl, 12.5, C["ink"], anchor="start")
         x += 38 + len(lbl) * 7.2 + 30
-    rect(x + 10, ky - 13, 66, 18, "#f27a9b", C["bg"], rx=9, sw=1.2)
-    text(x + 43, ky, "no caddy", 11, "#f27a9b", weight=600)
-    text(x + 86, ky, "In the caddy area but not on it", 12.5, C["ink"], anchor="start")
+    a(f'<rect x="{x:g}" y="{ky - 13}" width="30" height="18" rx="5" fill="{C["caddy"]}" fill-opacity="0.08" stroke="{C["caddy"]}" stroke-width="1.6"/>')
+    text(x + 38, ky, "caddy: everything inside the outline is on it, nothing outside is", 12.5, C["ink"], anchor="start")
     a("</svg>")
     return "\n".join(g.out) + "\n"
 
