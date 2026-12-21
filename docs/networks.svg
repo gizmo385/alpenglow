@@ -55,84 +55,261 @@
 <text x="1135.2" y="155" font-size="13" fill="#9aa3b5" text-anchor="middle" font-weight="700">docker-proxy <tspan fill="#c3bdca" font-weight="400">· Docker Proxy</tspan></text>
 <rect x="1450.8" y="656" width="173.2" height="28" rx="14" fill="#131116" stroke="#40c4b2" stroke-width="1.6"/>
 <text x="1537.4" y="675" font-size="13" fill="#40c4b2" text-anchor="middle" font-weight="700">mosquitto <tspan fill="#c3bdca" font-weight="400">· Mosquitto</tspan></text>
+<style>.card{cursor:default}.card:hover rect{stroke:#e9e6ee;stroke-width:2}</style>
+<g class="card"><title>Servo
+• otel
+• servo_bot_default</title>
 <rect x="110" y="64" width="116" height="28" rx="5" fill="#1a1f26" stroke="#4a5563" stroke-width="1.4"/>
 <text x="168" y="82.68" font-size="13" fill="#e9e6ee" text-anchor="middle" font-weight="500">Servo</text>
+</g>
+<g class="card"><title>Pi-hole
+• caddy
+• otel
+• pihole_pihole</title>
 <rect x="110" y="180" width="116" height="28" rx="5" fill="#1a1f26" stroke="#4a5563" stroke-width="1.4"/>
 <text x="168" y="198.68" font-size="13" fill="#e9e6ee" text-anchor="middle" font-weight="500">Pi-hole</text>
+</g>
+<g class="card"><title>YouTube RSS
+• caddy
+• otel
+• postgres</title>
 <rect x="312" y="275" width="116" height="28" rx="5" fill="#1a1f26" stroke="#4a5563" stroke-width="1.4"/>
 <text x="370" y="293.68" font-size="13" fill="#e9e6ee" text-anchor="middle" font-weight="500">YouTube RSS</text>
+</g>
+<g class="card"><title>Copyparty
+• caddy
+• copyparty_backend
+• redis</title>
 <rect x="140" y="490" width="116" height="28" rx="5" fill="#1a1f26" stroke="#4a5563" stroke-width="1.4"/>
 <text x="198" y="508.68" font-size="13" fill="#e9e6ee" text-anchor="middle" font-weight="500">Copyparty</text>
+</g>
+<g class="card"><title>Dawarich
+• caddy
+• dawarich_dawarich
+• postgres
+• redis</title>
 <rect x="320" y="400" width="116" height="28" rx="5" fill="#1a1f26" stroke="#4a5563" stroke-width="1.4"/>
 <text x="378" y="418.68" font-size="13" fill="#e9e6ee" text-anchor="middle" font-weight="500">Dawarich</text>
+</g>
+<g class="card"><title>Immich
+• caddy
+• immich_default
+• postgres
+• redis</title>
 <rect x="320" y="450" width="116" height="28" rx="5" fill="#1a1f26" stroke="#4a5563" stroke-width="1.4"/>
 <text x="378" y="468.68" font-size="13" fill="#e9e6ee" text-anchor="middle" font-weight="500">Immich</text>
+</g>
+<g class="card"><title>Nextcloud
+• caddy
+• postgres
+• redis</title>
 <rect x="320" y="500" width="116" height="28" rx="5" fill="#1a1f26" stroke="#4a5563" stroke-width="1.4"/>
 <text x="378" y="518.68" font-size="13" fill="#e9e6ee" text-anchor="middle" font-weight="500">Nextcloud</text>
+</g>
+<g class="card"><title>Keycloak
+• caddy
+• claude-brokers-keycloak
+• postgres</title>
 <rect x="442" y="328" width="116" height="28" rx="5" fill="#1a1f26" stroke="#4a5563" stroke-width="1.4"/>
 <text x="500" y="346.68" font-size="13" fill="#e9e6ee" text-anchor="middle" font-weight="500">Keycloak</text>
+</g>
+<g class="card"><title>SigNoz
+• caddy
+• docker-proxy
+• otel
+• postgres
+• redis
+• signoz-network</title>
 <rect x="566" y="372" width="116" height="28" rx="5" fill="#1a1f26" stroke="#4a5563" stroke-width="1.4"/>
 <text x="624" y="390.68" font-size="13" fill="#e9e6ee" text-anchor="middle" font-weight="500">SigNoz</text>
+</g>
+<g class="card"><title>Twenty
+• caddy
+• ai
+• postgres
+• redis
+• twenty_default</title>
 <rect x="540" y="525" width="116" height="28" rx="5" fill="#1a1f26" stroke="#4a5563" stroke-width="1.4"/>
 <text x="598" y="543.68" font-size="13" fill="#e9e6ee" text-anchor="middle" font-weight="500">Twenty</text>
+</g>
+<g class="card"><title>Linkwarden
+• caddy
+• ai
+• postgres</title>
 <rect x="700" y="510" width="116" height="28" rx="5" fill="#1a1f26" stroke="#4a5563" stroke-width="1.4"/>
 <text x="758" y="528.68" font-size="13" fill="#e9e6ee" text-anchor="middle" font-weight="500">Linkwarden</text>
+</g>
+<g class="card"><title>Tandoor
+• caddy
+• ai
+• postgres</title>
 <rect x="700" y="570" width="116" height="28" rx="5" fill="#1a1f26" stroke="#4a5563" stroke-width="1.4"/>
 <text x="758" y="588.68" font-size="13" fill="#e9e6ee" text-anchor="middle" font-weight="500">Tandoor</text>
+</g>
+<g class="card"><title>Brokers
+• claude-brokers-crowdsec
+• claude-brokers-dashboard
+• claude-brokers-dispatcher
+• claude-brokers-keycloak
+• claude-brokers-uptime
+• docker-proxy
+• postgres
+• proving-api
+• signoz-network</title>
 <rect x="880" y="370" width="116" height="28" rx="5" fill="#1a1f26" stroke="#4a5563" stroke-width="1.4"/>
 <text x="938" y="388.68" font-size="13" fill="#e9e6ee" text-anchor="middle" font-weight="500">Brokers</text>
+</g>
+<g class="card"><title>Dispatcher
+• agents-bot
+• ai
+• board
+• claude-brokers-dispatcher
+• postgres</title>
 <rect x="880" y="510" width="116" height="28" rx="5" fill="#1a1f26" stroke="#4a5563" stroke-width="1.4"/>
 <text x="938" y="528.68" font-size="13" fill="#e9e6ee" text-anchor="middle" font-weight="500">Dispatcher</text>
+</g>
+<g class="card"><title>Caddy
+• caddy
+• docker-proxy</title>
 <rect x="580" y="190" width="116" height="28" rx="5" fill="#1a1f26" stroke="#4a5563" stroke-width="1.4"/>
 <text x="638" y="208.68" font-size="13" fill="#e9e6ee" text-anchor="middle" font-weight="500">Caddy</text>
+</g>
+<g class="card"><title>Cve Scanner
+• caddy
+• docker-proxy</title>
 <rect x="720" y="190" width="116" height="28" rx="5" fill="#1a1f26" stroke="#4a5563" stroke-width="1.4"/>
 <text x="778" y="208.68" font-size="13" fill="#e9e6ee" text-anchor="middle" font-weight="500">Cve Scanner</text>
+</g>
+<g class="card"><title>Glances
+• caddy
+• docker-proxy</title>
 <rect x="1130" y="170" width="116" height="28" rx="5" fill="#1a1f26" stroke="#4a5563" stroke-width="1.4"/>
 <text x="1188" y="188.68" font-size="13" fill="#e9e6ee" text-anchor="middle" font-weight="500">Glances</text>
+</g>
+<g class="card"><title>Dashboard
+• caddy
+• agents-bot
+• board
+• claude-brokers-dashboard
+• docker-proxy</title>
 <rect x="1090" y="250" width="116" height="28" rx="5" fill="#1a1f26" stroke="#4a5563" stroke-width="1.4"/>
 <text x="1148" y="268.68" font-size="13" fill="#e9e6ee" text-anchor="middle" font-weight="500">Dashboard</text>
+</g>
+<g class="card"><title>Updates Tracker
+• caddy
+• ai
+• docker-proxy</title>
 <rect x="1074" y="448" width="116" height="28" rx="5" fill="#1a1f26" stroke="#4a5563" stroke-width="1.4"/>
 <text x="1132" y="466.68" font-size="13" fill="#e9e6ee" text-anchor="middle" font-weight="500">Updates Tracker</text>
+</g>
+<g class="card"><title>Airtrail
+• caddy
+• postgres</title>
 <rect x="340" y="680" width="116" height="28" rx="5" fill="#1a1f26" stroke="#4a5563" stroke-width="1.4"/>
 <text x="398" y="698.68" font-size="13" fill="#e9e6ee" text-anchor="middle" font-weight="500">Airtrail</text>
+</g>
+<g class="card"><title>FreshRSS
+• caddy
+• postgres</title>
 <rect x="500" y="680" width="116" height="28" rx="5" fill="#1a1f26" stroke="#4a5563" stroke-width="1.4"/>
 <text x="558" y="698.68" font-size="13" fill="#e9e6ee" text-anchor="middle" font-weight="500">FreshRSS</text>
+</g>
+<g class="card"><title>Vikunja
+• caddy
+• board
+• postgres</title>
 <rect x="852" y="680" width="116" height="28" rx="5" fill="#1a1f26" stroke="#4a5563" stroke-width="1.4"/>
 <text x="910" y="698.68" font-size="13" fill="#e9e6ee" text-anchor="middle" font-weight="500">Vikunja</text>
+</g>
+<g class="card"><title>Home Assistant
+• caddy
+• mosquitto</title>
 <rect x="1330" y="730" width="116" height="28" rx="5" fill="#1a1f26" stroke="#4a5563" stroke-width="1.4"/>
 <text x="1388" y="748.68" font-size="13" fill="#e9e6ee" text-anchor="middle" font-weight="500">Home Assistant</text>
+</g>
+<g class="card"><title>Amniotic
+• mosquitto</title>
 <rect x="1494" y="730" width="116" height="28" rx="5" fill="#1a1f26" stroke="#4a5563" stroke-width="1.4"/>
 <text x="1552" y="748.68" font-size="13" fill="#e9e6ee" text-anchor="middle" font-weight="500">Amniotic</text>
+</g>
+<g class="card"><title>CrowdSec
+• caddy
+• claude-brokers-crowdsec</title>
 <rect x="1300" y="374" width="116" height="28" rx="5" fill="#1a1f26" stroke="#4a5563" stroke-width="1.4"/>
 <text x="1358" y="392.68" font-size="13" fill="#e9e6ee" text-anchor="middle" font-weight="500">CrowdSec</text>
+</g>
+<g class="card"><title>Uptime Kuma
+• caddy
+• claude-brokers-uptime</title>
 <rect x="1300" y="424" width="116" height="28" rx="5" fill="#1a1f26" stroke="#4a5563" stroke-width="1.4"/>
 <text x="1358" y="442.68" font-size="13" fill="#e9e6ee" text-anchor="middle" font-weight="500">Uptime Kuma</text>
+</g>
+<g class="card"><title>Proving API
+• proving-api</title>
 <rect x="1490" y="314" width="116" height="28" rx="5" fill="#1a1f26" stroke="#4a5563" stroke-width="1.4"/>
 <text x="1548" y="332.68" font-size="13" fill="#e9e6ee" text-anchor="middle" font-weight="500">Proving API</text>
+</g>
+<g class="card"><title>ddclient
+• ddclient_default</title>
 <rect x="1494" y="540" width="116" height="28" rx="5" fill="#1a1f26" stroke="#4a5563" stroke-width="1.4"/>
 <text x="1552" y="558.68" font-size="13" fill="#e9e6ee" text-anchor="middle" font-weight="500">ddclient</text>
+</g>
+<g class="card"><title>Attic
+• caddy</title>
 <rect x="72" y="860" width="116" height="28" rx="5" fill="#1a1f26" stroke="#4a5563" stroke-width="1.4"/>
 <text x="130" y="878.68" font-size="13" fill="#e9e6ee" text-anchor="middle" font-weight="500">Attic</text>
+</g>
+<g class="card"><title>Audiobookshelf
+• caddy</title>
 <rect x="196" y="860" width="116" height="28" rx="5" fill="#1a1f26" stroke="#4a5563" stroke-width="1.4"/>
 <text x="254" y="878.68" font-size="13" fill="#e9e6ee" text-anchor="middle" font-weight="500">Audiobookshelf</text>
+</g>
+<g class="card"><title>Beszel
+• caddy</title>
 <rect x="320" y="860" width="116" height="28" rx="5" fill="#1a1f26" stroke="#4a5563" stroke-width="1.4"/>
 <text x="378" y="878.68" font-size="13" fill="#e9e6ee" text-anchor="middle" font-weight="500">Beszel</text>
+</g>
+<g class="card"><title>Futo Backups
+• caddy
+• futo-backups_backend</title>
 <rect x="444" y="860" width="116" height="28" rx="5" fill="#1a1f26" stroke="#4a5563" stroke-width="1.4"/>
 <text x="502" y="878.68" font-size="13" fill="#e9e6ee" text-anchor="middle" font-weight="500">Futo Backups</text>
+</g>
+<g class="card"><title>ImmichFrame
+• caddy</title>
 <rect x="568" y="860" width="116" height="28" rx="5" fill="#1a1f26" stroke="#4a5563" stroke-width="1.4"/>
 <text x="626" y="878.68" font-size="13" fill="#e9e6ee" text-anchor="middle" font-weight="500">ImmichFrame</text>
+</g>
+<g class="card"><title>Jellyfin
+• caddy</title>
 <rect x="692" y="860" width="116" height="28" rx="5" fill="#1a1f26" stroke="#4a5563" stroke-width="1.4"/>
 <text x="750" y="878.68" font-size="13" fill="#e9e6ee" text-anchor="middle" font-weight="500">Jellyfin</text>
+</g>
+<g class="card"><title>Kopia
+• caddy</title>
 <rect x="816" y="860" width="116" height="28" rx="5" fill="#1a1f26" stroke="#4a5563" stroke-width="1.4"/>
 <text x="874" y="878.68" font-size="13" fill="#e9e6ee" text-anchor="middle" font-weight="500">Kopia</text>
+</g>
+<g class="card"><title>motionEye
+• caddy</title>
 <rect x="940" y="860" width="116" height="28" rx="5" fill="#1a1f26" stroke="#4a5563" stroke-width="1.4"/>
 <text x="998" y="878.68" font-size="13" fill="#e9e6ee" text-anchor="middle" font-weight="500">motionEye</text>
+</g>
+<g class="card"><title>Music Assistant
+• caddy</title>
 <rect x="1064" y="860" width="116" height="28" rx="5" fill="#1a1f26" stroke="#4a5563" stroke-width="1.4"/>
 <text x="1122" y="878.68" font-size="13" fill="#e9e6ee" text-anchor="middle" font-weight="500">Music Assistant</text>
+</g>
+<g class="card"><title>Proving links
+• caddy</title>
 <rect x="1188" y="860" width="116" height="28" rx="5" fill="#1a1f26" stroke="#4a5563" stroke-width="1.4"/>
 <text x="1246" y="878.68" font-size="13" fill="#e9e6ee" text-anchor="middle" font-weight="500">Proving links</text>
+</g>
+<g class="card"><title>TREK
+• caddy</title>
 <rect x="1312" y="860" width="116" height="28" rx="5" fill="#1a1f26" stroke="#4a5563" stroke-width="1.4"/>
 <text x="1370" y="878.68" font-size="13" fill="#e9e6ee" text-anchor="middle" font-weight="500">TREK</text>
+</g>
 <text x="1552" y="530" font-size="12" fill="#c3bdca" text-anchor="middle" font-weight="400">no shared network</text>
 <text x="100" y="960" font-size="14" fill="#9a94a3" text-anchor="start" font-weight="600">Key</text>
 <path d="M150,956 L180,956" fill="none" stroke="#e07ad6" stroke-width="2" stroke-linejoin="round"/>

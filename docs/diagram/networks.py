@@ -20,6 +20,7 @@ the compose files: if a service joins or leaves a zone's network, or a new
 one appears, the script stops and says what to move.
 """
 import sys
+from html import escape
 from pathlib import Path
 
 import yaml
@@ -295,9 +296,15 @@ def draw():
         text(bx + w / 2, by + 5, f'{n} <tspan fill="{SOFT}" font-weight="400">· {label.get(owner, owner)}</tspan>',
              13, col, weight=700)
 
-    # Service cards
+    # Service cards. Hovering one shows every network it's on (when the SVG is opened on its own:
+    # GitHub shows the README's copy as a plain image).
+    a(f'<style>.card{{cursor:default}}.card:hover rect{{stroke:{C["ink"]};stroke-width:2}}</style>')
     for card, (x, y) in spots.items():
+        nets = sorted(joins[card], key=lambda n: (n != "caddy", n))
+        tip = f"{name(card)}\n" + ("\n".join(f"• {n}" for n in nets) if nets else "on no network")
+        a(f'<g class="card"><title>{escape(tip)}</title>')
         box(x, y, CARD_W, CARD_H, name(card), C["card_line"], 13)
+        a("</g>")
     if "ddclient" in spots:
         x, y = spots["ddclient"]
         text(x + CARD_W / 2, y - 10, "no shared network", 12, SOFT)
