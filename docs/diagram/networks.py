@@ -3,18 +3,20 @@
 # requires-python = ">=3.11"
 # dependencies = ["pyyaml"]
 # ///
-"""Draws which Docker networks each service joins, in the server diagram's style.
+"""Draws the Docker networks as overlapping zones, in the server diagram's style.
 
 Writes docs/networks.svg:
 
     uv run docs/diagram/networks.py
 
-Each shared network is a vertical rail; each service is a row with a dot on
-every rail it joins (a ring marks the service that owns the network). Networks
-only one service uses (its own backend or default network) are listed at the
-end of its row instead of getting a rail. Everything is read from the
-*/compose.yaml files, including networks pulled in through docker-proxy's
-profiles.yaml.
+The big shared networks are zones and each service sits inside every zone it
+joins, so overlaps show which services share more than one network. The
+small ones (two or three members, mostly the Claude dispatcher's) are listed
+beside the map, and so are the services only on `caddy`.
+
+The layout is placed by hand below (ZONES and SPOTS), but it's checked against
+the compose files: if a service joins or leaves a zone's network, or a new
+one appears, the script stops and says what to move.
 """
 import sys
 from pathlib import Path
@@ -27,20 +29,34 @@ import generate as g  # noqa: E402  (same style, drawing helpers and service nam
 
 C, a, box, rect, text, path = g.C, g.a, g.box, g.rect, g.text, g.path
 REPO = g.REPO
-
-# Containers worth their own row: the dispatcher's parts sit on very different networks
-SPLIT = {"claude-dispatcher"}
-# Networks created on the host, and the service each belongs to
-OWNERS = {"caddy": "caddy", "postgres": "postgres", "redis": "redis", "otel": "signoz"}
-# Rail order and colours; the colours match the server diagram's shared services
-RAILS = [
-    ("caddy", C["caddy"]), ("postgres", "#a68cf2"), ("redis", "#e3c44c"), ("otel", "#6fb7f0"),
-    ("signoz-network", "#6fb7f0"), ("ai", "#9fd36a"), ("docker-proxy", "#9aa3b5"), ("mosquitto", "#40c4b2"),
-    ("board", "#d9a066"), ("agents-bot", "#7fd1e8"), ("proving-api", "#e08a45"),
-]
-BROKER_PREFIX = "claude-brokers-"  # one network per broker target; drawn as a group of rails
-BROKER_COLOR = "#e07ad6"
 SOFT = "#c3bdca"
+
+# Containers that get their own card: the dispatcher's parts sit on very different networks
+SPLIT = {"claude-dispatcher"}
+CARD_W, CARD_H = 116, 28
+
+# ── Layout, by hand ───────────────────────────────────────────────────────
+# network: (x0, y0, x1, y1, colour, owner[, side of the name badge]). Colours match the server diagram's shared services.
+ZONES = {
+    "otel": (80, 60, 440, 250, "#6fb7f0", "signoz"),
+    "postgres": (300, 180, 1060, 690, "#a68cf2", "postgres"),
+    "redis": (100, 300, 690, 560, "#e3c44c", "redis", "left"),
+    "ai": (520, 360, 1200, 560, "#9fd36a", "ollama"),
+    "docker-proxy": (560, 80, 1260, 420, "#9aa3b5", "docker-proxy"),
+    "mosquitto": (1100, 600, 1300, 740, "#40c4b2", "mosquitto"),
+}
+SPOTS = {  # card top-left
+    "pihole": (110, 110), "servo_bot": (110, 160), "youtube_rss_manager": (312, 205),
+    "copyparty": (140, 420),
+    "dawarich": (320, 330), "immich": (320, 380), "nextcloud": (320, 430),
+    "signoz": (566, 318), "twenty": (540, 455),
+    "linkwarden": (720, 455), "tandoor": (720, 505), "claude-dispatcher/dispatcher": (880, 455),
+    "updates-tracker": (1074, 378),
+    "claude-dispatcher/brokers": (720, 230),
+    "caddy": (600, 120), "alpenglow_dashboard": (760, 120), "cve-scanner": (920, 120), "glances": (1100, 230),
+    "airtrail": (340, 610), "freshrss": (500, 610), "keycloak": (660, 610), "vikunja": (820, 610),
+    "amniotic": (1142, 640), "home_assistant": (1142, 690),
+}
 
 
 # ── Reading the repo ──────────────────────────────────────────────────────
@@ -59,26 +75,17 @@ def _profile_networks(file, name, seen=()):
 
 
 def load():
-    """→ rows [(row id, project, label)], joins {row id: {network: owner?}}, extra {row id: [notes]}"""
-    rows, joins, extra = [], {}, {}
-    defined = {}
+    """→ joins {card id: set of networks}"""
+    joins = {}
     for compose in sorted(REPO.glob("*/compose.yaml")):
         sid = compose.parent.name
         doc = yaml.safe_load(compose.read_text()) or {}
         top = doc.get("networks") or {}
-        for key, net in top.items():
-            net = net or {}
-            if not net.get("external"):
-                defined[net.get("name", f"{sid}_{key}")] = sid
         for cname, c in (doc.get("services") or {}).items():
             c = c or {}
-            row = f"{sid}/{cname}" if sid in SPLIT else sid
-            joins.setdefault(row, set())
-            extra.setdefault(row, [])
-            if row not in [r for r, *_ in rows]:
-                rows.append((row, sid, cname))
+            card = f"{sid}/{cname}" if sid in SPLIT else sid
+            nets = joins.setdefault(card, set())
             if c.get("network_mode"):
-                extra[row].append((c["network_mode"], cname))
                 continue
             keys = c.get("networks")
             keys = ["default"] if keys is None else list(keys)
@@ -88,149 +95,124 @@ def load():
             for key in keys:
                 net = top.get(key) or {}
                 if net.get("external"):
-                    name = net.get("name", key)
+                    nets.add(net.get("name", key))
                 elif "name" in net:
-                    name = net["name"]
+                    nets.add(net["name"])
                 elif key in top or key == "default":
-                    name = f"{sid}_{key}"
-                else:  # joined through a profile: the profile's name is the real one
-                    name = key
-                joins[row].add(name)
-    owner = {**defined, **OWNERS}
-    return rows, joins, extra, owner
+                    nets.add(f"{sid}_{key}")
+                else:  # joined through a profile, under the profile's own name
+                    nets.add(key)
+    return joins
 
 
-# ── Layout ────────────────────────────────────────────────────────────────
+def check(joins):
+    """The hand layout has to agree with the compose files."""
+    problems = []
+    for card, nets in joins.items():
+        # A zone's owner sits on its edge, not inside it
+        want = {n for n, z in ZONES.items() if n in nets and z[5] != card}
+        if card not in SPOTS:
+            if want:
+                problems.append(f"{card} joins {sorted(want)} but has no spot in SPOTS")
+            continue
+        x, y = SPOTS[card]
+        got = {n for n, (x0, y0, x1, y1, *_) in ZONES.items()
+               if x0 < x and x + CARD_W < x1 and y0 < y and y + CARD_H < y1}
+        if got != want:
+            problems.append(f"{card} sits in {sorted(got)} but joins {sorted(want)}")
+    for card in SPOTS:
+        if card not in joins:
+            problems.append(f"{card} is in SPOTS but not in any compose file")
+    if problems:
+        sys.exit("networks.py: the layout is out of date:\n  " + "\n  ".join(problems))
+
+
+# ── Drawing ───────────────────────────────────────────────────────────────
 def draw():
-    rows, joins, extra, owner = load()
+    joins = load()
+    check(joins)
     services = g.load_services()
-    meta_cat = {s.id: s.category for s in services.values()}
     label = {s.id: s.label for s in services.values()}
 
-    used = {}  # network → rows on it (the split containers count separately)
-    for r, nets in joins.items():
-        for n in nets:
-            used.setdefault(n, set()).add(r)
-    shared = {n for n, users in used.items() if len(users) > 1}
-    rails = [(n, col) for n, col in RAILS if n in shared]
-    rails += [(n, BROKER_COLOR) for n in sorted(shared - {n for n, _ in rails}) if n.startswith(BROKER_PREFIX)]
-    rails += [(n, SOFT) for n in sorted(shared - {n for n, _ in rails})]  # anything new
-    rail_names = [n for n, _ in rails]
-
-    # Rows: grouped like the server diagram's columns, busiest first within a group
-    groups = [("Media and Home", {"Media", "Home"}), ("Productivity", {"Productivity"}),
-              ("Infrastructure and Monitoring", {"Infrastructure", "Monitoring"})]
-    def n_shared(r):
-        return sum(1 for n in joins[r] if n in shared)
-    grouped = []
-    for title, cats in groups:
-        members = [r for r in rows if meta_cat.get(r[1], g.DEFAULT_CATEGORY) in cats]
-        projects = sorted({p for _, p, _ in members},
-                          key=lambda p: (-max(n_shared(r) for r, q, _ in members if q == p), label.get(p, p).lower()))
-        ordered = [r for p in projects for r in members if r[1] == p]
-        grouped.append((title, ordered))
-
-    def row_label(r):
-        rid, sid, cname = r
-        name = label.get(sid, g._title(sid))
+    def name(card):
+        sid, _, cname = card.partition("/")
         if sid in SPLIT:
-            return name if cname in ("dispatcher", sid) else f"{name} · {cname}"
-        return name
+            return {"dispatcher": "Dispatcher", "brokers": "Brokers", "proving-api": "Proving API",
+                    "proving-links": "Proving links"}.get(cname, cname)
+        return label.get(sid, g._title(sid))
 
-    def notes(r):
-        rid = r[0]
-        own = sorted(n for n in joins[rid] if n not in shared)
-        out = [n[len(r[1]) + 1:] if n.startswith(r[1] + "_") else n for n in own]
-        modes = {}
-        for mode, cname in extra[rid]:
-            modes.setdefault(mode, []).append(cname)
-        out += [f"{mode}: {', '.join(names)}" for mode, names in modes.items()]
-        return out
+    zone_owner = {z[5] for z in ZONES.values()} - set(SPOTS)
+    used = {}
+    for card, nets in joins.items():
+        for n in nets:
+            used.setdefault(n, set()).add(card)
+    small = sorted((n for n, cards in used.items() if len(cards) > 1 and n not in ZONES and n != "caddy"),
+                   key=lambda n: (n.startswith("claude-brokers-"), n))
+    only_caddy = sorted((c for c, nets in joins.items()
+                         if "caddy" in nets and c not in SPOTS and c not in zone_owner
+                         and not any(n in small for n in nets)), key=lambda c: name(c).lower())
+    loners = sorted(c for c, nets in joins.items()
+                    if c not in SPOTS and c not in zone_owner and c not in only_caddy
+                    and not any(n in small or n == "caddy" for n in nets))
 
-    # Geometry
-    LX, LW = 64, 240  # row labels
-    RAIL0, GAP = LX + LW + 44, 64
-    rail_x = {n: RAIL0 + i * GAP for i, n in enumerate(rail_names)}
-    last_rail = RAIL0 + (len(rail_names) - 1) * GAP
-    NX = last_rail + 44  # notes column
-    PITCH, CARD_H = 30, 24
-    HEAD = 150  # rail labels sit above this
-    y = HEAD + 30
-    placed = []  # (kind, y, payload)
-    for title, members in grouped:
-        placed.append(("group", y, title))
-        y += 30
-        for r in members:
-            placed.append(("row", y, r))
-            y += PITCH
-        y += 14
-    body_b = y + 6
-    W = NX + 300
-    H = body_b + 90
-
-    colors = sorted({col for _, col in rails})
+    W, H = 1700, 850
     a(f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 {W} {H}" width="{W}" height="{H}" '
       'font-family="-apple-system, BlinkMacSystemFont, \'Segoe UI\', Helvetica, Arial, sans-serif" '
-      'role="img" aria-label="Alpenglow Docker networks: which services join each shared network">')
+      'role="img" aria-label="Alpenglow Docker networks as overlapping zones">')
     a(f'<rect width="{W}" height="{H}" fill="{C["bg"]}"/>')
-
-    # Boundaries, as in the other diagrams
     rect(20, 20, W - 40, H - 40, C["server"], rx=14)
-    text(40, 60, "Alpenglow Server", 30, C["server"], anchor="start")
-    rect(44, HEAD - 50, W - 88, body_b - HEAD + 50, C["docker"], C["docker_fill"], rx=12)
-    text(W - 62, body_b - 12, "Docker Compose", 15, C["muted"], anchor="end")
+    text(40, H - 40, "Alpenglow Server", 30, C["server"], anchor="start")
 
-    # Rail labels, staggered over two lines so neighbours don't collide
-    broker_rails = [n for n in rail_names if n.startswith(BROKER_PREFIX)]
-    for i, (n, col) in enumerate(rails):
-        x = rail_x[n]
-        name = n[len(BROKER_PREFIX):] if n in broker_rails else n
-        ty = HEAD - 4 if i % 2 else HEAD - 26
-        text(x, ty, name, 13, col, weight=600)
-        path([(x, ty + 5), (x, HEAD + 4)], col, 1, "2 3")
-    if broker_rails:
-        x0, x1 = rail_x[broker_rails[0]] - 24, rail_x[broker_rails[-1]] + 24
-        path([(x0, HEAD - 62), (x0, HEAD - 56), (x1, HEAD - 56), (x1, HEAD - 62)], BROKER_COLOR, 1.2)
-        text((x0 + x1) / 2, HEAD - 68, f"{BROKER_PREFIX}*  (one per broker target)", 13, BROKER_COLOR, weight=600)
-    text(NX, HEAD - 4, "Own networks", 13, SOFT, anchor="start", weight=600)
+    # Zones: a light wash so overlaps read as overlaps, then the borders on top
+    for n, (x0, y0, x1, y1, col, owner, *_) in ZONES.items():
+        a(f'<rect x="{x0}" y="{y0}" width="{x1 - x0}" height="{y1 - y0}" rx="14" fill="{col}" fill-opacity="0.07"/>')
+    for n, (x0, y0, x1, y1, col, owner, *_) in ZONES.items():
+        rect(x0, y0, x1 - x0, y1 - y0, col, rx=14, sw=1.8)
+    # Each zone's name and the service that runs it, on the zone's top edge
+    for n, (x0, y0, x1, y1, col, owner, *side) in ZONES.items():
+        w = (len(n) + len(label.get(owner, owner))) * 7.4 + 40
+        bx = x0 + 16 if side == ["left"] else x1 - w - 16
+        rect(bx, y0 - 14, w, 28, col, C["bg"], rx=14, sw=1.6)
+        text(bx + w / 2, y0 + 5, f'{n} <tspan fill="{SOFT}" font-weight="400">· {label.get(owner, owner)}</tspan>',
+             13, col, weight=700)
 
-    # Rails
-    for n, col in rails:
-        path([(rail_x[n], HEAD + 6), (rail_x[n], body_b - 22)], col, 2)
+    # Service cards; dashed when the service isn't on caddy (no web UI), as in the server diagram
+    for card, (x, y) in SPOTS.items():
+        dashed = "caddy" not in joins[card]
+        box(x, y, CARD_W, CARD_H, name(card), C["card_line"], 13, dash="4 3" if dashed else None)
 
-    # Rows
-    for kind, ry, payload in placed:
-        if kind == "group":
-            text(LX, ry + 4, payload, 14, C["muted"], anchor="start", weight=600)
-            continue
-        r = payload
-        rid, sid = r[0], r[1]
-        cy = ry + CARD_H / 2
-        on = sorted((n for n in joins[rid] if n in rail_x), key=lambda n: rail_x[n])
-        if on:
-            path([(LX + LW, cy), (rail_x[on[-1]], cy)], C["card_line"], 1.2)
-        box(LX, ry, LW, CARD_H, row_label(r), C["card_line"], 13)
-        for n in on:
-            col = dict(rails)[n]
-            x = rail_x[n]
-            if owner.get(n) == sid:
-                a(f'<circle cx="{x:g}" cy="{cy:g}" r="7" fill="{C["bg"]}" stroke="{col}" stroke-width="2.2"/>')
-                a(f'<circle cx="{x:g}" cy="{cy:g}" r="3" fill="{col}"/>')
-            else:
-                a(f'<circle cx="{x:g}" cy="{cy:g}" r="5" fill="{col}"/>')
-        nt = notes(r)
-        if nt:
-            text(NX, cy + 4.5, ", ".join(nt), 12.5, SOFT, anchor="start")
+    # The side panel: small networks and services on caddy alone
+    PX = 1340
+    y = 70
+    text(PX, y, "Small networks", 15, C["ink"], anchor="start", weight=600)
+    y += 26
+    for n in small:
+        members = ", ".join(name(c) for c in sorted(used[n], key=lambda c: name(c).lower()))
+        text(PX, y, n, 13, "#e07ad6" if n.startswith("claude-brokers-") else C["caddy"], anchor="start", weight=600)
+        text(PX, y + 18, members, 12.5, SOFT, anchor="start")
+        y += 42
+    y += 10
+    text(PX, y, "Only on caddy", 15, C["ink"], anchor="start", weight=600)
+    y += 24
+    names = [name(c) for c in only_caddy]
+    for i in range(0, len(names), 2):
+        text(PX, y, names[i], 12.5, SOFT, anchor="start")
+        if i + 1 < len(names):
+            text(PX + 150, y, names[i + 1], 12.5, SOFT, anchor="start")
+        y += 19
+    if loners:
+        y += 14
+        text(PX, y, "On no shared network", 15, C["ink"], anchor="start", weight=600)
+        text(PX, y + 22, ", ".join(name(c) for c in loners), 12.5, SOFT, anchor="start")
 
     # Key
-    ky = body_b + 44
-    text(64, ky, "Key", 14, C["muted"], anchor="start", weight=600)
-    a(f'<circle cx="124" cy="{ky - 4}" r="5" fill="{C["caddy"]}"/>')
-    text(136, ky, "Joins the network", 12.5, C["ink"], anchor="start")
-    a(f'<circle cx="284" cy="{ky - 4}" r="7" fill="{C["bg"]}" stroke="{C["caddy"]}" stroke-width="2.2"/>')
-    a(f'<circle cx="284" cy="{ky - 4}" r="3" fill="{C["caddy"]}"/>')
-    text(298, ky, "Owns it (defines it, or it's named after it)", 12.5, C["ink"], anchor="start")
-    text(620, ky, "Own networks: used by that service alone, so they get no rail", 12.5, SOFT, anchor="start")
+    ky = H - 82
+    text(100, ky, "Key", 14, C["muted"], anchor="start", weight=600)
+    box(150, ky - 17, 60, 22, "", C["card_line"], 12)
+    text(220, ky, "Also on caddy", 12.5, C["ink"], anchor="start")
+    box(340, ky - 17, 60, 22, "", C["card_line"], 12, dash="4 3")
+    text(410, ky, "Not on caddy", 12.5, C["ink"], anchor="start")
+    text(530, ky, "A card sits inside every zone whose network it joins. Dispatcher and Brokers are the Claude dispatcher's containers.", 12.5, SOFT, anchor="start")
     a("</svg>")
     return "\n".join(g.out) + "\n"
 
