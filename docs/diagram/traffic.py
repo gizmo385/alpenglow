@@ -94,9 +94,9 @@ def draw():
 
     # Rows
     pub_y = 230
-    tail_y, dns_t = 420, 446
+    tail_y, dns_t, ans_t = 420, 446, 476
     pi_y, pi_h = 520, 50
-    lan_dns, lan_https = 618, 640
+    lan_dns, lan_ans, lan_https = 600, 630, 660
 
     # Site lists down the right, one per listener route
     pub_top = 166
@@ -130,13 +130,13 @@ def draw():
     text(docker_r - 18, docker_b - 10, "Docker Compose", 15, C["muted"], anchor="end")
 
     # The Tailscale tunnel: from anywhere, through the home network's edge, to the server
-    rect(CL + 196, tail_y - 58, SX + 6 - CL - 196, dns_t - tail_y + 92, C["tail"], C["tail_fill"], rx=10, sw=1.4, dash="6 4")
+    rect(CL + 196, tail_y - 58, SX + 6 - CL - 196, ans_t - tail_y + 94, C["tail"], C["tail_fill"], rx=10, sw=1.4, dash="6 4")
     text(CL + 212, tail_y - 36, "Tailscale", 14, "#b3a89f", anchor="start", weight=600)
 
     # ── Clients ──
     two_line_box(CL, pub_y - 25, 180, 50, "Public Client", "internet", PUB, PUB, C["bg"])
-    two_line_box(CL, tail_y - 22, 180, 70, "Tailscale Client", "tailnet", TAIL, C["ink"], C["bg"])
-    two_line_box(RX, lan_dns - 22, 160, 54, "LAN Client", "home network", LAN, LAN, C["bg"])
+    two_line_box(CL, tail_y - 22, 180, 90, "Tailscale Client", "tailnet", TAIL, C["ink"], C["bg"])
+    two_line_box(RX, lan_dns - 14, 160, 82, "LAN Client", "home network", LAN, LAN, C["bg"])
 
     # ── Outside: Cloudflare holds the public records ──
     two_line_box(RX, 26, 160, 54, "Cloudflare DNS", "*.acbc.house", PUB, PUB, C["bg"])
@@ -171,9 +171,10 @@ def draw():
     badge(CX1 + 22, pub_y - 16, 6, PUB)
 
     # ── Tailnet route ──
-    path([(CL + 180, dns_t), (PH + 40, dns_t), (PH + 40, pi_y - 2)], TAIL, 1.6, arrow=True)
-    step(CL + 270, dns_t + 18, 1, TAIL, "DNS query")
-    step(SX + 24, dns_t + 18, 2, TAIL, f"Tailscale IP ({TAILNET_IP})")
+    path([(CL + 180, dns_t), (PH + 110, dns_t), (PH + 110, pi_y - 2)], TAIL, 1.6, arrow=True)
+    path([(PH + 50, pi_y), (PH + 50, ans_t), (CL + 182, ans_t)], TAIL, 1.6, arrow=True)
+    step(CL + 270, dns_t + 15, 1, TAIL, "DNS query")
+    step(CL + 270, ans_t + 18, 2, TAIL, f"Tailscale IP ({TAILNET_IP})")
     path([(CL + 180, tail_y), (CX0 + 12, tail_y)], TAIL, 2, arrow=True)
     step(CL + 270, tail_y - 18, 3, TAIL, "HTTPS :443")
     path([(CX1 - 14, tail_y), (TX - 2, tail_y)], TAIL, 2, arrow=True)
@@ -182,9 +183,10 @@ def draw():
     badge(CX1 + 30, tail_y + 16, 4, TAIL)
 
     # ── LAN route ──
-    path([(RX + 160, lan_dns), (PH + 120, lan_dns), (PH + 120, pi_y + pi_h + 2)], LAN, 1.6, arrow=True)
+    path([(RX + 160, lan_dns), (PH + 50, lan_dns), (PH + 50, pi_y + pi_h + 2)], LAN, 1.6, arrow=True)
+    path([(PH + 110, pi_y + pi_h), (PH + 110, lan_ans), (RX + 162, lan_ans)], LAN, 1.6, arrow=True)
     step(SX + 16, lan_dns - 16, 1, LAN, "DNS query (*.internal)")
-    step(SX + 16, lan_https + 22, 2, LAN, f"LAN IP ({LAN_IP})")
+    step(SX + 16, lan_ans - 15, 2, LAN, f"LAN IP ({LAN_IP})")
     path([(RX + 160, lan_https), ((CX0 + CX1) / 2, lan_https), ((CX0 + CX1) / 2, tail_y + 52)], LAN, 2, arrow=True)
     step(PH + 186, lan_https + 22, 3, LAN, "HTTPS :443")
     lan_mid = lan_top + 30

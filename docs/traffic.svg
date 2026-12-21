@@ -7,17 +7,17 @@
 <text x="670" y="747" font-size="30" fill="#5b9be0" text-anchor="start" font-weight="400">Alpenglow Server</text>
 <rect x="930" y="150" width="732" height="565" rx="12" fill="#14232a" stroke="#2f4b55" stroke-width="1.5"/>
 <text x="1644" y="705" font-size="15" fill="#9a94a3" text-anchor="end" font-weight="400">Docker Compose</text>
-<rect x="236" y="362" width="420" height="118" rx="10" fill="#1b191e" stroke="#6b625c" stroke-width="1.4" stroke-dasharray="6 4"/>
+<rect x="236" y="362" width="420" height="150" rx="10" fill="#1b191e" stroke="#6b625c" stroke-width="1.4" stroke-dasharray="6 4"/>
 <text x="252" y="384" font-size="14" fill="#b3a89f" text-anchor="start" font-weight="600">Tailscale</text>
 <rect x="40" y="205" width="180" height="50" rx="5" fill="#131116" stroke="#f27a9b" stroke-width="1.4"/>
 <text x="130" y="227" font-size="14" fill="#f27a9b" text-anchor="middle" font-weight="600">Public Client</text>
 <text x="130" y="245" font-size="12" fill="#c3bdca" text-anchor="middle" font-weight="400">internet</text>
-<rect x="40" y="398" width="180" height="70" rx="5" fill="#131116" stroke="#cfd6de" stroke-width="1.4"/>
-<text x="130" y="430" font-size="14" fill="#e9e6ee" text-anchor="middle" font-weight="600">Tailscale Client</text>
-<text x="130" y="448" font-size="12" fill="#c3bdca" text-anchor="middle" font-weight="400">tailnet</text>
-<rect x="400" y="596" width="160" height="54" rx="5" fill="#131116" stroke="#4caf6a" stroke-width="1.4"/>
-<text x="480" y="620" font-size="14" fill="#4caf6a" text-anchor="middle" font-weight="600">LAN Client</text>
-<text x="480" y="638" font-size="12" fill="#c3bdca" text-anchor="middle" font-weight="400">home network</text>
+<rect x="40" y="398" width="180" height="90" rx="5" fill="#131116" stroke="#cfd6de" stroke-width="1.4"/>
+<text x="130" y="440" font-size="14" fill="#e9e6ee" text-anchor="middle" font-weight="600">Tailscale Client</text>
+<text x="130" y="458" font-size="12" fill="#c3bdca" text-anchor="middle" font-weight="400">tailnet</text>
+<rect x="400" y="586" width="160" height="82" rx="5" fill="#131116" stroke="#4caf6a" stroke-width="1.4"/>
+<text x="480" y="624" font-size="14" fill="#4caf6a" text-anchor="middle" font-weight="600">LAN Client</text>
+<text x="480" y="642" font-size="12" fill="#c3bdca" text-anchor="middle" font-weight="400">home network</text>
 <rect x="400" y="26" width="160" height="54" rx="5" fill="#131116" stroke="#f27a9b" stroke-width="1.4"/>
 <text x="480" y="50" font-size="14" fill="#f27a9b" text-anchor="middle" font-weight="600">Cloudflare DNS</text>
 <text x="480" y="68" font-size="12" fill="#c3bdca" text-anchor="middle" font-weight="400">*.acbc.house</text>
@@ -99,13 +99,14 @@
 <path d="M1306,230 L1364,230" fill="none" stroke="#f27a9b" stroke-width="2" marker-end="url(#ah-f27a9b)" stroke-linejoin="round"/>
 <circle cx="1342" cy="214" r="10" fill="#131116" stroke="#f27a9b" stroke-width="1.4"/>
 <text x="1342" y="218.5" font-size="12" fill="#f27a9b" text-anchor="middle" font-weight="700">6</text>
-<path d="M220,446 L1006,446 L1006,518" fill="none" stroke="#cfd6de" stroke-width="1.6" marker-end="url(#ah-cfd6de)" stroke-linejoin="round"/>
-<circle cx="310" cy="464" r="10" fill="#131116" stroke="#cfd6de" stroke-width="1.4"/>
-<text x="310" y="468.5" font-size="12" fill="#cfd6de" text-anchor="middle" font-weight="700">1</text>
-<text x="326" y="468.5" font-size="13" fill="#e9e6ee" text-anchor="start" font-weight="500" stroke="#131116" stroke-width="4" stroke-linejoin="round" paint-order="stroke">DNS query</text>
-<circle cx="674" cy="464" r="10" fill="#131116" stroke="#cfd6de" stroke-width="1.4"/>
-<text x="674" y="468.5" font-size="12" fill="#cfd6de" text-anchor="middle" font-weight="700">2</text>
-<text x="690" y="468.5" font-size="13" fill="#e9e6ee" text-anchor="start" font-weight="500" stroke="#131116" stroke-width="4" stroke-linejoin="round" paint-order="stroke">Tailscale IP (100.113.29.26)</text>
+<path d="M220,446 L1076,446 L1076,518" fill="none" stroke="#cfd6de" stroke-width="1.6" marker-end="url(#ah-cfd6de)" stroke-linejoin="round"/>
+<path d="M1016,520 L1016,476 L222,476" fill="none" stroke="#cfd6de" stroke-width="1.6" marker-end="url(#ah-cfd6de)" stroke-linejoin="round"/>
+<circle cx="310" cy="461" r="10" fill="#131116" stroke="#cfd6de" stroke-width="1.4"/>
+<text x="310" y="465.5" font-size="12" fill="#cfd6de" text-anchor="middle" font-weight="700">1</text>
+<text x="326" y="465.5" font-size="13" fill="#e9e6ee" text-anchor="start" font-weight="500" stroke="#131116" stroke-width="4" stroke-linejoin="round" paint-order="stroke">DNS query</text>
+<circle cx="310" cy="494" r="10" fill="#131116" stroke="#cfd6de" stroke-width="1.4"/>
+<text x="310" y="498.5" font-size="12" fill="#cfd6de" text-anchor="middle" font-weight="700">2</text>
+<text x="326" y="498.5" font-size="13" fill="#e9e6ee" text-anchor="start" font-weight="500" stroke="#131116" stroke-width="4" stroke-linejoin="round" paint-order="stroke">Tailscale IP (100.113.29.26)</text>
 <path d="M220,420 L1152,420" fill="none" stroke="#cfd6de" stroke-width="2" marker-end="url(#ah-cfd6de)" stroke-linejoin="round"/>
 <circle cx="310" cy="402" r="10" fill="#131116" stroke="#cfd6de" stroke-width="1.4"/>
 <text x="310" y="406.5" font-size="12" fill="#cfd6de" text-anchor="middle" font-weight="700">3</text>
@@ -114,17 +115,18 @@
 <path d="M1306,410 L1332,410 L1332,286 L1364,286" fill="none" stroke="#cfd6de" stroke-width="1.6" marker-end="url(#ah-cfd6de)" stroke-linejoin="round"/>
 <circle cx="1350" cy="436" r="10" fill="#131116" stroke="#cfd6de" stroke-width="1.4"/>
 <text x="1350" y="440.5" font-size="12" fill="#cfd6de" text-anchor="middle" font-weight="700">4</text>
-<path d="M560,618 L1086,618 L1086,572" fill="none" stroke="#4caf6a" stroke-width="1.6" marker-end="url(#ah-4caf6a)" stroke-linejoin="round"/>
-<circle cx="666" cy="602" r="10" fill="#131116" stroke="#4caf6a" stroke-width="1.4"/>
-<text x="666" y="606.5" font-size="12" fill="#4caf6a" text-anchor="middle" font-weight="700">1</text>
-<text x="682" y="606.5" font-size="13" fill="#e9e6ee" text-anchor="start" font-weight="500" stroke="#131116" stroke-width="4" stroke-linejoin="round" paint-order="stroke">DNS query (*.internal)</text>
-<circle cx="666" cy="662" r="10" fill="#131116" stroke="#4caf6a" stroke-width="1.4"/>
-<text x="666" y="666.5" font-size="12" fill="#4caf6a" text-anchor="middle" font-weight="700">2</text>
-<text x="682" y="666.5" font-size="13" fill="#e9e6ee" text-anchor="start" font-weight="500" stroke="#131116" stroke-width="4" stroke-linejoin="round" paint-order="stroke">LAN IP (192.168.69.69)</text>
-<path d="M560,640 L1230,640 L1230,472" fill="none" stroke="#4caf6a" stroke-width="2" marker-end="url(#ah-4caf6a)" stroke-linejoin="round"/>
-<circle cx="1152" cy="662" r="10" fill="#131116" stroke="#4caf6a" stroke-width="1.4"/>
-<text x="1152" y="666.5" font-size="12" fill="#4caf6a" text-anchor="middle" font-weight="700">3</text>
-<text x="1168" y="666.5" font-size="13" fill="#e9e6ee" text-anchor="start" font-weight="500" stroke="#131116" stroke-width="4" stroke-linejoin="round" paint-order="stroke">HTTPS :443</text>
+<path d="M560,600 L1016,600 L1016,572" fill="none" stroke="#4caf6a" stroke-width="1.6" marker-end="url(#ah-4caf6a)" stroke-linejoin="round"/>
+<path d="M1076,570 L1076,630 L562,630" fill="none" stroke="#4caf6a" stroke-width="1.6" marker-end="url(#ah-4caf6a)" stroke-linejoin="round"/>
+<circle cx="666" cy="584" r="10" fill="#131116" stroke="#4caf6a" stroke-width="1.4"/>
+<text x="666" y="588.5" font-size="12" fill="#4caf6a" text-anchor="middle" font-weight="700">1</text>
+<text x="682" y="588.5" font-size="13" fill="#e9e6ee" text-anchor="start" font-weight="500" stroke="#131116" stroke-width="4" stroke-linejoin="round" paint-order="stroke">DNS query (*.internal)</text>
+<circle cx="666" cy="615" r="10" fill="#131116" stroke="#4caf6a" stroke-width="1.4"/>
+<text x="666" y="619.5" font-size="12" fill="#4caf6a" text-anchor="middle" font-weight="700">2</text>
+<text x="682" y="619.5" font-size="13" fill="#e9e6ee" text-anchor="start" font-weight="500" stroke="#131116" stroke-width="4" stroke-linejoin="round" paint-order="stroke">LAN IP (192.168.69.69)</text>
+<path d="M560,660 L1230,660 L1230,472" fill="none" stroke="#4caf6a" stroke-width="2" marker-end="url(#ah-4caf6a)" stroke-linejoin="round"/>
+<circle cx="1152" cy="682" r="10" fill="#131116" stroke="#4caf6a" stroke-width="1.4"/>
+<text x="1152" y="686.5" font-size="12" fill="#4caf6a" text-anchor="middle" font-weight="700">3</text>
+<text x="1168" y="686.5" font-size="13" fill="#e9e6ee" text-anchor="start" font-weight="500" stroke="#131116" stroke-width="4" stroke-linejoin="round" paint-order="stroke">HTTPS :443</text>
 <path d="M1306,450 L1322,450 L1322,634 L1364,634" fill="none" stroke="#4caf6a" stroke-width="1.6" marker-end="url(#ah-4caf6a)" stroke-linejoin="round"/>
 <circle cx="1344" cy="618" r="10" fill="#131116" stroke="#4caf6a" stroke-width="1.4"/>
 <text x="1344" y="622.5" font-size="12" fill="#4caf6a" text-anchor="middle" font-weight="700">4</text>
