@@ -73,15 +73,8 @@ Three domain patterns are used to further organize services:
 
 [![Which services join each Docker network](./docs/networks.svg)](./docs/networks.svg)
 
-The shared networks are drawn as zones, and each service sits inside every
-zone it joins. `caddy` is a zone too, the big outline around most of the map:
-everything inside it is on caddy and nothing outside it is, so the services that
-aren't (like the dispatcher's brokers in the bay cut into its top edge) sit
-outside it. Networks with two or
-three members, like one `claude-brokers-*` network per broker target, are
-lines between their members. Redraw it with `uv run docs/diagram/networks.py`;
-it stops with a list of what to move if the layout no longer matches the
-compose files.
+Each box is a network and services sit inside every one they join. Small
+networks are drawn as lines. Regenerate it with `uv run docs/diagram/networks.py`.
 
 ## Database
 
