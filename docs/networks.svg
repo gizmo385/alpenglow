@@ -2,12 +2,8 @@
 <rect width="1700" height="980" fill="#131116"/>
 <rect x="20" y="20" width="1660" height="940" rx="14" fill="none" stroke="#5b9be0" stroke-width="1.5"/>
 <text x="40" y="940" font-size="30" fill="#5b9be0" text-anchor="start" font-weight="400">Alpenglow Server</text>
-<rect x="40" y="36" width="1420" height="814" rx="16" fill="#cfd6de" fill-opacity="0.06"/>
+<rect x="40" y="36" width="1420" height="814" rx="16" fill="#cfd6de" fill-opacity="0.05"/>
 <rect x="40" y="36" width="1420" height="814" rx="16" fill="none" stroke="#cfd6de" stroke-width="1.8"/>
-<rect x="96" y="150" width="144" height="48" rx="10" fill="#131116" stroke="#cfd6de" stroke-width="1.2" stroke-dasharray="5 4"/>
-<rect x="888" y="290" width="142" height="48" rx="10" fill="#131116" stroke="#cfd6de" stroke-width="1.2" stroke-dasharray="5 4"/>
-<rect x="828" y="430" width="142" height="48" rx="10" fill="#131116" stroke="#cfd6de" stroke-width="1.2" stroke-dasharray="5 4"/>
-<rect x="1130" y="630" width="140" height="48" rx="10" fill="#131116" stroke="#cfd6de" stroke-width="1.2" stroke-dasharray="5 4"/>
 <rect x="80" y="60" width="360" height="190" rx="14" fill="#6fb7f0" fill-opacity="0.07"/>
 <rect x="300" y="180" width="760" height="510" rx="14" fill="#a68cf2" fill-opacity="0.07"/>
 <rect x="100" y="300" width="590" height="260" rx="14" fill="#e3c44c" fill-opacity="0.07"/>
@@ -61,8 +57,10 @@
 <text x="1197.4" y="605" font-size="13" fill="#40c4b2" text-anchor="middle" font-weight="700">mosquitto <tspan fill="#c3bdca" font-weight="400">· Mosquitto</tspan></text>
 <rect x="110" y="110" width="116" height="28" rx="5" fill="#1a1f26" stroke="#4a5563" stroke-width="1.4"/>
 <text x="168" y="128.68" font-size="13" fill="#e9e6ee" text-anchor="middle" font-weight="500">Pi-hole</text>
-<rect x="110" y="160" width="116" height="28" rx="5" fill="#1a1f26" stroke="#4a5563" stroke-width="1.4"/>
+<rect x="110" y="160" width="116" height="28" rx="5" fill="#1a1f26" stroke="#f27a9b" stroke-width="1.4"/>
 <text x="168" y="178.68" font-size="13" fill="#e9e6ee" text-anchor="middle" font-weight="500">Servo</text>
+<rect x="160" y="140" width="66" height="18" rx="9" fill="#131116" stroke="#f27a9b" stroke-width="1.2"/>
+<text x="193" y="153.5" font-size="11" fill="#f27a9b" text-anchor="middle" font-weight="600">no caddy</text>
 <rect x="312" y="205" width="116" height="28" rx="5" fill="#1a1f26" stroke="#4a5563" stroke-width="1.4"/>
 <text x="370" y="223.68" font-size="13" fill="#e9e6ee" text-anchor="middle" font-weight="500">YouTube RSS</text>
 <rect x="140" y="420" width="116" height="28" rx="5" fill="#1a1f26" stroke="#4a5563" stroke-width="1.4"/>
@@ -83,12 +81,16 @@
 <text x="758" y="458.68" font-size="13" fill="#e9e6ee" text-anchor="middle" font-weight="500">Linkwarden</text>
 <rect x="700" y="500" width="116" height="28" rx="5" fill="#1a1f26" stroke="#4a5563" stroke-width="1.4"/>
 <text x="758" y="518.68" font-size="13" fill="#e9e6ee" text-anchor="middle" font-weight="500">Tandoor</text>
-<rect x="840" y="440" width="116" height="28" rx="5" fill="#1a1f26" stroke="#4a5563" stroke-width="1.4"/>
+<rect x="840" y="440" width="116" height="28" rx="5" fill="#1a1f26" stroke="#f27a9b" stroke-width="1.4"/>
 <text x="898" y="458.68" font-size="13" fill="#e9e6ee" text-anchor="middle" font-weight="500">Dispatcher</text>
+<rect x="890" y="420" width="66" height="18" rx="9" fill="#131116" stroke="#f27a9b" stroke-width="1.2"/>
+<text x="923" y="433.5" font-size="11" fill="#f27a9b" text-anchor="middle" font-weight="600">no caddy</text>
 <rect x="1074" y="378" width="116" height="28" rx="5" fill="#1a1f26" stroke="#4a5563" stroke-width="1.4"/>
 <text x="1132" y="396.68" font-size="13" fill="#e9e6ee" text-anchor="middle" font-weight="500">Updates Tracker</text>
-<rect x="900" y="300" width="116" height="28" rx="5" fill="#1a1f26" stroke="#4a5563" stroke-width="1.4"/>
+<rect x="900" y="300" width="116" height="28" rx="5" fill="#1a1f26" stroke="#f27a9b" stroke-width="1.4"/>
 <text x="958" y="318.68" font-size="13" fill="#e9e6ee" text-anchor="middle" font-weight="500">Brokers</text>
+<rect x="950" y="280" width="66" height="18" rx="9" fill="#131116" stroke="#f27a9b" stroke-width="1.2"/>
+<text x="983" y="293.5" font-size="11" fill="#f27a9b" text-anchor="middle" font-weight="600">no caddy</text>
 <rect x="600" y="120" width="116" height="28" rx="5" fill="#1a1f26" stroke="#4a5563" stroke-width="1.4"/>
 <text x="658" y="138.68" font-size="13" fill="#e9e6ee" text-anchor="middle" font-weight="500">Caddy</text>
 <rect x="740" y="120" width="116" height="28" rx="5" fill="#1a1f26" stroke="#4a5563" stroke-width="1.4"/>
@@ -103,8 +105,10 @@
 <text x="558" y="628.68" font-size="13" fill="#e9e6ee" text-anchor="middle" font-weight="500">FreshRSS</text>
 <rect x="820" y="610" width="116" height="28" rx="5" fill="#1a1f26" stroke="#4a5563" stroke-width="1.4"/>
 <text x="878" y="628.68" font-size="13" fill="#e9e6ee" text-anchor="middle" font-weight="500">Vikunja</text>
-<rect x="1142" y="640" width="116" height="28" rx="5" fill="#1a1f26" stroke="#4a5563" stroke-width="1.4"/>
+<rect x="1142" y="640" width="116" height="28" rx="5" fill="#1a1f26" stroke="#f27a9b" stroke-width="1.4"/>
 <text x="1200" y="658.68" font-size="13" fill="#e9e6ee" text-anchor="middle" font-weight="500">Amniotic</text>
+<rect x="1192" y="620" width="66" height="18" rx="9" fill="#131116" stroke="#f27a9b" stroke-width="1.2"/>
+<text x="1225" y="633.5" font-size="11" fill="#f27a9b" text-anchor="middle" font-weight="600">no caddy</text>
 <rect x="1142" y="690" width="116" height="28" rx="5" fill="#1a1f26" stroke="#4a5563" stroke-width="1.4"/>
 <text x="1200" y="708.68" font-size="13" fill="#e9e6ee" text-anchor="middle" font-weight="500">Home Assistant</text>
 <rect x="1300" y="304" width="116" height="28" rx="5" fill="#1a1f26" stroke="#4a5563" stroke-width="1.4"/>
@@ -149,6 +153,7 @@
 <text x="852.8" y="890" font-size="12.5" fill="#e9e6ee" text-anchor="start" font-weight="400">board</text>
 <path d="M918.8,886 L948.8,886" fill="none" stroke="#7fd1e8" stroke-width="2" stroke-linejoin="round"/>
 <text x="956.8" y="890" font-size="12.5" fill="#e9e6ee" text-anchor="start" font-weight="400">agents-bot</text>
-<rect x="1068.8" y="873" width="50" height="22" rx="8" fill="#131116" stroke="#cfd6de" stroke-width="1.2" stroke-dasharray="5 4"/>
-<text x="1128.8" y="890" font-size="12.5" fill="#e9e6ee" text-anchor="start" font-weight="400">Cut out of caddy: not on it</text>
+<rect x="1068.8" y="877" width="66" height="18" rx="9" fill="#131116" stroke="#f27a9b" stroke-width="1.2"/>
+<text x="1101.8" y="890" font-size="11" fill="#f27a9b" text-anchor="middle" font-weight="600">no caddy</text>
+<text x="1144.8" y="890" font-size="12.5" fill="#e9e6ee" text-anchor="start" font-weight="400">In the caddy area but not on it</text>
 </svg>

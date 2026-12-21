@@ -62,9 +62,9 @@ SPOTS = {  # card top-left
     "claude-dispatcher/proving-api": (1490, 244), "ddclient": (1490, 680),
 }
 STRIP_Y = 790  # services on caddy and no other shared network line up along the bottom, in name order
-# caddy is the zone around everything else; the holes are the services in it that aren't on caddy
+# caddy is the area around everything on it. A few services inside it aren't on caddy: those
+# cards carry a "no caddy" tag instead of being cut out. Anything outside it must not be on caddy.
 CADDY = (40, 36, 1460, 850)
-HOLES = [(96, 150, 240, 198), (888, 290, 1030, 338), (828, 430, 970, 478), (1130, 630, 1270, 678)]
 BROKERS = "#e07ad6"
 # Networks with two or three members, drawn as lines: network → (colour, members, paths, label spot or None)
 LINKS = {
@@ -152,7 +152,7 @@ def _inside(x, y, r):
 
 
 def in_caddy(x, y):
-    return _inside(x, y, CADDY) and not any(_inside(x, y, h) for h in HOLES)
+    return _inside(x, y, CADDY)
 
 
 def check(joins):
@@ -170,9 +170,8 @@ def check(joins):
                if x0 < x and x + CARD_W < x1 and y0 < y and y + CARD_H < y1}
         if got != want:
             problems.append(f"{card} sits in {sorted(got)} but joins {sorted(want)}")
-        if in_caddy(x, y) != ("caddy" in nets):
-            problems.append(f"{card} is {'in' if in_caddy(x, y) else 'outside'} the caddy zone but "
-                            f"{'is not' if 'caddy' not in nets else 'is'} on caddy")
+        if "caddy" in nets and not in_caddy(x, y):
+            problems.append(f"{card} is on caddy but sits outside the caddy area")
     used = {}
     for card, nets in joins.items():
         for n in nets:
@@ -222,12 +221,10 @@ def draw():
     rect(20, 20, W - 40, H - 40, C["server"], rx=14)
     text(40, H - 40, "Alpenglow Server", 30, C["server"], anchor="start")
 
-    # caddy: the zone everything else sits in, with holes for the services that aren't on it
+    # caddy: the area everything on it sits in
     cx0, cy0, cx1, cy1 = CADDY
-    a(f'<rect x="{cx0}" y="{cy0}" width="{cx1 - cx0}" height="{cy1 - cy0}" rx="16" fill="{C["caddy"]}" fill-opacity="0.06"/>')
+    a(f'<rect x="{cx0}" y="{cy0}" width="{cx1 - cx0}" height="{cy1 - cy0}" rx="16" fill="{C["caddy"]}" fill-opacity="0.05"/>')
     rect(cx0, cy0, cx1 - cx0, cy1 - cy0, C["caddy"], rx=16, sw=1.8)
-    for hx0, hy0, hx1, hy1 in HOLES:
-        rect(hx0, hy0, hx1 - hx0, hy1 - hy0, C["caddy"], C["bg"], rx=10, sw=1.2, dash="5 4")
 
     # Zones: a light wash so overlaps read as overlaps, then the borders on top
     for n, (x0, y0, x1, y1, col, owner, *_) in ZONES.items():
@@ -262,9 +259,14 @@ def draw():
         text(bx + w / 2, by + 5, f'{n} <tspan fill="{SOFT}" font-weight="400">· {label.get(owner, owner)}</tspan>',
              13, col, weight=700)
 
-    # Service cards
+    # Service cards. The few inside the caddy area that aren't on caddy get a "no caddy" tag.
+    NO = "#f27a9b"
     for card, (x, y) in spots.items():
-        box(x, y, CARD_W, CARD_H, name(card), C["card_line"], 13)
+        off = "caddy" not in joins[card] and in_caddy(x, y)
+        box(x, y, CARD_W, CARD_H, name(card), NO if off else C["card_line"], 13)
+        if off:
+            rect(x + CARD_W - 66, y - 20, 66, 18, NO, C["bg"], rx=9, sw=1.2)
+            text(x + CARD_W - 33, y - 6.5, "no caddy", 11, NO, weight=600)
     if "ddclient" in spots:
         x, y = spots["ddclient"]
         text(x + CARD_W / 2, y - 10, "no shared network", 12, SOFT)
@@ -278,8 +280,9 @@ def draw():
         path([(x, ky - 4), (x + 30, ky - 4)], col, 2)
         text(x + 38, ky, lbl, 12.5, C["ink"], anchor="start")
         x += 38 + len(lbl) * 7.2 + 30
-    rect(x + 10, ky - 17, 50, 22, C["caddy"], C["bg"], rx=8, sw=1.2, dash="5 4")
-    text(x + 70, ky, "Cut out of caddy: not on it", 12.5, C["ink"], anchor="start")
+    rect(x + 10, ky - 13, 66, 18, "#f27a9b", C["bg"], rx=9, sw=1.2)
+    text(x + 43, ky, "no caddy", 11, "#f27a9b", weight=600)
+    text(x + 86, ky, "In the caddy area but not on it", 12.5, C["ink"], anchor="start")
     a("</svg>")
     return "\n".join(g.out) + "\n"
 
