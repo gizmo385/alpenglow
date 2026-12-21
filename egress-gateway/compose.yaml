@@ -1,0 +1,28 @@
+# The egress gateway: the transparent proxy that opted-in services' web
+# traffic is redirected to (README.md). It runs on the host's network, since
+# the firewall redirects to ports on the host, and its own connections then
+# leave from the host, where none of the egress rules apply.
+services:
+  egress-gateway:
+    build: .
+    container_name: egress-gateway
+    restart: unless-stopped
+    network_mode: host
+    # Owns state/ (seen.json). Defaults to the usual first user.
+    user: "${EGRESS_UID:-1000}:${EGRESS_GID:-1000}"
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    environment:
+      CONFIG_FILE: /state/gateway.json
+      SEEN_FILE: /state/seen.json
+      TLS_PORT: "15443"
+      HTTP_PORT: "15080"
+    volumes:
+      # gateway.json comes from `egress apply`; the gateway writes seen.json.
+      - ./state:/state
+    mem_limit: 256m
+    logging:
+      options:
+        max-size: 20m
+        max-file: "3"

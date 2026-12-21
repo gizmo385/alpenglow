@@ -1,0 +1,26 @@
+# A throwaway container for trying the egress gateway (README.md, "Testing").
+# It's the only thing on egress-egress-test, so nothing real is affected.
+#
+#   docker compose -f egress-gateway/test/compose.yaml up -d
+#   docker exec egress-test curl -sS -o /dev/null -w '%{http_code}\n' https://example.com
+#   docker compose -f egress-gateway/test/compose.yaml down
+services:
+  egress-test:
+    image: curlimages/curl:8.11.1
+    container_name: egress-test
+    entrypoint: ["sleep", "infinity"]
+    networks:
+      # A second network, like the caddy one a real service has, to show the
+      # default route still goes the egress way.
+      egress-test-side: {}
+      egress-egress-test:
+        gw_priority: 10
+
+networks:
+  egress-test-side:
+    name: egress-test-side
+  egress-egress-test:
+    name: egress-egress-test
+    ipam:
+      config:
+        - subnet: 172.31.1.0/24

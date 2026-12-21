@@ -1,0 +1,352 @@
+#!/usr/bin/env -S uv run --quiet --script
+# /// script
+# requires-python = ">=3.11"
+# dependencies = ["ruamel.yaml>=0.18"]
+# ///
+"""Manage which services go through the egress gateway (README.md).
+
+    egress-gateway/egress add SERVICE [--mode watch|listed|none]
+        give SERVICE a subnet in egress.yaml and print the compose lines to add
+    egress-gateway/egress check
+        egress.yaml is valid and every service's compose file matches it
+    egress-gateway/egress apply
+        check, then write state/ for the gateway and the firewall
+    egress-gateway/egress seen [SERVICE] [--add]
+        the sites a service in watch mode has used; --add puts them on its list
+
+`apply` doesn't need root. Loading the firewall rules does: it prints the
+command (`sudo egress-gateway/firewall/install.sh`).
+"""
+
+from __future__ import annotations
+
+import argparse
+import ipaddress
+import json
+import re
+import shutil
+import subprocess
+import sys
+from pathlib import Path
+
+from ruamel.yaml import YAML
+
+HERE = Path(__file__).resolve().parent
+ROOT = HERE.parent
+CONFIG = HERE / "egress.yaml"
+STATE = HERE / "state"
+MODES = ("watch", "listed", "none")
+NAME = re.compile(r"^[a-z0-9][a-z0-9_-]*$")
+SITE = re.compile(r"^[a-z0-9]([a-z0-9-]{0,62}\.)*[a-z0-9-]{1,63}$")
+
+
+class Problem(Exception):
+    pass
+
+
+def yaml() -> YAML:
+    y = YAML()
+    y.preserve_quotes = True
+    y.indent(mapping=2, sequence=4, offset=2)
+    return y
+
+
+def load(path: Path | None = None):
+    path = path or CONFIG
+    if not path.exists():
+        raise Problem(f"no {path.relative_to(ROOT)}")
+    data = yaml().load(path.read_text()) or {}
+    data.setdefault("services", {})
+    if data["services"] is None:
+        data["services"] = {}
+    return data
+
+
+def network(service: str) -> str:
+    return f"egress-{service}"
+
+
+def validate(data) -> list[str]:
+    """Everything wrong with egress.yaml itself."""
+    problems = []
+    try:
+        block = ipaddress.IPv4Network(str(data.get("block", "")))
+    except ValueError:
+        return [f"block: {data.get('block')!r} isn't an IPv4 subnet"]
+    if not block.is_private:
+        problems.append(f"block: {block} isn't a private range")
+    seen: dict[ipaddress.IPv4Network, str] = {}
+    for name, svc in (data.get("services") or {}).items():
+        where = f"services.{name}"
+        if not NAME.match(str(name)):
+            problems.append(f"{where}: a service name is lowercase letters, digits, - and _")
+        svc = svc or {}
+        if svc.get("mode") not in MODES:
+            problems.append(f"{where}.mode: {svc.get('mode')!r} isn't one of {', '.join(MODES)}")
+        try:
+            subnet = ipaddress.IPv4Network(str(svc.get("subnet", "")))
+        except ValueError:
+            problems.append(f"{where}.subnet: {svc.get('subnet')!r} isn't an IPv4 subnet")
+            continue
+        if not subnet.subnet_of(block):
+            problems.append(f"{where}.subnet: {subnet} isn't inside the block {block}")
+        for other, owner in seen.items():
+            if subnet.overlaps(other):
+                problems.append(f"{where}.subnet: {subnet} overlaps {owner}'s {other}")
+        seen[subnet] = name
+        sites = svc.get("sites") or []
+        if not isinstance(sites, list):
+            problems.append(f"{where}.sites: a list of host names")
+            continue
+        for site in sites:
+            if not SITE.match(str(site).lower().rstrip(".")) or is_address(str(site)):
+                problems.append(f"{where}.sites: {site!r} isn't a host name (no addresses, ports or wildcards)")
+    return problems
+
+
+def is_address(text: str) -> bool:
+    try:
+        ipaddress.ip_address(text)
+        return True
+    except ValueError:
+        return False
+
+
+def compose_files() -> list[Path]:
+    found = sorted(ROOT.glob("*/compose.yaml")) + sorted(ROOT.glob("*/*/compose.yaml"))
+    return [p for p in found if "fixtures" not in p.parts]
+
+
+def find_service(name: str):
+    """(path, compose data) of the compose file that defines service `name`."""
+    for path in compose_files():
+        try:
+            data = yaml().load(path.read_text()) or {}
+        except Exception:  # someone else's broken YAML isn't our problem
+            continue
+        if name in (data.get("services") or {}):
+            return path, data
+    return None, None
+
+
+def compose_problems(name: str, svc) -> list[str]:
+    """What's missing from `name`'s compose file for its egress network."""
+    path, data = find_service(name)
+    if path is None:
+        return [f"{name}: no compose file in this repo defines a service called {name}"]
+    rel = path.relative_to(ROOT)
+    net = network(name)
+    service = data["services"][name] or {}
+    problems = []
+    if service.get("network_mode"):
+        return [f"{rel}: {name} uses network_mode, so it can't go through the gateway"]
+    nets = service.get("networks") or {}
+    if isinstance(nets, list):
+        problems.append(f"{rel}: {name}'s networks must be a mapping, to give {net} a gw_priority")
+        nets = {n: {} for n in nets}
+    if net not in nets:
+        problems.append(f"{rel}: {name} isn't on {net}")
+    else:
+        mine = int(((nets.get(net) or {}).get("gw_priority")) or 0)
+        others = [int(((v or {}).get("gw_priority")) or 0) for k, v in nets.items() if k != net]
+        if mine <= 0 or any(o >= mine for o in others):
+            problems.append(f"{rel}: {name}'s {net} needs the highest gw_priority (it gives the default route)")
+    top = (data.get("networks") or {}).get(net)
+    if top is None:
+        problems.append(f"{rel}: no top-level network {net}")
+        return problems
+    top = top or {}
+    if top.get("name") != net:
+        problems.append(f"{rel}: network {net} needs `name: {net}`")
+    if top.get("external") or top.get("internal"):
+        problems.append(f"{rel}: network {net} can't be external or internal")
+    if top.get("enable_ipv6"):
+        problems.append(f"{rel}: network {net} can't have IPv6 (the firewall rules are IPv4 only)")
+    subnets = [str(c.get("subnet")) for c in (((top.get("ipam") or {}).get("config")) or [])]
+    if subnets != [str(svc["subnet"])]:
+        problems.append(f"{rel}: network {net} needs exactly the subnet {svc['subnet']} (has {', '.join(subnets) or 'none'})")
+    return problems
+
+
+def check(data) -> list[str]:
+    problems = validate(data)
+    if problems:
+        return problems
+    for name, svc in data["services"].items():
+        problems += compose_problems(name, svc)
+    return problems
+
+
+def docker_subnets() -> set[ipaddress.IPv4Network]:
+    """Subnets Docker already uses on this machine, if docker is here."""
+    if not shutil.which("docker"):
+        return set()
+    try:
+        ids = subprocess.run(["docker", "network", "ls", "-q"], capture_output=True, text=True, timeout=20).stdout.split()
+        if not ids:
+            return set()
+        out = subprocess.run(["docker", "network", "inspect", *ids], capture_output=True, text=True, timeout=20).stdout
+        nets = set()
+        for n in json.loads(out or "[]"):
+            for cfg in ((n.get("IPAM") or {}).get("Config") or []):
+                try:
+                    nets.add(ipaddress.IPv4Network(cfg.get("Subnet", "")))
+                except ValueError:
+                    pass
+        return nets
+    except (OSError, subprocess.SubprocessError, json.JSONDecodeError):
+        return set()
+
+
+def free_subnet(data, used_elsewhere=frozenset()) -> ipaddress.IPv4Network:
+    block = ipaddress.IPv4Network(str(data["block"]))
+    taken = {ipaddress.IPv4Network(str(s["subnet"])) for s in data["services"].values()} | set(used_elsewhere)
+    for candidate in list(block.subnets(new_prefix=24))[1:]:
+        if not any(candidate.overlaps(t) for t in taken):
+            return candidate
+    raise Problem(f"no free /24 left in {block}")
+
+
+SNIPPET = """\
+Add this to {name}'s compose file:
+
+services:
+  {name}:
+    networks:
+      # ...its other networks, as before...
+      {net}:
+        gw_priority: 10   # the default route: its internet traffic goes this way
+
+networks:
+  {net}:
+    name: {net}
+    ipam:
+      config:
+        - subnet: {subnet}
+"""
+
+
+def cmd_add(args) -> int:
+    data = load()
+    if args.service in data["services"]:
+        raise Problem(f"{args.service} is already in egress.yaml")
+    if not NAME.match(args.service):
+        raise Problem("a service name is lowercase letters, digits, - and _")
+    subnet = free_subnet(data, docker_subnets())
+    entry = {"mode": args.mode, "subnet": str(subnet)}
+    if args.mode == "listed":
+        entry["sites"] = []
+    data["services"][args.service] = entry
+    yaml().dump(data, CONFIG)
+    print(f"{args.service}: {subnet}, mode {args.mode}\n")
+    print(SNIPPET.format(name=args.service, net=network(args.service), subnet=subnet))
+    print("Then: egress-gateway/egress apply")
+    return 0
+
+
+def cmd_check(args) -> int:
+    problems = check(load())
+    for p in problems:
+        print(p, file=sys.stderr)
+    if not problems:
+        print("egress.yaml and the compose files agree")
+    return 1 if problems else 0
+
+
+def gateway_config(data) -> dict:
+    return {
+        "services": {
+            name: {
+                "subnet": str(svc["subnet"]),
+                "mode": str(svc["mode"]),
+                "sites": [str(s).lower().rstrip(".") for s in (svc.get("sites") or [])],
+            }
+            for name, svc in data["services"].items()
+        }
+    }
+
+
+def firewall_config(data) -> str:
+    lines = [
+        "# Written by `egress-gateway/egress apply` from egress.yaml. Don't edit.",
+        f"BLOCK={data['block']}",
+    ]
+    lines += [f"{svc['subnet']} {svc['mode']}" for svc in data["services"].values()]
+    return "\n".join(lines) + "\n"
+
+
+def write(path: Path, text: str) -> None:
+    tmp = path.with_suffix(path.suffix + ".tmp")
+    tmp.write_text(text)
+    tmp.replace(path)
+
+
+def cmd_apply(args) -> int:
+    data = load()
+    problems = check(data)
+    if problems:
+        for p in problems:
+            print(p, file=sys.stderr)
+        print("nothing written", file=sys.stderr)
+        return 1
+    STATE.mkdir(exist_ok=True)
+    old = (STATE / "firewall.conf").read_text() if (STATE / "firewall.conf").exists() else ""
+    write(STATE / "gateway.json", json.dumps(gateway_config(data), indent=1) + "\n")
+    new = firewall_config(data)
+    write(STATE / "firewall.conf", new)
+    print(f"wrote state/gateway.json: the gateway picks it up by itself ({len(data['services'])} services)")
+    if new != old:
+        print("the firewall rules changed; load them with:\n  sudo egress-gateway/firewall/install.sh")
+    return 0
+
+
+def cmd_seen(args) -> int:
+    path = STATE / "seen.json"
+    seen = json.loads(path.read_text()) if path.exists() else {}
+    names = [args.service] if args.service else sorted(seen)
+    if not names:
+        print("nothing seen yet: no service in watch mode has made a connection")
+        return 0
+    for name in names:
+        hosts = seen.get(name) or {}
+        print(f"{name}: {len(hosts)} sites")
+        for host, info in sorted(hosts.items(), key=lambda kv: -kv[1]["count"]):
+            print(f"  {info['count']:>6}  {host}  (last {info['last'][:16].replace('T', ' ')})")
+    if args.add:
+        if not args.service:
+            raise Problem("--add needs a SERVICE")
+        data = load()
+        svc = data["services"].get(args.service)
+        if svc is None:
+            raise Problem(f"{args.service} isn't in egress.yaml")
+        sites = svc.get("sites") or []
+        new = [h for h in sorted(seen.get(args.service) or {}) if h not in sites]
+        svc["sites"] = sites + new
+        yaml().dump(data, CONFIG)
+        print(f"\nadded {len(new)} sites to {args.service} in egress.yaml; switch it to `mode: listed` and run apply")
+    return 0
+
+
+def main(argv=None) -> int:
+    parser = argparse.ArgumentParser(prog="egress", description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    sub = parser.add_subparsers(dest="cmd", required=True)
+    add = sub.add_parser("add", help="give a service a subnet in egress.yaml")
+    add.add_argument("service")
+    add.add_argument("--mode", choices=MODES, default="watch")
+    add.set_defaults(fn=cmd_add)
+    sub.add_parser("check", help="egress.yaml and the compose files agree").set_defaults(fn=cmd_check)
+    sub.add_parser("apply", help="check, then write state/ for the gateway and firewall").set_defaults(fn=cmd_apply)
+    seen = sub.add_parser("seen", help="sites used by a service in watch mode")
+    seen.add_argument("service", nargs="?")
+    seen.add_argument("--add", action="store_true", help="put them on the service's sites")
+    seen.set_defaults(fn=cmd_seen)
+    args = parser.parse_args(argv)
+    try:
+        return args.fn(args)
+    except Problem as err:
+        print(f"egress: {err}", file=sys.stderr)
+        return 1
+
+
+if __name__ == "__main__":
+    sys.exit(main())

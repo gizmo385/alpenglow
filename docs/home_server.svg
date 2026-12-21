@@ -1,14 +1,14 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1877.2 1269" width="1877.2" height="1269" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" role="img" aria-label="Alpenglow home server: network boundaries, services and their shared dependencies">
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1877.2 1308" width="1877.2" height="1308" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" role="img" aria-label="Alpenglow home server: network boundaries, services and their shared dependencies">
 <defs><marker id="ah-6fb7f0" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#6fb7f0"/></marker><marker id="ah-7fd1e8" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#7fd1e8"/></marker><marker id="ah-9a94a3" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#9a94a3"/></marker><marker id="ah-9aa3b5" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#9aa3b5"/></marker><marker id="ah-9fd36a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#9fd36a"/></marker><marker id="ah-a68cf2" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#a68cf2"/></marker><marker id="ah-cfd6de" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#cfd6de"/></marker><marker id="ah-d9a066" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#d9a066"/></marker><marker id="ah-e07ad6" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#e07ad6"/></marker><marker id="ah-e3c44c" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#e3c44c"/></marker><marker id="ah-e8923a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#e8923a"/></marker><marker id="ah-f27a9b" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#f27a9b"/></marker></defs>
-<rect width="1877.2" height="1269" fill="#131116"/>
-<rect x="20" y="110" width="1587.2" height="1144" rx="14" fill="#1b191e" stroke="#6b625c" stroke-width="1.5"/>
+<rect width="1877.2" height="1308" fill="#131116"/>
+<rect x="20" y="110" width="1587.2" height="1183" rx="14" fill="#1b191e" stroke="#6b625c" stroke-width="1.5"/>
 <text x="1587.2" y="142" font-size="26" fill="#6b625c" text-anchor="end" font-weight="400">Tailnet</text>
-<rect x="32" y="150" width="1833.2" height="1099" rx="14" fill="none" stroke="#4caf6a" stroke-width="1.5"/>
-<text x="1843.2" y="1227" font-size="34" fill="#4caf6a" text-anchor="end" font-weight="400">Home Network</text>
-<rect x="44" y="170" width="1333.2" height="1059" rx="14" fill="none" stroke="#5b9be0" stroke-width="1.5"/>
-<text x="64" y="1215" font-size="30" fill="#5b9be0" text-anchor="start" font-weight="400">Alpenglow Server</text>
-<rect x="70" y="250" width="1077.2" height="901" rx="12" fill="#14232a" stroke="#2f4b55" stroke-width="1.5"/>
-<text x="1129.2" y="1141" font-size="15" fill="#9a94a3" text-anchor="end" font-weight="400">Docker Compose</text>
+<rect x="32" y="150" width="1833.2" height="1138" rx="14" fill="none" stroke="#4caf6a" stroke-width="1.5"/>
+<text x="1843.2" y="1266" font-size="34" fill="#4caf6a" text-anchor="end" font-weight="400">Home Network</text>
+<rect x="44" y="170" width="1333.2" height="1098" rx="14" fill="none" stroke="#5b9be0" stroke-width="1.5"/>
+<text x="64" y="1254" font-size="30" fill="#5b9be0" text-anchor="start" font-weight="400">Alpenglow Server</text>
+<rect x="70" y="250" width="1077.2" height="940" rx="12" fill="#14232a" stroke="#2f4b55" stroke-width="1.5"/>
+<text x="1129.2" y="1180" font-size="15" fill="#9a94a3" text-anchor="end" font-weight="400">Docker Compose</text>
 <g class="el">
 <rect x="298.6" y="24" width="160" height="46" rx="5" fill="#131116" stroke="#e9e6ee" stroke-width="1.4"/>
 <text x="378.6" y="52.76" font-size="16" fill="#e9e6ee" text-anchor="middle" font-weight="500">Tailscale</text>
@@ -111,7 +111,7 @@
 <path d="M284,567 L284,606" fill="none" stroke="#e8923a" stroke-width="1.6" stroke-linejoin="round"/>
 </g>
 <g class="el lane t-keycloak" data-users="immich nextcloud youtube_rss_manager home_assistant linkwarden tandoor freshrss vikunja">
-<path d="M284,606 L284,925 L203.067,925 L203.067,1025" fill="none" stroke="#e8923a" stroke-width="1.6" marker-end="url(#ah-e8923a)" stroke-linejoin="round"/>
+<path d="M284,606 L284,964 L203.067,964 L203.067,1064" fill="none" stroke="#e8923a" stroke-width="1.6" marker-end="url(#ah-e8923a)" stroke-linejoin="round"/>
 </g>
 <g class="el lane t-postgres" data-users="immich">
 <path d="M300,382 L300,385" fill="none" stroke="#a68cf2" stroke-width="1.6" stroke-linejoin="round"/>
@@ -138,10 +138,10 @@
 <path d="M300,616 L300,655" fill="none" stroke="#a68cf2" stroke-width="1.6" stroke-linejoin="round"/>
 </g>
 <g class="el lane t-postgres" data-users="immich nextcloud youtube_rss_manager linkwarden tandoor twenty freshrss vikunja dawarich">
-<path d="M300,655 L300,889 L346.267,889 L346.267,1025" fill="none" stroke="#a68cf2" stroke-width="1.6" marker-end="url(#ah-a68cf2)" stroke-linejoin="round"/>
+<path d="M300,655 L300,928 L346.267,928 L346.267,1064" fill="none" stroke="#a68cf2" stroke-width="1.6" marker-end="url(#ah-a68cf2)" stroke-linejoin="round"/>
 </g>
 <g class="el lane t-redis" data-users="immich">
-<path d="M86,377 L86,901 L98.5,901 L98.5,1025" fill="none" stroke="#e3c44c" stroke-width="1.6" marker-end="url(#ah-e3c44c)" stroke-linejoin="round"/>
+<path d="M86,377 L86,940 L98.5,940 L98.5,1064" fill="none" stroke="#e3c44c" stroke-width="1.6" marker-end="url(#ah-e3c44c)" stroke-linejoin="round"/>
 </g>
 <g class="el lane t-redis" data-users="nextcloud">
 <path d="M268,369 L268,528" fill="none" stroke="#e3c44c" stroke-width="1.6" stroke-linejoin="round"/>
@@ -150,13 +150,13 @@
 <path d="M268,528 L268,645" fill="none" stroke="#e3c44c" stroke-width="1.6" stroke-linejoin="round"/>
 </g>
 <g class="el lane t-redis" data-users="nextcloud twenty dawarich">
-<path d="M268,645 L268,913 L117,913 L117,1025" fill="none" stroke="#e3c44c" stroke-width="1.6" marker-end="url(#ah-e3c44c)" stroke-linejoin="round"/>
+<path d="M268,645 L268,952 L117,952 L117,1064" fill="none" stroke="#e3c44c" stroke-width="1.6" marker-end="url(#ah-e3c44c)" stroke-linejoin="round"/>
 </g>
 <g class="el lane t-signoz" data-users="youtube_rss_manager">
 <path d="M546,416 L546,728" fill="none" stroke="#d9a066" stroke-width="1.6" stroke-linejoin="round"/>
 </g>
 <g class="el lane t-signoz" data-users="youtube_rss_manager servo_bot">
-<path d="M546,728 L546,877 L554.267,877 L554.267,1025" fill="none" stroke="#d9a066" stroke-width="1.6" marker-end="url(#ah-d9a066)" stroke-linejoin="round"/>
+<path d="M546,728 L546,916 L554.267,916 L554.267,1064" fill="none" stroke="#d9a066" stroke-width="1.6" marker-end="url(#ah-d9a066)" stroke-linejoin="round"/>
 </g>
 <g class="el lane t-ollama" data-users="linkwarden updates-tracker">
 <path d="M530,455 L530,494" fill="none" stroke="#9fd36a" stroke-width="1.6" stroke-linejoin="round"/>
@@ -168,7 +168,7 @@
 <path d="M530,533 L530,697" fill="none" stroke="#9fd36a" stroke-width="1.6" stroke-linejoin="round"/>
 </g>
 <g class="el lane t-ollama" data-users="linkwarden updates-tracker tandoor twenty claude-dispatcher">
-<path d="M530,697 L530,973 L469.6,973 L469.6,1025" fill="none" stroke="#9fd36a" stroke-width="1.6" marker-end="url(#ah-9fd36a)" stroke-linejoin="round"/>
+<path d="M530,697 L530,1012 L469.6,1012 L469.6,1064" fill="none" stroke="#9fd36a" stroke-width="1.6" marker-end="url(#ah-9fd36a)" stroke-linejoin="round"/>
 </g>
 <g class="el lane t-keycloak" data-users="futo-backups">
 <path d="M498,377 L498,499" fill="none" stroke="#e8923a" stroke-width="1.6" stroke-linejoin="round"/>
@@ -177,7 +177,7 @@
 <path d="M498,499 L498,681" fill="none" stroke="#e8923a" stroke-width="1.6" stroke-linejoin="round"/>
 </g>
 <g class="el lane t-keycloak" data-users="futo-backups copyparty claude-dispatcher">
-<path d="M498,681 L498,949 L236.133,949 L236.133,1025" fill="none" stroke="#e8923a" stroke-width="1.6" marker-end="url(#ah-e8923a)" stroke-linejoin="round"/>
+<path d="M498,681 L498,988 L236.133,988 L236.133,1064" fill="none" stroke="#e8923a" stroke-width="1.6" marker-end="url(#ah-e8923a)" stroke-linejoin="round"/>
 </g>
 <g class="el lane t-docker-proxy" data-users="caddy">
 <path d="M776,300 L776,460" fill="none" stroke="#9aa3b5" stroke-width="1.6" stroke-linejoin="round"/>
@@ -195,7 +195,7 @@
 <path d="M776,728 L776,767" fill="none" stroke="#9aa3b5" stroke-width="1.6" stroke-linejoin="round"/>
 </g>
 <g class="el lane t-docker-proxy" data-users="caddy updates-tracker beszel claude-dispatcher cve-scanner glances">
-<path d="M776,767 L776,853 L930.4,853 L930.4,1025" fill="none" stroke="#9aa3b5" stroke-width="1.6" marker-end="url(#ah-9aa3b5)" stroke-linejoin="round"/>
+<path d="M776,767 L776,892 L930.4,892 L930.4,1064" fill="none" stroke="#9aa3b5" stroke-width="1.6" marker-end="url(#ah-9aa3b5)" stroke-linejoin="round"/>
 </g>
 <g class="el lane t-signoz" data-users="caddy">
 <path d="M728,300 L728,450" fill="none" stroke="#d9a066" stroke-width="1.6" stroke-linejoin="round"/>
@@ -204,25 +204,25 @@
 <path d="M728,450 L728,673" fill="none" stroke="#d9a066" stroke-width="1.6" stroke-linejoin="round"/>
 </g>
 <g class="el lane t-signoz" data-users="caddy updates-tracker claude-dispatcher">
-<path d="M728,673 L728,985 L581.733,985 L581.733,1025" fill="none" stroke="#d9a066" stroke-width="1.6" marker-end="url(#ah-d9a066)" stroke-linejoin="round"/>
+<path d="M728,673 L728,1024 L581.733,1024 L581.733,1064" fill="none" stroke="#d9a066" stroke-width="1.6" marker-end="url(#ah-d9a066)" stroke-linejoin="round"/>
 </g>
 <g class="el lane t-redis" data-users="copyparty">
-<path d="M482,489 L482,937 L135.5,937 L135.5,1025" fill="none" stroke="#e3c44c" stroke-width="1.6" marker-end="url(#ah-e3c44c)" stroke-linejoin="round"/>
+<path d="M482,489 L482,976 L135.5,976 L135.5,1064" fill="none" stroke="#e3c44c" stroke-width="1.6" marker-end="url(#ah-e3c44c)" stroke-linejoin="round"/>
 </g>
 <g class="el lane t-postgres" data-users="airtrail">
 <path d="M514,533 L514,689" fill="none" stroke="#a68cf2" stroke-width="1.6" stroke-linejoin="round"/>
 </g>
 <g class="el lane t-postgres" data-users="airtrail claude-dispatcher">
-<path d="M514,689 L514,961 L379.333,961 L379.333,1025" fill="none" stroke="#a68cf2" stroke-width="1.6" marker-end="url(#ah-a68cf2)" stroke-linejoin="round"/>
+<path d="M514,689 L514,1000 L379.333,1000 L379.333,1064" fill="none" stroke="#a68cf2" stroke-width="1.6" marker-end="url(#ah-a68cf2)" stroke-linejoin="round"/>
 </g>
 <g class="el lane t-alpenglow_dashboard" data-users="claude-dispatcher">
-<path d="M744,681 L744,997 L679,997 L679,1025" fill="none" stroke="#6fb7f0" stroke-width="1.6" marker-end="url(#ah-6fb7f0)" stroke-linejoin="round"/>
+<path d="M744,681 L744,1036 L679,1036 L679,1064" fill="none" stroke="#6fb7f0" stroke-width="1.6" marker-end="url(#ah-6fb7f0)" stroke-linejoin="round"/>
 </g>
 <g class="el lane t-crowdsec" data-users="claude-dispatcher">
-<path d="M760,689 L760,865 L798.4,865 L798.4,1025" fill="none" stroke="#e07ad6" stroke-width="1.6" marker-end="url(#ah-e07ad6)" stroke-linejoin="round"/>
+<path d="M760,689 L760,904 L798.4,904 L798.4,1064" fill="none" stroke="#e07ad6" stroke-width="1.6" marker-end="url(#ah-e07ad6)" stroke-linejoin="round"/>
 </g>
 <g class="el lane t-uptime_kuma" data-users="claude-dispatcher">
-<path d="M792,705 L792,841 L1075,841 L1075,1025" fill="none" stroke="#7fd1e8" stroke-width="1.6" marker-end="url(#ah-7fd1e8)" stroke-linejoin="round"/>
+<path d="M792,705 L792,880 L1075,880 L1075,1064" fill="none" stroke="#7fd1e8" stroke-width="1.6" marker-end="url(#ah-7fd1e8)" stroke-linejoin="round"/>
 </g>
 <g class="el t-keycloak" data-svc="immich">
 <path d="M252,372 L284,372" fill="none" stroke="#e8923a" stroke-width="1.6" stroke-linejoin="round"/>
@@ -528,67 +528,71 @@
 <rect x="562" y="791" width="150" height="30" rx="5" fill="#1a1f26" stroke="#4a5563" stroke-width="1.4" stroke-dasharray="4 3"/>
 <text x="637" y="810.86" font-size="13.5" fill="#e9e6ee" text-anchor="middle" font-weight="500">ddclient</text>
 </g>
+<g class="el svc" data-svc="egress-gateway" data-label="Egress Gateway">
+<rect x="562" y="830" width="150" height="30" rx="5" fill="#1a1f26" stroke="#4a5563" stroke-width="1.4" stroke-dasharray="4 3"/>
+<text x="637" y="849.86" font-size="13.5" fill="#e9e6ee" text-anchor="middle" font-weight="500">Egress Gateway</text>
+</g>
 <g class="el backend t-redis" data-label="Redis" data-deps="redis">
-<rect x="80" y="1025" width="74" height="40" rx="5" fill="#1a1f26" stroke="#e3c44c" stroke-width="1.4"/>
-<text x="117" y="1050.22" font-size="14.5" fill="#e3c44c" text-anchor="middle" font-weight="600">Redis</text>
+<rect x="80" y="1064" width="74" height="40" rx="5" fill="#1a1f26" stroke="#e3c44c" stroke-width="1.4"/>
+<text x="117" y="1089.22" font-size="14.5" fill="#e3c44c" text-anchor="middle" font-weight="600">Redis</text>
 </g>
 <g class="el backend t-keycloak t-public t-postgres t-signoz" data-label="Keycloak SSO" data-deps="keycloak">
-<rect x="170" y="1025" width="99.2" height="40" rx="5" fill="#1a1f26" stroke="#f27a9b" stroke-width="1.4"/>
-<text x="219.6" y="1050.22" font-size="14.5" fill="#e8923a" text-anchor="middle" font-weight="600">Keycloak</text>
+<rect x="170" y="1064" width="99.2" height="40" rx="5" fill="#1a1f26" stroke="#f27a9b" stroke-width="1.4"/>
+<text x="219.6" y="1089.22" font-size="14.5" fill="#e8923a" text-anchor="middle" font-weight="600">Keycloak</text>
 </g>
 <g class="el backend t-postgres" data-label="Postgres" data-deps="postgres">
-<rect x="313.2" y="1025" width="99.2" height="40" rx="5" fill="#1a1f26" stroke="#a68cf2" stroke-width="1.4"/>
-<text x="362.8" y="1050.22" font-size="14.5" fill="#a68cf2" text-anchor="middle" font-weight="600">Postgres</text>
+<rect x="313.2" y="1064" width="99.2" height="40" rx="5" fill="#1a1f26" stroke="#a68cf2" stroke-width="1.4"/>
+<text x="362.8" y="1089.22" font-size="14.5" fill="#a68cf2" text-anchor="middle" font-weight="600">Postgres</text>
 </g>
 <g class="el backend t-ollama" data-label="Ollama" data-deps="ollama">
-<rect x="428.4" y="1025" width="82.4" height="40" rx="5" fill="#1a1f26" stroke="#9fd36a" stroke-width="1.4"/>
-<text x="469.6" y="1050.22" font-size="14.5" fill="#9fd36a" text-anchor="middle" font-weight="600">Ollama</text>
+<rect x="428.4" y="1064" width="82.4" height="40" rx="5" fill="#1a1f26" stroke="#9fd36a" stroke-width="1.4"/>
+<text x="469.6" y="1089.22" font-size="14.5" fill="#9fd36a" text-anchor="middle" font-weight="600">Ollama</text>
 </g>
 <g class="el backend t-signoz t-public t-docker-proxy t-keycloak t-postgres t-redis" data-label="SigNoz" data-deps="signoz">
-<rect x="526.8" y="1025" width="82.4" height="40" rx="5" fill="#1a1f26" stroke="#f27a9b" stroke-width="1.4"/>
-<text x="568" y="1050.22" font-size="14.5" fill="#d9a066" text-anchor="middle" font-weight="600">SigNoz</text>
+<rect x="526.8" y="1064" width="82.4" height="40" rx="5" fill="#1a1f26" stroke="#f27a9b" stroke-width="1.4"/>
+<text x="568" y="1089.22" font-size="14.5" fill="#d9a066" text-anchor="middle" font-weight="600">SigNoz</text>
 </g>
 <g class="el backend t-alpenglow_dashboard t-docker-proxy t-keycloak t-signoz" data-label="Dashboard" data-deps="alpenglow_dashboard">
-<rect x="625.2" y="1025" width="107.6" height="40" rx="5" fill="#1a1f26" stroke="#6fb7f0" stroke-width="1.4"/>
-<text x="679" y="1050.22" font-size="14.5" fill="#6fb7f0" text-anchor="middle" font-weight="600">Dashboard</text>
+<rect x="625.2" y="1064" width="107.6" height="40" rx="5" fill="#1a1f26" stroke="#6fb7f0" stroke-width="1.4"/>
+<text x="679" y="1089.22" font-size="14.5" fill="#6fb7f0" text-anchor="middle" font-weight="600">Dashboard</text>
 </g>
 <g class="el backend t-crowdsec t-signoz" data-label="CrowdSec" data-deps="crowdsec">
-<rect x="748.8" y="1025" width="99.2" height="40" rx="5" fill="#1a1f26" stroke="#e07ad6" stroke-width="1.4"/>
-<text x="798.4" y="1050.22" font-size="14.5" fill="#e07ad6" text-anchor="middle" font-weight="600">CrowdSec</text>
+<rect x="748.8" y="1064" width="99.2" height="40" rx="5" fill="#1a1f26" stroke="#e07ad6" stroke-width="1.4"/>
+<text x="798.4" y="1089.22" font-size="14.5" fill="#e07ad6" text-anchor="middle" font-weight="600">CrowdSec</text>
 </g>
 <g class="el backend t-docker-proxy" data-label="Docker API" data-deps="docker-proxy">
-<rect x="864" y="1025" width="132.8" height="40" rx="5" fill="#1a1f26" stroke="#9aa3b5" stroke-width="1.4"/>
-<text x="930.4" y="1050.22" font-size="14.5" fill="#9aa3b5" text-anchor="middle" font-weight="600">Docker Proxy</text>
+<rect x="864" y="1064" width="132.8" height="40" rx="5" fill="#1a1f26" stroke="#9aa3b5" stroke-width="1.4"/>
+<text x="930.4" y="1089.22" font-size="14.5" fill="#9aa3b5" text-anchor="middle" font-weight="600">Docker Proxy</text>
 </g>
 <g class="el backend t-uptime_kuma t-public" data-label="Uptime Kuma" data-deps="uptime_kuma">
-<rect x="1012.8" y="1025" width="124.4" height="40" rx="5" fill="#1a1f26" stroke="#f27a9b" stroke-width="1.4"/>
-<text x="1075" y="1050.22" font-size="14.5" fill="#7fd1e8" text-anchor="middle" font-weight="600">Uptime Kuma</text>
+<rect x="1012.8" y="1064" width="124.4" height="40" rx="5" fill="#1a1f26" stroke="#f27a9b" stroke-width="1.4"/>
+<text x="1075" y="1089.22" font-size="14.5" fill="#7fd1e8" text-anchor="middle" font-weight="600">Uptime Kuma</text>
 </g>
 <g class="el t-keycloak t-postgres">
-<path d="M269.2,1045 L309.2,1045" fill="none" stroke="#a68cf2" stroke-width="1.6" marker-end="url(#ah-a68cf2)" stroke-linejoin="round"/>
+<path d="M269.2,1084 L309.2,1084" fill="none" stroke="#a68cf2" stroke-width="1.6" marker-end="url(#ah-a68cf2)" stroke-linejoin="round"/>
 </g>
 <g class="el t-signoz t-docker-proxy">
-<path d="M592.72,1065 L592.72,1101 L952.533,1101 L952.533,1069" fill="none" stroke="#9aa3b5" stroke-width="1.6" marker-end="url(#ah-9aa3b5)" stroke-linejoin="round"/>
+<path d="M592.72,1104 L592.72,1140 L952.533,1140 L952.533,1108" fill="none" stroke="#9aa3b5" stroke-width="1.6" marker-end="url(#ah-9aa3b5)" stroke-linejoin="round"/>
 </g>
 <g class="el t-signoz t-keycloak">
-<path d="M559.76,1065 L559.76,1101 L244.4,1101 L244.4,1069" fill="none" stroke="#e8923a" stroke-width="1.6" marker-end="url(#ah-e8923a)" stroke-linejoin="round"/>
+<path d="M559.76,1104 L559.76,1140 L244.4,1140 L244.4,1108" fill="none" stroke="#e8923a" stroke-width="1.6" marker-end="url(#ah-e8923a)" stroke-linejoin="round"/>
 </g>
 <g class="el t-signoz t-postgres">
-<path d="M543.28,1065 L543.28,1089 L362.8,1089 L362.8,1069" fill="none" stroke="#a68cf2" stroke-width="1.6" marker-end="url(#ah-a68cf2)" stroke-linejoin="round"/>
+<path d="M543.28,1104 L543.28,1128 L362.8,1128 L362.8,1108" fill="none" stroke="#a68cf2" stroke-width="1.6" marker-end="url(#ah-a68cf2)" stroke-linejoin="round"/>
 </g>
 <g class="el t-signoz t-redis">
-<path d="M576.24,1065 L576.24,1113 L117,1113 L117,1069" fill="none" stroke="#e3c44c" stroke-width="1.6" marker-end="url(#ah-e3c44c)" stroke-linejoin="round"/>
+<path d="M576.24,1104 L576.24,1152 L117,1152 L117,1108" fill="none" stroke="#e3c44c" stroke-width="1.6" marker-end="url(#ah-e3c44c)" stroke-linejoin="round"/>
 </g>
 <g class="el t-alpenglow_dashboard t-docker-proxy">
-<path d="M696.933,1065 L696.933,1089 L908.267,1089 L908.267,1069" fill="none" stroke="#9aa3b5" stroke-width="1.6" marker-end="url(#ah-9aa3b5)" stroke-linejoin="round"/>
+<path d="M696.933,1104 L696.933,1128 L908.267,1128 L908.267,1108" fill="none" stroke="#9aa3b5" stroke-width="1.6" marker-end="url(#ah-9aa3b5)" stroke-linejoin="round"/>
 </g>
 <g class="el t-alpenglow_dashboard t-keycloak">
-<path d="M661.067,1065 L661.067,1125 L219.6,1125 L219.6,1069" fill="none" stroke="#e8923a" stroke-width="1.6" marker-end="url(#ah-e8923a)" stroke-linejoin="round"/>
+<path d="M661.067,1104 L661.067,1164 L219.6,1164 L219.6,1108" fill="none" stroke="#e8923a" stroke-width="1.6" marker-end="url(#ah-e8923a)" stroke-linejoin="round"/>
 </g>
 <g class="el t-keycloak">
-<rect x="1196.2" y="1147" width="140" height="36" rx="5" fill="#1a1f26" stroke="#4a5563" stroke-width="1.4"/>
-<text x="1266.2" y="1170.04" font-size="14" fill="#e9e6ee" text-anchor="middle" font-weight="500">PAM OIDC</text>
-<path d="M194.8,1065 L194.8,1165 L1192.2,1165" fill="none" stroke="#e8923a" stroke-width="1.6" marker-end="url(#ah-e8923a)" stroke-linejoin="round"/>
+<rect x="1196.2" y="1186" width="140" height="36" rx="5" fill="#1a1f26" stroke="#4a5563" stroke-width="1.4"/>
+<text x="1266.2" y="1209.04" font-size="14" fill="#e9e6ee" text-anchor="middle" font-weight="500">PAM OIDC</text>
+<path d="M194.8,1104 L194.8,1204 L1192.2,1204" fill="none" stroke="#e8923a" stroke-width="1.6" marker-end="url(#ah-e8923a)" stroke-linejoin="round"/>
 </g>
 <g class="el t-backup">
 <path d="M1266.2,300 L1266.2,234 L672,234 L672,397" fill="none" stroke="#f27a9b" stroke-width="1.6" stroke-dasharray="6 4" marker-end="url(#ah-f27a9b)" stroke-linejoin="round"/>

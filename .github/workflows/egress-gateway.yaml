@@ -1,0 +1,25 @@
+# The egress gateway's tests, and `egress check`: fails when egress.yaml and
+# an opted-in service's compose file disagree (egress-gateway/README.md).
+name: egress-gateway
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v6
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - name: Gateway tests
+        working-directory: egress-gateway
+        run: node --test
+      - name: egress command tests
+        run: uv run --with pytest --with 'ruamel.yaml>=0.18' pytest -q egress-gateway/egress_test.py
+      - name: egress.yaml matches the compose files
+        run: egress-gateway/egress check
