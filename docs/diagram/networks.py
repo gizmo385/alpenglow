@@ -319,7 +319,7 @@ def draw():
         text(x + 38, ky, lbl, 12.5, C["ink"], anchor="start")
         x += 38 + len(lbl) * 7.2 + 30
     a(f'<rect x="{x:g}" y="{ky - 13}" width="30" height="18" rx="5" fill="{C["caddy"]}" fill-opacity="0.08" stroke="{C["caddy"]}" stroke-width="1.6"/>')
-    text(x + 38, ky, "caddy: everything inside the outline is on it, nothing outside is", 12.5, C["ink"], anchor="start")
+    text(x + 38, ky, "caddy", 12.5, C["ink"], anchor="start")
     a("</svg>")
     return "\n".join(g.out) + "\n"
 

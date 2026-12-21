@@ -323,5 +323,5 @@
 <path d="M918.8,956 L948.8,956" fill="none" stroke="#7fd1e8" stroke-width="2" stroke-linejoin="round"/>
 <text x="956.8" y="960" font-size="12.5" fill="#e9e6ee" text-anchor="start" font-weight="400">agents-bot</text>
 <rect x="1058.8" y="947" width="30" height="18" rx="5" fill="#cfd6de" fill-opacity="0.08" stroke="#cfd6de" stroke-width="1.6"/>
-<text x="1096.8" y="960" font-size="12.5" fill="#e9e6ee" text-anchor="start" font-weight="400">caddy: everything inside the outline is on it, nothing outside is</text>
+<text x="1096.8" y="960" font-size="12.5" fill="#e9e6ee" text-anchor="start" font-weight="400">caddy</text>
 </svg>
