@@ -100,7 +100,7 @@ services:
 
   # Telemetry storage (see clickhouse/config-0-0.yaml for the CPU trims).
   signoz-telemetrystore-clickhouse-0-0:
-    image: clickhouse/clickhouse-server:26.12.1@sha256:09752fcff42ad5e71c0f1f4db2048557633225f81a0b55aa5cdd4b96937cbf45
+    image: clickhouse/clickhouse-server:26.12.2@sha256:03f7c05aa9016fdb7abd05305a19a7cbd62d63e63d741f1f0f0899c36933b4d1
     container_name: signoz-telemetrystore-clickhouse-0-0
     restart: unless-stopped
     depends_on:
@@ -150,7 +150,7 @@ services:
       - signoz-network
 
   signoz-telemetrykeeper-clickhousekeeper-0:
-    image: clickhouse/clickhouse-keeper:26.12.1@sha256:f566f1bca49a53b507ab4a51af30110f0e3bbe017988026db852b6f1b36b6ef7
+    image: clickhouse/clickhouse-keeper:26.12.2@sha256:130ad032db2b83fe85165b2ee8e7c24e3f991cf05308c53e24b14072f677539e
     container_name: signoz-telemetrykeeper-clickhousekeeper-0
     restart: unless-stopped
     entrypoint:
