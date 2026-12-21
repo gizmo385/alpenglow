@@ -73,8 +73,8 @@ Three domain patterns are used to further organize services:
 
 [![Which services join each Docker network](./docs/networks.svg)](./docs/networks.svg)
 
-Each box is a network and services sit inside every one they join. Small
-networks are drawn as lines. Regenerate it with `uv run docs/diagram/networks.py`.
+Each box is a Docker network, and a service inside a box is on that network.
+Small networks are drawn as lines. Regenerate it with `uv run docs/diagram/networks.py`.
 
 ## Database
 
