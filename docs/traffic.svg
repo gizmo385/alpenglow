@@ -10,14 +10,14 @@
 <rect x="236" y="362" width="420" height="118" rx="10" fill="#1b191e" stroke="#6b625c" stroke-width="1.4" stroke-dasharray="6 4"/>
 <text x="252" y="384" font-size="13" fill="#6b625c" text-anchor="start" font-weight="600">Tailscale (WireGuard)</text>
 <rect x="40" y="205" width="180" height="50" rx="5" fill="#131116" stroke="#f27a9b" stroke-width="1.4"/>
-<text x="130" y="227" font-size="14" fill="#f27a9b" text-anchor="middle" font-weight="600">Public client</text>
-<text x="130" y="244" font-size="11" fill="#9a94a3" text-anchor="middle" font-weight="400">anywhere on the internet</text>
+<text x="130" y="227" font-size="14" fill="#f27a9b" text-anchor="middle" font-weight="600">Public Client</text>
+<text x="130" y="244" font-size="11" fill="#9a94a3" text-anchor="middle" font-weight="400">internet</text>
 <rect x="40" y="398" width="180" height="70" rx="5" fill="#131116" stroke="#cfd6de" stroke-width="1.4"/>
-<text x="130" y="430" font-size="14" fill="#e9e6ee" text-anchor="middle" font-weight="600">Tailnet device</text>
-<text x="130" y="447" font-size="11" fill="#9a94a3" text-anchor="middle" font-weight="400">phone or laptop, anywhere</text>
+<text x="130" y="430" font-size="14" fill="#e9e6ee" text-anchor="middle" font-weight="600">Tailscale Client</text>
+<text x="130" y="447" font-size="11" fill="#9a94a3" text-anchor="middle" font-weight="400">tailnet</text>
 <rect x="400" y="596" width="160" height="54" rx="5" fill="#131116" stroke="#4caf6a" stroke-width="1.4"/>
-<text x="480" y="620" font-size="14" fill="#4caf6a" text-anchor="middle" font-weight="600">LAN device</text>
-<text x="480" y="637" font-size="11" fill="#9a94a3" text-anchor="middle" font-weight="400">at home, no Tailscale</text>
+<text x="480" y="620" font-size="14" fill="#4caf6a" text-anchor="middle" font-weight="600">LAN Client</text>
+<text x="480" y="637" font-size="11" fill="#9a94a3" text-anchor="middle" font-weight="400">home network</text>
 <rect x="400" y="26" width="160" height="54" rx="5" fill="#131116" stroke="#f27a9b" stroke-width="1.4"/>
 <text x="480" y="50" font-size="14" fill="#f27a9b" text-anchor="middle" font-weight="600">Cloudflare DNS</text>
 <text x="480" y="67" font-size="11" fill="#9a94a3" text-anchor="middle" font-weight="400">*.acbc.house</text>
@@ -26,18 +26,18 @@
 <text x="480" y="244" font-size="11" fill="#9a94a3" text-anchor="middle" font-weight="400">port forward</text>
 <rect x="700" y="205" width="180" height="50" rx="5" fill="#1a1f26" stroke="#f27a9b" stroke-width="1.4"/>
 <text x="790" y="227" font-size="14" fill="#f27a9b" text-anchor="middle" font-weight="600">caddy-edge</text>
-<text x="790" y="244" font-size="11" fill="#9a94a3" text-anchor="middle" font-weight="400">:11443, host network</text>
+<text x="790" y="244" font-size="11" fill="#9a94a3" text-anchor="middle" font-weight="400">:11443, layer4 proxy</text>
 <rect x="966" y="520" width="170" height="50" rx="5" fill="#1a1f26" stroke="#4a5563" stroke-width="1.4"/>
 <text x="1051" y="542" font-size="14" fill="#e9e6ee" text-anchor="middle" font-weight="600">Pi-hole</text>
-<text x="1051" y="559" font-size="11" fill="#9a94a3" text-anchor="middle" font-weight="400">upstream: dnscrypt-proxy</text>
+<text x="1051" y="559" font-size="11" fill="#9a94a3" text-anchor="middle" font-weight="400">→ dnscrypt-proxy</text>
 <rect x="1140" y="166" width="180" height="336" rx="8" fill="#1a1f26" stroke="#cfd6de" stroke-width="1.4"/>
 <text x="1230" y="190" font-size="16" fill="#e9e6ee" text-anchor="middle" font-weight="600">Caddy</text>
 <rect x="1154" y="204" width="152" height="52" rx="5" fill="#1a1f26" stroke="#f27a9b" stroke-width="1.4"/>
-<text x="1230" y="227" font-size="14" fill="#f27a9b" text-anchor="middle" font-weight="600">:10443</text>
-<text x="1230" y="244" font-size="11" fill="#9a94a3" text-anchor="middle" font-weight="400">public, CrowdSec bouncer</text>
+<text x="1230" y="227" font-size="14" fill="#f27a9b" text-anchor="middle" font-weight="600">:10443 (Public)</text>
+<text x="1230" y="244" font-size="11" fill="#9a94a3" text-anchor="middle" font-weight="400">CrowdSec bouncer</text>
 <rect x="1154" y="398" width="152" height="70" rx="5" fill="#1a1f26" stroke="#cfd6de" stroke-width="1.4"/>
-<text x="1230" y="430" font-size="14" fill="#e9e6ee" text-anchor="middle" font-weight="600">:443</text>
-<text x="1230" y="447" font-size="11" fill="#9a94a3" text-anchor="middle" font-weight="400">tailnet and LAN</text>
+<text x="1230" y="430" font-size="14" fill="#e9e6ee" text-anchor="middle" font-weight="600">:443 (Private)</text>
+<text x="1230" y="447" font-size="11" fill="#9a94a3" text-anchor="middle" font-weight="400">tailnet + LAN</text>
 <rect x="1366" y="166" width="280" height="134" rx="8" fill="#1a1f26" stroke="#f27a9b" stroke-width="1.4"/>
 <text x="1380" y="188" font-size="14" fill="#f27a9b" text-anchor="start" font-weight="600">Public sites</text>
 <text x="1632" y="188" font-size="11" fill="#9a94a3" text-anchor="end" font-weight="400">*.acbc.house:10443</text>
@@ -80,10 +80,10 @@
 <path d="M400,62 L150,62 L150,201" fill="none" stroke="#f27a9b" stroke-width="1.6" marker-end="url(#ah-f27a9b)" stroke-linejoin="round"/>
 <circle cx="140" cy="30" r="9" fill="#131116" stroke="#f27a9b" stroke-width="1.4"/>
 <text x="140" y="34" font-size="11" fill="#f27a9b" text-anchor="middle" font-weight="700">1</text>
-<text x="155" y="34" font-size="12" fill="#9a94a3" text-anchor="start" font-weight="400">Look up jellyfin.acbc.house</text>
+<text x="155" y="34" font-size="12" fill="#9a94a3" text-anchor="start" font-weight="400">DNS query</text>
 <circle cx="170" cy="84" r="9" fill="#131116" stroke="#f27a9b" stroke-width="1.4"/>
 <text x="170" y="88" font-size="11" fill="#f27a9b" text-anchor="middle" font-weight="700">2</text>
-<text x="185" y="88" font-size="12" fill="#9a94a3" text-anchor="start" font-weight="400">The home's public IP</text>
+<text x="185" y="88" font-size="12" fill="#9a94a3" text-anchor="start" font-weight="400">Public IP</text>
 <path d="M220,230 L398,230" fill="none" stroke="#f27a9b" stroke-width="2" marker-end="url(#ah-f27a9b)" stroke-linejoin="round"/>
 <circle cx="260" cy="212" r="9" fill="#131116" stroke="#f27a9b" stroke-width="1.4"/>
 <text x="260" y="216" font-size="11" fill="#f27a9b" text-anchor="middle" font-weight="700">3</text>
@@ -91,21 +91,21 @@
 <path d="M560,230 L698,230" fill="none" stroke="#f27a9b" stroke-width="2" marker-end="url(#ah-f27a9b)" stroke-linejoin="round"/>
 <circle cx="572" cy="212" r="9" fill="#131116" stroke="#f27a9b" stroke-width="1.4"/>
 <text x="572" y="216" font-size="11" fill="#f27a9b" text-anchor="middle" font-weight="700">4</text>
-<text x="587" y="216" font-size="12" fill="#9a94a3" text-anchor="start" font-weight="400">To :11443</text>
+<text x="587" y="216" font-size="12" fill="#9a94a3" text-anchor="start" font-weight="400">:11443</text>
 <path d="M880,230 L1152,230" fill="none" stroke="#f27a9b" stroke-width="2" marker-end="url(#ah-f27a9b)" stroke-linejoin="round"/>
 <circle cx="892" cy="212" r="9" fill="#131116" stroke="#f27a9b" stroke-width="1.4"/>
 <text x="892" y="216" font-size="11" fill="#f27a9b" text-anchor="middle" font-weight="700">5</text>
-<text x="907" y="216" font-size="12" fill="#9a94a3" text-anchor="start" font-weight="400">PROXY protocol keeps the client IP</text>
+<text x="907" y="216" font-size="12" fill="#9a94a3" text-anchor="start" font-weight="400">PROXY protocol → :10443</text>
 <path d="M1306,230 L1364,230" fill="none" stroke="#f27a9b" stroke-width="2" marker-end="url(#ah-f27a9b)" stroke-linejoin="round"/>
 <circle cx="1342" cy="214" r="9" fill="#131116" stroke="#f27a9b" stroke-width="1.4"/>
 <text x="1342" y="218" font-size="11" fill="#f27a9b" text-anchor="middle" font-weight="700">6</text>
 <path d="M220,446 L1006,446 L1006,518" fill="none" stroke="#cfd6de" stroke-width="1.6" marker-end="url(#ah-cfd6de)" stroke-linejoin="round"/>
 <circle cx="310" cy="464" r="9" fill="#131116" stroke="#cfd6de" stroke-width="1.4"/>
 <text x="310" y="468" font-size="11" fill="#cfd6de" text-anchor="middle" font-weight="700">1</text>
-<text x="325" y="468" font-size="12" fill="#9a94a3" text-anchor="start" font-weight="400">Ask Pi-hole for *.acbc.house</text>
+<text x="325" y="468" font-size="12" fill="#9a94a3" text-anchor="start" font-weight="400">DNS query</text>
 <circle cx="674" cy="464" r="9" fill="#131116" stroke="#cfd6de" stroke-width="1.4"/>
 <text x="674" y="468" font-size="11" fill="#cfd6de" text-anchor="middle" font-weight="700">2</text>
-<text x="689" y="468" font-size="12" fill="#9a94a3" text-anchor="start" font-weight="400">100.113.29.26, the server's tailnet IP</text>
+<text x="689" y="468" font-size="12" fill="#9a94a3" text-anchor="start" font-weight="400">Tailscale IP (100.113.29.26)</text>
 <path d="M220,420 L1152,420" fill="none" stroke="#cfd6de" stroke-width="2" marker-end="url(#ah-cfd6de)" stroke-linejoin="round"/>
 <circle cx="310" cy="402" r="9" fill="#131116" stroke="#cfd6de" stroke-width="1.4"/>
 <text x="310" y="406" font-size="11" fill="#cfd6de" text-anchor="middle" font-weight="700">3</text>
@@ -117,10 +117,10 @@
 <path d="M560,618 L1086,618 L1086,572" fill="none" stroke="#4caf6a" stroke-width="1.6" marker-end="url(#ah-4caf6a)" stroke-linejoin="round"/>
 <circle cx="666" cy="602" r="9" fill="#131116" stroke="#4caf6a" stroke-width="1.4"/>
 <text x="666" y="606" font-size="11" fill="#4caf6a" text-anchor="middle" font-weight="700">1</text>
-<text x="681" y="606" font-size="12" fill="#9a94a3" text-anchor="start" font-weight="400">Ask Pi-hole for *.internal.acbc.house</text>
+<text x="681" y="606" font-size="12" fill="#9a94a3" text-anchor="start" font-weight="400">DNS query (*.internal)</text>
 <circle cx="666" cy="662" r="9" fill="#131116" stroke="#4caf6a" stroke-width="1.4"/>
 <text x="666" y="666" font-size="11" fill="#4caf6a" text-anchor="middle" font-weight="700">2</text>
-<text x="681" y="666" font-size="12" fill="#9a94a3" text-anchor="start" font-weight="400">192.168.69.69, the server's LAN IP</text>
+<text x="681" y="666" font-size="12" fill="#9a94a3" text-anchor="start" font-weight="400">LAN IP (192.168.69.69)</text>
 <path d="M560,640 L1230,640 L1230,472" fill="none" stroke="#4caf6a" stroke-width="2" marker-end="url(#ah-4caf6a)" stroke-linejoin="round"/>
 <circle cx="1152" cy="662" r="9" fill="#131116" stroke="#4caf6a" stroke-width="1.4"/>
 <text x="1152" y="666" font-size="11" fill="#4caf6a" text-anchor="middle" font-weight="700">3</text>
@@ -130,10 +130,9 @@
 <text x="1344" y="622" font-size="11" fill="#4caf6a" text-anchor="middle" font-weight="700">4</text>
 <text x="40" y="855" font-size="14" fill="#9a94a3" text-anchor="start" font-weight="600">Key</text>
 <path d="M90,851 L124,851" fill="none" stroke="#f27a9b" stroke-width="2" stroke-linejoin="round"/>
-<text x="134" y="855" font-size="12" fill="#e9e6ee" text-anchor="start" font-weight="400">Public route</text>
-<path d="M260,851 L294,851" fill="none" stroke="#cfd6de" stroke-width="2" stroke-linejoin="round"/>
-<text x="304" y="855" font-size="12" fill="#e9e6ee" text-anchor="start" font-weight="400">Tailnet route: every site but the LAN ones</text>
-<path d="M620,851 L654,851" fill="none" stroke="#4caf6a" stroke-width="2" stroke-linejoin="round"/>
-<text x="664" y="855" font-size="12" fill="#e9e6ee" text-anchor="start" font-weight="400">LAN route: *.internal.acbc.house only</text>
-<text x="940" y="855" font-size="12" fill="#9a94a3" text-anchor="start" font-weight="400">Numbers are the order of each route's steps.</text>
+<text x="134" y="855" font-size="12" fill="#e9e6ee" text-anchor="start" font-weight="400">Public</text>
+<path d="M210,851 L244,851" fill="none" stroke="#cfd6de" stroke-width="2" stroke-linejoin="round"/>
+<text x="254" y="855" font-size="12" fill="#e9e6ee" text-anchor="start" font-weight="400">Tailnet</text>
+<path d="M330,851 L364,851" fill="none" stroke="#4caf6a" stroke-width="2" stroke-linejoin="round"/>
+<text x="374" y="855" font-size="12" fill="#e9e6ee" text-anchor="start" font-weight="400">LAN</text>
 </svg>

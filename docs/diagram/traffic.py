@@ -132,22 +132,22 @@ def draw():
     text(CL + 212, tail_y - 36, "Tailscale (WireGuard)", 13, C["tail"], anchor="start", weight=600)
 
     # ── Clients ──
-    two_line_box(CL, pub_y - 25, 180, 50, "Public client", "anywhere on the internet", PUB, PUB, C["bg"])
-    two_line_box(CL, tail_y - 22, 180, 70, "Tailnet device", "phone or laptop, anywhere", TAIL, C["ink"], C["bg"])
-    two_line_box(RX, lan_dns - 22, 160, 54, "LAN device", "at home, no Tailscale", LAN, LAN, C["bg"])
+    two_line_box(CL, pub_y - 25, 180, 50, "Public Client", "internet", PUB, PUB, C["bg"])
+    two_line_box(CL, tail_y - 22, 180, 70, "Tailscale Client", "tailnet", TAIL, C["ink"], C["bg"])
+    two_line_box(RX, lan_dns - 22, 160, 54, "LAN Client", "home network", LAN, LAN, C["bg"])
 
     # ── Outside: Cloudflare holds the public records ──
     two_line_box(RX, 26, 160, 54, "Cloudflare DNS", "*.acbc.house", PUB, PUB, C["bg"])
 
     # ── Network edge and the server ──
     two_line_box(RX, pub_y - 25, 160, 50, "Router", "port forward", C["card_line"])
-    two_line_box(EX, pub_y - 25, 180, 50, "caddy-edge", f"{EDGE_PORT}, host network", PUB, PUB)
-    two_line_box(PH, pi_y, 170, pi_h, "Pi-hole", "upstream: dnscrypt-proxy", C["card_line"])
+    two_line_box(EX, pub_y - 25, 180, 50, "caddy-edge", f"{EDGE_PORT}, layer4 proxy", PUB, PUB)
+    two_line_box(PH, pi_y, 170, pi_h, "Pi-hole", "→ dnscrypt-proxy", C["card_line"])
 
     rect(CX0, 166, CX1 - CX0, 336, C["caddy"], C["card"], rx=8, sw=1.4)
     text((CX0 + CX1) / 2, 190, "Caddy", 16, C["ink"], weight=600)
-    two_line_box(CX0 + 14, pub_y - 26, CX1 - CX0 - 28, 52, ":10443", "public, CrowdSec bouncer", PUB, PUB)
-    two_line_box(CX0 + 14, tail_y - 22, CX1 - CX0 - 28, 70, ":443", "tailnet and LAN", TAIL)
+    two_line_box(CX0 + 14, pub_y - 26, CX1 - CX0 - 28, 52, ":10443 (Public)", "CrowdSec bouncer", PUB, PUB)
+    two_line_box(CX0 + 14, tail_y - 22, CX1 - CX0 - 28, 70, ":443 (Private)", "tailnet + LAN", TAIL)
 
     panel(TX, pub_top, TW, "Public sites", "*.acbc.house:10443", public, PUB)
     panel(TX, tail_top, TW, "Tailnet sites", "*.acbc.house", tailnet, TAIL)
@@ -157,21 +157,21 @@ def draw():
     q, ans = 46, 62
     path([(CL + 70, pub_y - 25), (CL + 70, q), (RX - 2, q)], PUB, 1.6, arrow=True)
     path([(RX, ans), (CL + 110, ans), (CL + 110, pub_y - 29)], PUB, 1.6, arrow=True)
-    step(CL + 100, q - 16, 1, PUB, "Look up jellyfin.acbc.house")
-    step(CL + 130, ans + 22, 2, PUB, "The home's public IP")
+    step(CL + 100, q - 16, 1, PUB, "DNS query")
+    step(CL + 130, ans + 22, 2, PUB, "Public IP")
     path([(CL + 180, pub_y), (RX - 2, pub_y)], PUB, 2, arrow=True)
     step(CL + 220, pub_y - 18, 3, PUB, "HTTPS :443")
     path([(RX + 160, pub_y), (EX - 2, pub_y)], PUB, 2, arrow=True)
-    step(RX + 172, pub_y - 18, 4, PUB, f"To {EDGE_PORT}")
+    step(RX + 172, pub_y - 18, 4, PUB, EDGE_PORT)
     path([(EX + 180, pub_y), (CX0 + 12, pub_y)], PUB, 2, arrow=True)
-    step(EX + 192, pub_y - 18, 5, PUB, "PROXY protocol keeps the client IP")
+    step(EX + 192, pub_y - 18, 5, PUB, "PROXY protocol → :10443")
     path([(CX1 - 14, pub_y), (TX - 2, pub_y)], PUB, 2, arrow=True)
     badge(CX1 + 22, pub_y - 16, 6, PUB)
 
     # ── Tailnet route ──
     path([(CL + 180, dns_t), (PH + 40, dns_t), (PH + 40, pi_y - 2)], TAIL, 1.6, arrow=True)
-    step(CL + 270, dns_t + 18, 1, TAIL, "Ask Pi-hole for *.acbc.house")
-    step(SX + 24, dns_t + 18, 2, TAIL, f"{TAILNET_IP}, the server's tailnet IP")
+    step(CL + 270, dns_t + 18, 1, TAIL, "DNS query")
+    step(SX + 24, dns_t + 18, 2, TAIL, f"Tailscale IP ({TAILNET_IP})")
     path([(CL + 180, tail_y), (CX0 + 12, tail_y)], TAIL, 2, arrow=True)
     step(CL + 270, tail_y - 18, 3, TAIL, "HTTPS :443")
     path([(CX1 - 14, tail_y), (TX - 2, tail_y)], TAIL, 2, arrow=True)
@@ -181,8 +181,8 @@ def draw():
 
     # ── LAN route ──
     path([(RX + 160, lan_dns), (PH + 120, lan_dns), (PH + 120, pi_y + pi_h + 2)], LAN, 1.6, arrow=True)
-    step(SX + 16, lan_dns - 16, 1, LAN, "Ask Pi-hole for *.internal.acbc.house")
-    step(SX + 16, lan_https + 22, 2, LAN, f"{LAN_IP}, the server's LAN IP")
+    step(SX + 16, lan_dns - 16, 1, LAN, "DNS query (*.internal)")
+    step(SX + 16, lan_https + 22, 2, LAN, f"LAN IP ({LAN_IP})")
     path([(RX + 160, lan_https), ((CX0 + CX1) / 2, lan_https), ((CX0 + CX1) / 2, tail_y + 52)], LAN, 2, arrow=True)
     step(PH + 186, lan_https + 22, 3, LAN, "HTTPS :443")
     lan_mid = lan_top + 30
@@ -193,11 +193,10 @@ def draw():
     # ── Key ──
     kx = 40
     text(kx, key_y, "Key", 14, C["muted"], anchor="start", weight=600)
-    for col, label, x in [(PUB, "Public route", kx + 50), (TAIL, "Tailnet route: every site but the LAN ones", kx + 220),
-                          (LAN, "LAN route: *.internal.acbc.house only", kx + 580)]:
+    for col, label, x in [(PUB, "Public", kx + 50), (TAIL, "Tailnet", kx + 170),
+                          (LAN, "LAN", kx + 290)]:
         path([(x, key_y - 4), (x + 34, key_y - 4)], col, 2)
         text(x + 44, key_y, label, 12, C["ink"], anchor="start")
-    text(kx + 900, key_y, "Numbers are the order of each route's steps.", 12, C["muted"], anchor="start")
     a("</svg>")
     return "\n".join(g.out) + "\n"
 
