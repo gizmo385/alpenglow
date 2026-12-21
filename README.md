@@ -40,6 +40,11 @@ labels:
 
 ### Public vs. Tailnet Access
 
+[![How traffic reaches the server](./docs/traffic.svg)](./docs/traffic.svg)
+
+The diagram is drawn by `uv run docs/diagram/traffic.py`, which reads the
+site lists from the Caddy labels below.
+
 By default, all services are only reachable within the Tailnet. Services that
 should also be publicly accessible add a second set of Caddy labels bound to
 port `10443`:
