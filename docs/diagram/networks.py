@@ -57,10 +57,14 @@ SPOTS = {  # card top-left
     "airtrail": (340, 610), "freshrss": (500, 610), "vikunja": (820, 610),
     "amniotic": (1142, 640), "home_assistant": (1142, 690),
     # Outside every zone: the brokers' other targets
-    "claude-dispatcher/proving-api": (1300, 244), "crowdsec": (1300, 304), "uptime_kuma": (1300, 354),
-    "ddclient": (1440, 680),
+    "crowdsec": (1300, 304), "uptime_kuma": (1300, 354),
+    # Outside caddy
+    "claude-dispatcher/proving-api": (1490, 244), "ddclient": (1490, 680),
 }
-STRIP_Y = 800  # services on caddy and no other shared network line up along the bottom, in name order
+STRIP_Y = 790  # services on caddy and no other shared network line up along the bottom, in name order
+# caddy is the zone around everything else; the holes are the services in it that aren't on caddy
+CADDY = (40, 36, 1460, 850)
+HOLES = [(96, 150, 240, 198), (888, 290, 1030, 338), (828, 430, 970, 478), (1130, 630, 1270, 678)]
 BROKERS = "#e07ad6"
 # Networks with two or three members, drawn as lines: network → (colour, members, paths, label spot or None)
 LINKS = {
@@ -73,7 +77,7 @@ LINKS = {
     "claude-brokers-dispatcher": (BROKERS, {"claude-dispatcher/brokers", "claude-dispatcher/dispatcher"},
                                   [[(920, 330), (920, 438)]], None),
     "proving-api": ("#e08a45", {"claude-dispatcher/brokers", "claude-dispatcher/proving-api"},
-                    [[(1018, 306), (1280, 306), (1280, 258), (1298, 258)]], (1150, 300, "middle")),
+                    [[(1018, 306), (1280, 306), (1280, 258), (1488, 258)]], (1150, 300, "middle")),
     "claude-brokers-crowdsec": (BROKERS, {"claude-dispatcher/brokers", "crowdsec"},
                                 [[(1018, 318), (1298, 318)]], None),
     "claude-brokers-uptime": (BROKERS, {"claude-dispatcher/brokers", "uptime_kuma"},
@@ -142,6 +146,15 @@ def strip(joins):
                   if "caddy" in nets and c not in SPOTS and c not in owners and c not in linked)
 
 
+def _inside(x, y, r):
+    x0, y0, x1, y1 = r
+    return x0 < x and x + CARD_W < x1 and y0 < y and y + CARD_H < y1
+
+
+def in_caddy(x, y):
+    return _inside(x, y, CADDY) and not any(_inside(x, y, h) for h in HOLES)
+
+
 def check(joins):
     """The hand layout has to agree with the compose files."""
     problems = []
@@ -157,6 +170,9 @@ def check(joins):
                if x0 < x and x + CARD_W < x1 and y0 < y and y + CARD_H < y1}
         if got != want:
             problems.append(f"{card} sits in {sorted(got)} but joins {sorted(want)}")
+        if in_caddy(x, y) != ("caddy" in nets):
+            problems.append(f"{card} is {'in' if in_caddy(x, y) else 'outside'} the caddy zone but "
+                            f"{'is not' if 'caddy' not in nets else 'is'} on caddy")
     used = {}
     for card, nets in joins.items():
         for n in nets:
@@ -193,8 +209,8 @@ def draw():
 
     spots = dict(SPOTS)
     caddy_only = sorted(strip(joins), key=lambda c: name(c).lower())
-    STEP = CARD_W + 14
-    sx0 = (1700 - len(caddy_only) * STEP + 14) / 2
+    STEP = CARD_W + 8
+    sx0 = (CADDY[0] + CADDY[2] - len(caddy_only) * STEP + 8) / 2
     for i, card in enumerate(caddy_only):
         spots[card] = (sx0 + i * STEP, STRIP_Y)
 
@@ -206,14 +222,18 @@ def draw():
     rect(20, 20, W - 40, H - 40, C["server"], rx=14)
     text(40, H - 40, "Alpenglow Server", 30, C["server"], anchor="start")
 
+    # caddy: the zone everything else sits in, with holes for the services that aren't on it
+    cx0, cy0, cx1, cy1 = CADDY
+    a(f'<rect x="{cx0}" y="{cy0}" width="{cx1 - cx0}" height="{cy1 - cy0}" rx="16" fill="{C["caddy"]}" fill-opacity="0.06"/>')
+    rect(cx0, cy0, cx1 - cx0, cy1 - cy0, C["caddy"], rx=16, sw=1.8)
+    for hx0, hy0, hx1, hy1 in HOLES:
+        rect(hx0, hy0, hx1 - hx0, hy1 - hy0, C["caddy"], C["bg"], rx=10, sw=1.2, dash="5 4")
+
     # Zones: a light wash so overlaps read as overlaps, then the borders on top
     for n, (x0, y0, x1, y1, col, owner, *_) in ZONES.items():
         a(f'<rect x="{x0}" y="{y0}" width="{x1 - x0}" height="{y1 - y0}" rx="14" fill="{col}" fill-opacity="0.07"/>')
     for n, (x0, y0, x1, y1, col, owner, *_) in ZONES.items():
         rect(x0, y0, x1 - x0, y1 - y0, col, rx=14, sw=1.8)
-    # The caddy-only strip, drawn like a zone in caddy's colour
-    rect(sx0 - 20, STRIP_Y - 30, len(caddy_only) * STEP + 26, CARD_H + 50, C["caddy"], rx=14, sw=1.4, dash="6 4")
-    text(sx0 - 4, STRIP_Y - 10, "caddy, and no other shared network", 13, C["caddy"], anchor="start", weight=700)
 
     # Small networks as lines between their members. Each line gets a dark outline first, so
     # where two cross, the later one reads as passing over the earlier one.
@@ -231,6 +251,9 @@ def draw():
     halo_text(*BROKER_LABEL[:2], "claude-brokers-*", BROKERS, BROKER_LABEL[2])
 
     # Each zone's name and the service that runs it, on the zone's top edge
+    w = (len("caddy") + len("Caddy")) * 7.4 + 40
+    rect(cx1 - w - 16, cy1 - 14, w, 28, C["caddy"], C["bg"], rx=14, sw=1.6)
+    text(cx1 - w / 2 - 16, cy1 + 5, f'caddy <tspan fill="{SOFT}" font-weight="400">· Caddy</tspan>', 13, C["caddy"], weight=700)
     for n, (x0, y0, x1, y1, col, owner, *side) in ZONES.items():
         w = (len(n) + len(label.get(owner, owner))) * 7.4 + 40
         bx = x0 + 16 if side == ["left"] else x1 - w - 16
@@ -239,16 +262,15 @@ def draw():
         text(bx + w / 2, by + 5, f'{n} <tspan fill="{SOFT}" font-weight="400">· {label.get(owner, owner)}</tspan>',
              13, col, weight=700)
 
-    # Service cards; dashed when the service isn't on caddy (no web UI), as in the server diagram
+    # Service cards
     for card, (x, y) in spots.items():
-        dashed = "caddy" not in joins[card]
-        box(x, y, CARD_W, CARD_H, name(card), C["card_line"], 13, dash="4 3" if dashed else None)
+        box(x, y, CARD_W, CARD_H, name(card), C["card_line"], 13)
     if "ddclient" in spots:
         x, y = spots["ddclient"]
         text(x + CARD_W / 2, y - 10, "no shared network", 12, SOFT)
 
     # Key: the line colours, then the card styles
-    ky = H - 100
+    ky = H - 90
     text(100, ky, "Key", 14, C["muted"], anchor="start", weight=600)
     x = 150
     for col, lbl in [(BROKERS, "claude-brokers-* (one network per pair)"), ("#e08a45", "proving-api"),
@@ -256,8 +278,8 @@ def draw():
         path([(x, ky - 4), (x + 30, ky - 4)], col, 2)
         text(x + 38, ky, lbl, 12.5, C["ink"], anchor="start")
         x += 38 + len(lbl) * 7.2 + 30
-    box(x + 10, ky - 17, 50, 22, "", C["card_line"], 12, dash="4 3")
-    text(x + 70, ky, "Not on caddy (solid cards are)", 12.5, C["ink"], anchor="start")
+    rect(x + 10, ky - 17, 50, 22, C["caddy"], C["bg"], rx=8, sw=1.2, dash="5 4")
+    text(x + 70, ky, "Cut out of caddy: not on it", 12.5, C["ink"], anchor="start")
     a("</svg>")
     return "\n".join(g.out) + "\n"
 

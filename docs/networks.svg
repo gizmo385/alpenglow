@@ -2,6 +2,12 @@
 <rect width="1700" height="980" fill="#131116"/>
 <rect x="20" y="20" width="1660" height="940" rx="14" fill="none" stroke="#5b9be0" stroke-width="1.5"/>
 <text x="40" y="940" font-size="30" fill="#5b9be0" text-anchor="start" font-weight="400">Alpenglow Server</text>
+<rect x="40" y="36" width="1420" height="814" rx="16" fill="#cfd6de" fill-opacity="0.06"/>
+<rect x="40" y="36" width="1420" height="814" rx="16" fill="none" stroke="#cfd6de" stroke-width="1.8"/>
+<rect x="96" y="150" width="144" height="48" rx="10" fill="#131116" stroke="#cfd6de" stroke-width="1.2" stroke-dasharray="5 4"/>
+<rect x="888" y="290" width="142" height="48" rx="10" fill="#131116" stroke="#cfd6de" stroke-width="1.2" stroke-dasharray="5 4"/>
+<rect x="828" y="430" width="142" height="48" rx="10" fill="#131116" stroke="#cfd6de" stroke-width="1.2" stroke-dasharray="5 4"/>
+<rect x="1130" y="630" width="140" height="48" rx="10" fill="#131116" stroke="#cfd6de" stroke-width="1.2" stroke-dasharray="5 4"/>
 <rect x="80" y="60" width="360" height="190" rx="14" fill="#6fb7f0" fill-opacity="0.07"/>
 <rect x="300" y="180" width="760" height="510" rx="14" fill="#a68cf2" fill-opacity="0.07"/>
 <rect x="100" y="300" width="590" height="260" rx="14" fill="#e3c44c" fill-opacity="0.07"/>
@@ -14,8 +20,6 @@
 <rect x="520" y="360" width="680" height="200" rx="14" fill="none" stroke="#9fd36a" stroke-width="1.8"/>
 <rect x="560" y="80" width="700" height="340" rx="14" fill="none" stroke="#9aa3b5" stroke-width="1.8"/>
 <rect x="1100" y="600" width="200" height="140" rx="14" fill="none" stroke="#40c4b2" stroke-width="1.8"/>
-<rect x="122" y="770" width="1456" height="78" rx="14" fill="none" stroke="#cfd6de" stroke-width="1.4" stroke-dasharray="6 4"/>
-<text x="138" y="790" font-size="13" fill="#cfd6de" text-anchor="start" font-weight="700">caddy, and no other shared network</text>
 <path d="M558,272 L886,272 L886,306 L898,306" fill="none" stroke="#131116" stroke-width="6" stroke-linejoin="round"/>
 <path d="M558,272 L886,272 L886,306 L898,306" fill="none" stroke="#e07ad6" stroke-width="2" stroke-linejoin="round"/>
 <path d="M682,318 L898,318" fill="none" stroke="#131116" stroke-width="6" stroke-linejoin="round"/>
@@ -24,8 +28,8 @@
 <path d="M958,298 L958,150" fill="none" stroke="#e07ad6" stroke-width="2" stroke-linejoin="round"/>
 <path d="M920,330 L920,438" fill="none" stroke="#131116" stroke-width="6" stroke-linejoin="round"/>
 <path d="M920,330 L920,438" fill="none" stroke="#e07ad6" stroke-width="2" stroke-linejoin="round"/>
-<path d="M1018,306 L1280,306 L1280,258 L1298,258" fill="none" stroke="#131116" stroke-width="6" stroke-linejoin="round"/>
-<path d="M1018,306 L1280,306 L1280,258 L1298,258" fill="none" stroke="#e08a45" stroke-width="2" stroke-linejoin="round"/>
+<path d="M1018,306 L1280,306 L1280,258 L1488,258" fill="none" stroke="#131116" stroke-width="6" stroke-linejoin="round"/>
+<path d="M1018,306 L1280,306 L1280,258 L1488,258" fill="none" stroke="#e08a45" stroke-width="2" stroke-linejoin="round"/>
 <path d="M1018,318 L1298,318" fill="none" stroke="#131116" stroke-width="6" stroke-linejoin="round"/>
 <path d="M1018,318 L1298,318" fill="none" stroke="#e07ad6" stroke-width="2" stroke-linejoin="round"/>
 <path d="M1288,318 L1288,368 L1298,368" fill="none" stroke="#131116" stroke-width="6" stroke-linejoin="round"/>
@@ -41,6 +45,8 @@
 <text x="886" y="545" font-size="12" fill="#d9a066" text-anchor="start" font-weight="600" stroke="#131116" stroke-width="4" stroke-linejoin="round" paint-order="stroke">board</text>
 <text x="1050" y="230" font-size="12" fill="#7fd1e8" text-anchor="start" font-weight="600" stroke="#131116" stroke-width="4" stroke-linejoin="round" paint-order="stroke">agents-bot</text>
 <text x="700" y="266" font-size="12" fill="#e07ad6" text-anchor="middle" font-weight="600" stroke="#131116" stroke-width="4" stroke-linejoin="round" paint-order="stroke">claude-brokers-*</text>
+<rect x="1330" y="836" width="114" height="28" rx="14" fill="#131116" stroke="#cfd6de" stroke-width="1.6"/>
+<text x="1387" y="855" font-size="13" fill="#cfd6de" text-anchor="middle" font-weight="700">caddy <tspan fill="#c3bdca" font-weight="400">· Caddy</tspan></text>
 <rect x="310" y="46" width="114" height="28" rx="14" fill="#131116" stroke="#6fb7f0" stroke-width="1.6"/>
 <text x="367" y="65" font-size="13" fill="#6fb7f0" text-anchor="middle" font-weight="700">otel <tspan fill="#c3bdca" font-weight="400">· SigNoz</tspan></text>
 <rect x="885.6" y="676" width="158.4" height="28" rx="14" fill="#131116" stroke="#a68cf2" stroke-width="1.6"/>
@@ -55,7 +61,7 @@
 <text x="1197.4" y="605" font-size="13" fill="#40c4b2" text-anchor="middle" font-weight="700">mosquitto <tspan fill="#c3bdca" font-weight="400">· Mosquitto</tspan></text>
 <rect x="110" y="110" width="116" height="28" rx="5" fill="#1a1f26" stroke="#4a5563" stroke-width="1.4"/>
 <text x="168" y="128.68" font-size="13" fill="#e9e6ee" text-anchor="middle" font-weight="500">Pi-hole</text>
-<rect x="110" y="160" width="116" height="28" rx="5" fill="#1a1f26" stroke="#4a5563" stroke-width="1.4" stroke-dasharray="4 3"/>
+<rect x="110" y="160" width="116" height="28" rx="5" fill="#1a1f26" stroke="#4a5563" stroke-width="1.4"/>
 <text x="168" y="178.68" font-size="13" fill="#e9e6ee" text-anchor="middle" font-weight="500">Servo</text>
 <rect x="312" y="205" width="116" height="28" rx="5" fill="#1a1f26" stroke="#4a5563" stroke-width="1.4"/>
 <text x="370" y="223.68" font-size="13" fill="#e9e6ee" text-anchor="middle" font-weight="500">YouTube RSS</text>
@@ -77,11 +83,11 @@
 <text x="758" y="458.68" font-size="13" fill="#e9e6ee" text-anchor="middle" font-weight="500">Linkwarden</text>
 <rect x="700" y="500" width="116" height="28" rx="5" fill="#1a1f26" stroke="#4a5563" stroke-width="1.4"/>
 <text x="758" y="518.68" font-size="13" fill="#e9e6ee" text-anchor="middle" font-weight="500">Tandoor</text>
-<rect x="840" y="440" width="116" height="28" rx="5" fill="#1a1f26" stroke="#4a5563" stroke-width="1.4" stroke-dasharray="4 3"/>
+<rect x="840" y="440" width="116" height="28" rx="5" fill="#1a1f26" stroke="#4a5563" stroke-width="1.4"/>
 <text x="898" y="458.68" font-size="13" fill="#e9e6ee" text-anchor="middle" font-weight="500">Dispatcher</text>
 <rect x="1074" y="378" width="116" height="28" rx="5" fill="#1a1f26" stroke="#4a5563" stroke-width="1.4"/>
 <text x="1132" y="396.68" font-size="13" fill="#e9e6ee" text-anchor="middle" font-weight="500">Updates Tracker</text>
-<rect x="900" y="300" width="116" height="28" rx="5" fill="#1a1f26" stroke="#4a5563" stroke-width="1.4" stroke-dasharray="4 3"/>
+<rect x="900" y="300" width="116" height="28" rx="5" fill="#1a1f26" stroke="#4a5563" stroke-width="1.4"/>
 <text x="958" y="318.68" font-size="13" fill="#e9e6ee" text-anchor="middle" font-weight="500">Brokers</text>
 <rect x="600" y="120" width="116" height="28" rx="5" fill="#1a1f26" stroke="#4a5563" stroke-width="1.4"/>
 <text x="658" y="138.68" font-size="13" fill="#e9e6ee" text-anchor="middle" font-weight="500">Caddy</text>
@@ -97,53 +103,52 @@
 <text x="558" y="628.68" font-size="13" fill="#e9e6ee" text-anchor="middle" font-weight="500">FreshRSS</text>
 <rect x="820" y="610" width="116" height="28" rx="5" fill="#1a1f26" stroke="#4a5563" stroke-width="1.4"/>
 <text x="878" y="628.68" font-size="13" fill="#e9e6ee" text-anchor="middle" font-weight="500">Vikunja</text>
-<rect x="1142" y="640" width="116" height="28" rx="5" fill="#1a1f26" stroke="#4a5563" stroke-width="1.4" stroke-dasharray="4 3"/>
+<rect x="1142" y="640" width="116" height="28" rx="5" fill="#1a1f26" stroke="#4a5563" stroke-width="1.4"/>
 <text x="1200" y="658.68" font-size="13" fill="#e9e6ee" text-anchor="middle" font-weight="500">Amniotic</text>
 <rect x="1142" y="690" width="116" height="28" rx="5" fill="#1a1f26" stroke="#4a5563" stroke-width="1.4"/>
 <text x="1200" y="708.68" font-size="13" fill="#e9e6ee" text-anchor="middle" font-weight="500">Home Assistant</text>
-<rect x="1300" y="244" width="116" height="28" rx="5" fill="#1a1f26" stroke="#4a5563" stroke-width="1.4" stroke-dasharray="4 3"/>
-<text x="1358" y="262.68" font-size="13" fill="#e9e6ee" text-anchor="middle" font-weight="500">Proving API</text>
 <rect x="1300" y="304" width="116" height="28" rx="5" fill="#1a1f26" stroke="#4a5563" stroke-width="1.4"/>
 <text x="1358" y="322.68" font-size="13" fill="#e9e6ee" text-anchor="middle" font-weight="500">CrowdSec</text>
 <rect x="1300" y="354" width="116" height="28" rx="5" fill="#1a1f26" stroke="#4a5563" stroke-width="1.4"/>
 <text x="1358" y="372.68" font-size="13" fill="#e9e6ee" text-anchor="middle" font-weight="500">Uptime Kuma</text>
-<rect x="1440" y="680" width="116" height="28" rx="5" fill="#1a1f26" stroke="#4a5563" stroke-width="1.4" stroke-dasharray="4 3"/>
-<text x="1498" y="698.68" font-size="13" fill="#e9e6ee" text-anchor="middle" font-weight="500">ddclient</text>
-<rect x="142" y="800" width="116" height="28" rx="5" fill="#1a1f26" stroke="#4a5563" stroke-width="1.4"/>
-<text x="200" y="818.68" font-size="13" fill="#e9e6ee" text-anchor="middle" font-weight="500">Attic</text>
-<rect x="272" y="800" width="116" height="28" rx="5" fill="#1a1f26" stroke="#4a5563" stroke-width="1.4"/>
-<text x="330" y="818.68" font-size="13" fill="#e9e6ee" text-anchor="middle" font-weight="500">Audiobookshelf</text>
-<rect x="402" y="800" width="116" height="28" rx="5" fill="#1a1f26" stroke="#4a5563" stroke-width="1.4"/>
-<text x="460" y="818.68" font-size="13" fill="#e9e6ee" text-anchor="middle" font-weight="500">Beszel</text>
-<rect x="532" y="800" width="116" height="28" rx="5" fill="#1a1f26" stroke="#4a5563" stroke-width="1.4"/>
-<text x="590" y="818.68" font-size="13" fill="#e9e6ee" text-anchor="middle" font-weight="500">Futo Backups</text>
-<rect x="662" y="800" width="116" height="28" rx="5" fill="#1a1f26" stroke="#4a5563" stroke-width="1.4"/>
-<text x="720" y="818.68" font-size="13" fill="#e9e6ee" text-anchor="middle" font-weight="500">ImmichFrame</text>
-<rect x="792" y="800" width="116" height="28" rx="5" fill="#1a1f26" stroke="#4a5563" stroke-width="1.4"/>
-<text x="850" y="818.68" font-size="13" fill="#e9e6ee" text-anchor="middle" font-weight="500">Jellyfin</text>
-<rect x="922" y="800" width="116" height="28" rx="5" fill="#1a1f26" stroke="#4a5563" stroke-width="1.4"/>
-<text x="980" y="818.68" font-size="13" fill="#e9e6ee" text-anchor="middle" font-weight="500">Kopia</text>
-<rect x="1052" y="800" width="116" height="28" rx="5" fill="#1a1f26" stroke="#4a5563" stroke-width="1.4"/>
-<text x="1110" y="818.68" font-size="13" fill="#e9e6ee" text-anchor="middle" font-weight="500">motionEye</text>
-<rect x="1182" y="800" width="116" height="28" rx="5" fill="#1a1f26" stroke="#4a5563" stroke-width="1.4"/>
-<text x="1240" y="818.68" font-size="13" fill="#e9e6ee" text-anchor="middle" font-weight="500">Music Assistant</text>
-<rect x="1312" y="800" width="116" height="28" rx="5" fill="#1a1f26" stroke="#4a5563" stroke-width="1.4"/>
-<text x="1370" y="818.68" font-size="13" fill="#e9e6ee" text-anchor="middle" font-weight="500">Proving links</text>
-<rect x="1442" y="800" width="116" height="28" rx="5" fill="#1a1f26" stroke="#4a5563" stroke-width="1.4"/>
-<text x="1500" y="818.68" font-size="13" fill="#e9e6ee" text-anchor="middle" font-weight="500">TREK</text>
-<text x="1498" y="670" font-size="12" fill="#c3bdca" text-anchor="middle" font-weight="400">no shared network</text>
-<text x="100" y="880" font-size="14" fill="#9a94a3" text-anchor="start" font-weight="600">Key</text>
-<path d="M150,876 L180,876" fill="none" stroke="#e07ad6" stroke-width="2" stroke-linejoin="round"/>
-<text x="188" y="880" font-size="12.5" fill="#e9e6ee" text-anchor="start" font-weight="400">claude-brokers-* (one network per pair)</text>
-<path d="M498.8,876 L528.8,876" fill="none" stroke="#e08a45" stroke-width="2" stroke-linejoin="round"/>
-<text x="536.8" y="880" font-size="12.5" fill="#e9e6ee" text-anchor="start" font-weight="400">proving-api</text>
-<path d="M646,876 L676,876" fill="none" stroke="#6fb7f0" stroke-width="2" stroke-linejoin="round"/>
-<text x="684" y="880" font-size="12.5" fill="#e9e6ee" text-anchor="start" font-weight="400">signoz-network</text>
-<path d="M814.8,876 L844.8,876" fill="none" stroke="#d9a066" stroke-width="2" stroke-linejoin="round"/>
-<text x="852.8" y="880" font-size="12.5" fill="#e9e6ee" text-anchor="start" font-weight="400">board</text>
-<path d="M918.8,876 L948.8,876" fill="none" stroke="#7fd1e8" stroke-width="2" stroke-linejoin="round"/>
-<text x="956.8" y="880" font-size="12.5" fill="#e9e6ee" text-anchor="start" font-weight="400">agents-bot</text>
-<rect x="1068.8" y="863" width="50" height="22" rx="5" fill="#1a1f26" stroke="#4a5563" stroke-width="1.4" stroke-dasharray="4 3"/>
-<text x="1093.8" y="878.32" font-size="12" fill="#e9e6ee" text-anchor="middle" font-weight="500"></text>
-<text x="1128.8" y="880" font-size="12.5" fill="#e9e6ee" text-anchor="start" font-weight="400">Not on caddy (solid cards are)</text>
+<rect x="1490" y="244" width="116" height="28" rx="5" fill="#1a1f26" stroke="#4a5563" stroke-width="1.4"/>
+<text x="1548" y="262.68" font-size="13" fill="#e9e6ee" text-anchor="middle" font-weight="500">Proving API</text>
+<rect x="1490" y="680" width="116" height="28" rx="5" fill="#1a1f26" stroke="#4a5563" stroke-width="1.4"/>
+<text x="1548" y="698.68" font-size="13" fill="#e9e6ee" text-anchor="middle" font-weight="500">ddclient</text>
+<rect x="72" y="790" width="116" height="28" rx="5" fill="#1a1f26" stroke="#4a5563" stroke-width="1.4"/>
+<text x="130" y="808.68" font-size="13" fill="#e9e6ee" text-anchor="middle" font-weight="500">Attic</text>
+<rect x="196" y="790" width="116" height="28" rx="5" fill="#1a1f26" stroke="#4a5563" stroke-width="1.4"/>
+<text x="254" y="808.68" font-size="13" fill="#e9e6ee" text-anchor="middle" font-weight="500">Audiobookshelf</text>
+<rect x="320" y="790" width="116" height="28" rx="5" fill="#1a1f26" stroke="#4a5563" stroke-width="1.4"/>
+<text x="378" y="808.68" font-size="13" fill="#e9e6ee" text-anchor="middle" font-weight="500">Beszel</text>
+<rect x="444" y="790" width="116" height="28" rx="5" fill="#1a1f26" stroke="#4a5563" stroke-width="1.4"/>
+<text x="502" y="808.68" font-size="13" fill="#e9e6ee" text-anchor="middle" font-weight="500">Futo Backups</text>
+<rect x="568" y="790" width="116" height="28" rx="5" fill="#1a1f26" stroke="#4a5563" stroke-width="1.4"/>
+<text x="626" y="808.68" font-size="13" fill="#e9e6ee" text-anchor="middle" font-weight="500">ImmichFrame</text>
+<rect x="692" y="790" width="116" height="28" rx="5" fill="#1a1f26" stroke="#4a5563" stroke-width="1.4"/>
+<text x="750" y="808.68" font-size="13" fill="#e9e6ee" text-anchor="middle" font-weight="500">Jellyfin</text>
+<rect x="816" y="790" width="116" height="28" rx="5" fill="#1a1f26" stroke="#4a5563" stroke-width="1.4"/>
+<text x="874" y="808.68" font-size="13" fill="#e9e6ee" text-anchor="middle" font-weight="500">Kopia</text>
+<rect x="940" y="790" width="116" height="28" rx="5" fill="#1a1f26" stroke="#4a5563" stroke-width="1.4"/>
+<text x="998" y="808.68" font-size="13" fill="#e9e6ee" text-anchor="middle" font-weight="500">motionEye</text>
+<rect x="1064" y="790" width="116" height="28" rx="5" fill="#1a1f26" stroke="#4a5563" stroke-width="1.4"/>
+<text x="1122" y="808.68" font-size="13" fill="#e9e6ee" text-anchor="middle" font-weight="500">Music Assistant</text>
+<rect x="1188" y="790" width="116" height="28" rx="5" fill="#1a1f26" stroke="#4a5563" stroke-width="1.4"/>
+<text x="1246" y="808.68" font-size="13" fill="#e9e6ee" text-anchor="middle" font-weight="500">Proving links</text>
+<rect x="1312" y="790" width="116" height="28" rx="5" fill="#1a1f26" stroke="#4a5563" stroke-width="1.4"/>
+<text x="1370" y="808.68" font-size="13" fill="#e9e6ee" text-anchor="middle" font-weight="500">TREK</text>
+<text x="1548" y="670" font-size="12" fill="#c3bdca" text-anchor="middle" font-weight="400">no shared network</text>
+<text x="100" y="890" font-size="14" fill="#9a94a3" text-anchor="start" font-weight="600">Key</text>
+<path d="M150,886 L180,886" fill="none" stroke="#e07ad6" stroke-width="2" stroke-linejoin="round"/>
+<text x="188" y="890" font-size="12.5" fill="#e9e6ee" text-anchor="start" font-weight="400">claude-brokers-* (one network per pair)</text>
+<path d="M498.8,886 L528.8,886" fill="none" stroke="#e08a45" stroke-width="2" stroke-linejoin="round"/>
+<text x="536.8" y="890" font-size="12.5" fill="#e9e6ee" text-anchor="start" font-weight="400">proving-api</text>
+<path d="M646,886 L676,886" fill="none" stroke="#6fb7f0" stroke-width="2" stroke-linejoin="round"/>
+<text x="684" y="890" font-size="12.5" fill="#e9e6ee" text-anchor="start" font-weight="400">signoz-network</text>
+<path d="M814.8,886 L844.8,886" fill="none" stroke="#d9a066" stroke-width="2" stroke-linejoin="round"/>
+<text x="852.8" y="890" font-size="12.5" fill="#e9e6ee" text-anchor="start" font-weight="400">board</text>
+<path d="M918.8,886 L948.8,886" fill="none" stroke="#7fd1e8" stroke-width="2" stroke-linejoin="round"/>
+<text x="956.8" y="890" font-size="12.5" fill="#e9e6ee" text-anchor="start" font-weight="400">agents-bot</text>
+<rect x="1068.8" y="873" width="50" height="22" rx="8" fill="#131116" stroke="#cfd6de" stroke-width="1.2" stroke-dasharray="5 4"/>
+<text x="1128.8" y="890" font-size="12.5" fill="#e9e6ee" text-anchor="start" font-weight="400">Cut out of caddy: not on it</text>
 </svg>
