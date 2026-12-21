@@ -49,39 +49,43 @@ SPOTS = {  # card top-left
     "pihole": (110, 110), "servo_bot": (110, 160), "youtube_rss_manager": (312, 205),
     "copyparty": (140, 420),
     "dawarich": (320, 330), "immich": (320, 380), "nextcloud": (320, 430),
-    "signoz": (566, 318), "twenty": (540, 455),
-    "linkwarden": (720, 455), "tandoor": (720, 505), "claude-dispatcher/dispatcher": (880, 455),
+    "keycloak": (442, 258), "signoz": (566, 302), "twenty": (540, 455),
+    "linkwarden": (700, 440), "tandoor": (700, 500), "claude-dispatcher/dispatcher": (840, 440),
     "updates-tracker": (1074, 378),
-    "claude-dispatcher/brokers": (580, 230),
-    "caddy": (600, 120), "alpenglow_dashboard": (760, 120), "cve-scanner": (920, 120), "glances": (1110, 130),
-    "airtrail": (340, 610), "freshrss": (500, 610), "keycloak": (660, 610), "vikunja": (820, 610),
+    "claude-dispatcher/brokers": (900, 300),
+    "caddy": (600, 120), "cve-scanner": (740, 120), "alpenglow_dashboard": (900, 120), "glances": (1110, 130),
+    "airtrail": (340, 610), "freshrss": (500, 610), "vikunja": (820, 610),
     "amniotic": (1142, 640), "home_assistant": (1142, 690),
-    # Outside every zone: the brokers' targets, then a strip of the services only on caddy
-    "claude-dispatcher/proving-api": (1300, 190), "crowdsec": (1300, 240), "uptime_kuma": (1300, 290),
+    # Outside every zone: the brokers' other targets
+    "claude-dispatcher/proving-api": (1300, 244), "crowdsec": (1300, 304), "uptime_kuma": (1300, 354),
     "ddclient": (1440, 680),
 }
-STRIP_Y = 800  # services on caddy and nothing else line up along the bottom, in name order
+STRIP_Y = 800  # services on caddy and no other shared network line up along the bottom, in name order
 BROKERS = "#e07ad6"
-# Networks with two or three members, drawn as lines: network → (colour, members, paths)
+# Networks with two or three members, drawn as lines: network → (colour, members, paths, label spot or None)
 LINKS = {
-    "claude-brokers-dashboard": (BROKERS, {"claude-dispatcher/brokers", "alpenglow_dashboard"},
-                                 [[(680, 230), (680, 200), (800, 200), (800, 150)]]),
     "claude-brokers-keycloak": (BROKERS, {"claude-dispatcher/brokers", "keycloak"},
-                                [[(696, 250), (705, 250), (705, 608)]]),
+                                [[(558, 272), (886, 272), (886, 306), (898, 306)]], None),
+    "signoz-network": ("#6fb7f0", {"claude-dispatcher/brokers", "signoz"}, [[(682, 318), (898, 318)]],
+                       (790, 312, "middle")),
+    "claude-brokers-dashboard": (BROKERS, {"claude-dispatcher/brokers", "alpenglow_dashboard"},
+                                 [[(958, 298), (958, 150)]], None),
     "claude-brokers-dispatcher": (BROKERS, {"claude-dispatcher/brokers", "claude-dispatcher/dispatcher"},
-                                  [[(705, 430), (930, 430), (930, 453)]]),
-    "claude-brokers-crowdsec": (BROKERS, {"claude-dispatcher/brokers", "crowdsec"},
-                                [[(696, 250), (1288, 250), (1288, 254), (1298, 254)]]),
-    "claude-brokers-uptime": (BROKERS, {"claude-dispatcher/brokers", "uptime_kuma"},
-                              [[(1288, 250), (1288, 304), (1298, 304)]]),
+                                  [[(920, 330), (920, 438)]], None),
     "proving-api": ("#e08a45", {"claude-dispatcher/brokers", "claude-dispatcher/proving-api"},
-                    [[(696, 238), (1280, 238), (1280, 204), (1298, 204)]]),
-    "signoz-network": ("#6fb7f0", {"claude-dispatcher/brokers", "signoz"}, [[(624, 318), (624, 260)]]),
+                    [[(1018, 306), (1280, 306), (1280, 258), (1298, 258)]], (1150, 300, "middle")),
+    "claude-brokers-crowdsec": (BROKERS, {"claude-dispatcher/brokers", "crowdsec"},
+                                [[(1018, 318), (1298, 318)]], None),
+    "claude-brokers-uptime": (BROKERS, {"claude-dispatcher/brokers", "uptime_kuma"},
+                              [[(1288, 318), (1288, 368), (1298, 368)]], None),
     "board": ("#d9a066", {"vikunja", "alpenglow_dashboard", "claude-dispatcher/dispatcher"},
-              [[(900, 610), (900, 485)], [(980, 453), (980, 158), (850, 158), (850, 150)]]),
+              [[(878, 608), (878, 470)], [(958, 448), (1042, 448), (1042, 128), (1018, 128)]],
+              (886, 545, "start")),
     "agents-bot": ("#7fd1e8", {"alpenglow_dashboard", "claude-dispatcher/dispatcher"},
-                   [[(992, 453), (992, 168), (838, 168), (838, 150)]]),
+                   [[(958, 460), (1030, 460), (1030, 140), (1018, 140)]], (1050, 230, "start")),
 }
+# Where the label for all the claude-brokers-* lines goes
+BROKER_LABEL = (700, 266, "middle")
 
 
 # ── Reading the repo ──────────────────────────────────────────────────────
@@ -133,7 +137,7 @@ def load():
 def strip(joins):
     """Services on caddy and on no other shared network: they line up along the bottom."""
     owners = {z[5] for z in ZONES.values()}
-    linked = {m for _, members, _ in LINKS.values() for m in members}
+    linked = {m for _, members, *_ in LINKS.values() for m in members}
     return sorted(c for c, nets in joins.items()
                   if "caddy" in nets and c not in SPOTS and c not in owners and c not in linked)
 
@@ -160,7 +164,7 @@ def check(joins):
     small = {n for n, cards in used.items() if len(cards) > 1 and n not in ZONES and n != "caddy"}
     for n in sorted(small - set(LINKS)):
         problems.append(f"{n} is shared by {sorted(used[n])} but isn't in LINKS")
-    for n, (_, members, _) in LINKS.items():
+    for n, (_, members, *_) in LINKS.items():
         if used.get(n, set()) != members:
             problems.append(f"LINKS has {n} joining {sorted(members)}, the compose files say {sorted(used.get(n, set()))}")
         for m in members:
@@ -209,12 +213,22 @@ def draw():
         rect(x0, y0, x1 - x0, y1 - y0, col, rx=14, sw=1.8)
     # The caddy-only strip, drawn like a zone in caddy's colour
     rect(sx0 - 20, STRIP_Y - 30, len(caddy_only) * STEP + 26, CARD_H + 50, C["caddy"], rx=14, sw=1.4, dash="6 4")
-    text(sx0 - 4, STRIP_Y - 10, "only on caddy", 13, C["caddy"], anchor="start", weight=700)
+    text(sx0 - 4, STRIP_Y - 10, "caddy, and no other shared network", 13, C["caddy"], anchor="start", weight=700)
 
-    # Small networks as lines between their members
-    for n, (col, members, paths) in LINKS.items():
+    # Small networks as lines between their members. Each line gets a dark outline first, so
+    # where two cross, the later one reads as passing over the earlier one.
+    def halo_text(x, y, s, col, anchor):
+        a(f'<text x="{x:g}" y="{y:g}" font-size="12" fill="{col}" text-anchor="{anchor}" font-weight="600" '
+          f'stroke="{C["bg"]}" stroke-width="4" stroke-linejoin="round" paint-order="stroke">{s}</text>')
+
+    for n, (col, members, paths, spot) in LINKS.items():
         for pts in paths:
+            path(pts, C["bg"], 6)
             path(pts, col, 2)
+    for n, (col, members, paths, spot) in LINKS.items():
+        if spot:
+            halo_text(*spot[:2], n, col, spot[2])
+    halo_text(*BROKER_LABEL[:2], "claude-brokers-*", BROKERS, BROKER_LABEL[2])
 
     # Each zone's name and the service that runs it, on the zone's top edge
     for n, (x0, y0, x1, y1, col, owner, *side) in ZONES.items():
@@ -237,13 +251,13 @@ def draw():
     ky = H - 100
     text(100, ky, "Key", 14, C["muted"], anchor="start", weight=600)
     x = 150
-    for col, lbl in [(BROKERS, "claude-brokers-* (one per pair)"), ("#e08a45", "proving-api"),
+    for col, lbl in [(BROKERS, "claude-brokers-* (one network per pair)"), ("#e08a45", "proving-api"),
                      ("#6fb7f0", "signoz-network"), ("#d9a066", "board"), ("#7fd1e8", "agents-bot")]:
         path([(x, ky - 4), (x + 30, ky - 4)], col, 2)
         text(x + 38, ky, lbl, 12.5, C["ink"], anchor="start")
         x += 38 + len(lbl) * 7.2 + 30
     box(x + 10, ky - 17, 50, 22, "", C["card_line"], 12, dash="4 3")
-    text(x + 70, ky, "Not on caddy (every solid card is)", 12.5, C["ink"], anchor="start")
+    text(x + 70, ky, "Not on caddy (solid cards are)", 12.5, C["ink"], anchor="start")
     a("</svg>")
     return "\n".join(g.out) + "\n"
 
