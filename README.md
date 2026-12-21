@@ -40,6 +40,11 @@ labels:
 
 ### Public vs. Tailnet Access
 
+[![How traffic reaches the server](./docs/traffic.svg)](./docs/traffic.svg)
+
+The diagram is drawn by `uv run docs/diagram/traffic.py`, which reads the
+site lists from the Caddy labels below.
+
 By default, all services are only reachable within the Tailnet. Services that
 should also be publicly accessible add a second set of Caddy labels bound to
 port `10443`:
@@ -66,13 +71,10 @@ Three domain patterns are used to further organize services:
 
 ### Shared Networks
 
-Two external Docker networks are used across services:
+[![Which services join each Docker network](./docs/networks.svg)](./docs/networks.svg)
 
-- **`caddy`** -- connects services to the reverse proxy.
-- **`postgres`** -- connects services to the shared PostgreSQL instance.
-
-Some services also define internal bridge networks for private communication
-between their own containers (e.g. an OAuth2 proxy talking to a backend).
+Each box is a Docker network, and a service inside a box is on that network.
+Small networks are drawn as lines. Regenerate it with `uv run docs/diagram/networks.py`.
 
 ## Database
 
