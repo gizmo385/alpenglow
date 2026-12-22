@@ -258,16 +258,27 @@ def draw():
     rect(20, 20, W - 40, H - 40, C["server"], rx=14)
     text(40, H - 40, "Alpenglow Server", 30, C["server"], anchor="start")
 
+    # Every network's drawing is a group tagged with its name (data-on), so the page's Networks
+    # tab can light one up, or every network a service is on.
+    el = g.el
+    BROKER_NETS = "claude-brokers-*"
+
+    def tags(n):
+        return [n, BROKER_NETS] if n.startswith("claude-brokers-") else [n]
+
     # caddy: the area everything on it sits in
     d = rounded(CADDY, 16)
-    a(f'<path d="{d}" fill="{C["caddy"]}" fill-opacity="0.06"/>')
-    a(f'<path d="{d}" fill="none" stroke="{C["caddy"]}" stroke-width="2.6"/>')
+    with el(on=["caddy"], cls="zone"):
+        a(f'<path d="{d}" fill="{C["caddy"]}" fill-opacity="0.06"/>')
+        a(f'<path d="{d}" fill="none" stroke="{C["caddy"]}" stroke-width="2.6"/>')
 
     # Zones: a light wash so overlaps read as overlaps, then the borders on top
     for n, (x0, y0, x1, y1, col, owner, *_) in ZONES.items():
-        a(f'<rect x="{x0}" y="{y0}" width="{x1 - x0}" height="{y1 - y0}" rx="14" fill="{col}" fill-opacity="0.07"/>')
+        with el(on=[n], cls="zone"):
+            a(f'<rect x="{x0}" y="{y0}" width="{x1 - x0}" height="{y1 - y0}" rx="14" fill="{col}" fill-opacity="0.07"/>')
     for n, (x0, y0, x1, y1, col, owner, *_) in ZONES.items():
-        rect(x0, y0, x1 - x0, y1 - y0, col, rx=14, sw=1.8)
+        with el(on=[n], cls="zone"):
+            rect(x0, y0, x1 - x0, y1 - y0, col, rx=14, sw=1.8)
 
     # Small networks as lines between their members. Each line gets a dark outline first, so
     # where two cross, the later one reads as passing over the earlier one.
@@ -275,36 +286,47 @@ def draw():
         a(f'<text x="{x:g}" y="{y:g}" font-size="12" fill="{col}" text-anchor="{anchor}" font-weight="600" '
           f'stroke="{C["bg"]}" stroke-width="4" stroke-linejoin="round" paint-order="stroke">{s}</text>')
 
+    chipped = set()
     for n, (col, members, paths, spot) in LINKS.items():
-        for pts in paths:
-            path(pts, C["bg"], 6)
-            path(pts, col, 2)
+        key = tags(n)[-1]
+        chip = {} if key in chipped else dict(chip=key, chip_label=key, chip_color=col)
+        chipped.add(key)
+        with el(on=tags(n), cls="link", **chip):
+            for pts in paths:
+                path(pts, C["bg"], 6)
+                path(pts, col, 2)
     for n, (col, members, paths, spot) in LINKS.items():
         if spot:
-            halo_text(*spot[:2], n, col, spot[2])
-    halo_text(*BROKER_LABEL[:2], "claude-brokers-*", BROKERS, BROKER_LABEL[2])
+            with el(on=tags(n)):
+                halo_text(*spot[:2], n, col, spot[2])
+    with el(on=[BROKER_NETS]):
+        halo_text(*BROKER_LABEL[:2], BROKER_NETS, BROKERS, BROKER_LABEL[2])
 
     # Each zone's name and the service that runs it, on the zone's top edge
     w = (len("caddy") + len("Caddy")) * 7.4 + 40
-    rect(cx1 - w - 16, cy1 - 14, w, 28, C["caddy"], C["bg"], rx=14, sw=1.6)
-    text(cx1 - w / 2 - 16, cy1 + 5, f'caddy <tspan fill="{SOFT}" font-weight="400">· Caddy</tspan>', 13, C["caddy"], weight=700)
+    with el(on=["caddy"], cls="badge", chip="caddy", chip_label="caddy", chip_color=C["caddy"], owner=label.get("caddy", "Caddy")):
+        rect(cx1 - w - 16, cy1 - 14, w, 28, C["caddy"], C["bg"], rx=14, sw=1.6)
+        text(cx1 - w / 2 - 16, cy1 + 5, f'caddy <tspan fill="{SOFT}" font-weight="400">· Caddy</tspan>', 13, C["caddy"], weight=700)
     for n, (x0, y0, x1, y1, col, owner, *side) in ZONES.items():
         w = (len(n) + len(label.get(owner, owner))) * 7.4 + 40
         bx = x0 + 16 if side == ["left"] else x1 - w - 16
         by = y1 if side == ["bottom"] else y0
-        rect(bx, by - 14, w, 28, col, C["bg"], rx=14, sw=1.6)
-        text(bx + w / 2, by + 5, f'{n} <tspan fill="{SOFT}" font-weight="400">· {label.get(owner, owner)}</tspan>',
-             13, col, weight=700)
+        with el(on=[n], cls="badge", chip=n, chip_label=n, chip_color=col, owner=label.get(owner, owner)):
+            rect(bx, by - 14, w, 28, col, C["bg"], rx=14, sw=1.6)
+            text(bx + w / 2, by + 5, f'{n} <tspan fill="{SOFT}" font-weight="400">· {label.get(owner, owner)}</tspan>',
+                 13, col, weight=700)
 
     # Service cards. Hovering one shows every network it's on (when the SVG is opened on its own:
     # GitHub shows the README's copy as a plain image).
     a(f'<style>.card{{cursor:default}}.card:hover rect{{stroke:{C["ink"]};stroke-width:2}}</style>')
+    drawn = {"caddy", *ZONES, *LINKS}
     for card, (x, y) in spots.items():
         nets = sorted(joins[card], key=lambda n: (n != "caddy", n))
         tip = f"{name(card)}\n" + ("\n".join(f"• {n}" for n in nets) if nets else "on no network")
-        a(f'<g class="card"><title>{escape(tip)}</title>')
-        box(x, y, CARD_W, CARD_H, name(card), C["card_line"], 13)
-        a("</g>")
+        on = list(dict.fromkeys(t for n in nets if n in drawn for t in tags(n)))
+        with el(cls="card", on=on, label=name(card), nets=nets):
+            a(f'<title>{escape(tip)}</title>')
+            box(x, y, CARD_W, CARD_H, name(card), C["card_line"], 13)
     if "ddclient" in spots:
         x, y = spots["ddclient"]
         text(x + CARD_W / 2, y - 10, "no shared network", 12, SOFT)
