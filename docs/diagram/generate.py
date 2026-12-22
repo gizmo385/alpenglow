@@ -7,7 +7,8 @@
 
 Writes two files into docs/:
   home_server.svg  the static image embedded in the README
-  index.html       the same drawing with filters and hover tracing (GitHub Pages)
+  index.html       the GitHub Pages site: this drawing with filters and hover tracing, plus
+                   tabs that load traffic.svg, networks.svg and agents.svg and walk through them
 
 Run it after adding or changing a service:
 
@@ -35,6 +36,7 @@ Anything that isn't in the repo (disks, household devices, the offsite target)
 lives in the HOST section below.
 """
 import re
+from html import escape
 from contextlib import contextmanager
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -229,14 +231,22 @@ def box(x, y, w, h, label, stroke=C["card_line"], size=13, fill=C["card"], dash=
 
 
 @contextmanager
-def el(*tags, svc=None, deps=(), users=(), peers=(), label=None, cls=""):
-    """Wraps what's drawn inside in a tagged group; the interactive page filters on these."""
+def el(*tags, svc=None, deps=(), users=(), peers=(), label=None, cls="", **data):
+    """Wraps what's drawn inside in a tagged group; the interactive page filters on these.
+
+    Extra keywords become data- attributes (on="a b" → data-on="a b"), which the other
+    diagrams' tabs read: `on` lists what the group lights up for, `step`, `caption` and
+    `chip` describe a step of a walkthrough or a filter button."""
     classes = " ".join(["el", cls, *[f"t-{t}" for t in dict.fromkeys(tags)]]).split()
     attrs = f' data-svc="{svc}"' if svc else ""
     attrs += f' data-label="{label}"' if label else ""
     attrs += f' data-deps="{" ".join(deps)}"' if deps else ""
     attrs += f' data-peers="{" ".join(peers)}"' if peers else ""
     attrs += f' data-users="{" ".join(users)}"' if users else ""
+    for k, v in data.items():
+        if v:
+            v = " ".join(v) if isinstance(v, (list, tuple, set)) else str(v)
+            attrs += f' data-{k.replace("_", "-")}="{escape(v, quote=True)}"'
     a(f'<g class="{" ".join(classes)}"{attrs}>')
     yield
     a("</g>")
