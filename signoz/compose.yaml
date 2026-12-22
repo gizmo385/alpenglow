@@ -330,6 +330,21 @@ services:
     networks:
       - signoz-network
 
+  # The same OBI image, for network flow metrics only: SMB traffic per device
+  # (see obi-network/config.yaml). Samba runs on the host, so its traffic is
+  # on no container's counters. On the host network to watch the host's own
+  # interfaces; pushes OTLP to Alloy on the docker0 address like host-metrics.
+  obi-network:
+    image: otel/ebpf-instrument:v1.0.1@sha256:a400abf1dabc2edae346adcb607e8e7b0f4f9885158906e27faaa9f33543cafe
+    container_name: signoz-obi-network
+    restart: unless-stopped
+    command:
+      - --config=/config/obi.yaml
+    privileged: true
+    network_mode: host
+    volumes:
+      - ./obi-network/config.yaml:/config/obi.yaml:ro
+
 volumes:
   alloy-data:
   signoz-telemetrykeeper-0-data:
