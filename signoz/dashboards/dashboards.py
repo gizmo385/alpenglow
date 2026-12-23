@@ -698,7 +698,7 @@ storage_section = Section("Disk writes and file shares", [
                      order_by="__result", limit=15, legend="sent")],
               column_units={"A": "bytes"}, height=7, empty_ok=True,
               description="Totals over the selected range: files copied or backed up to a Samba share, "
-                          "per device (its DNS name, or its address if it has none)."),
+                          "per device (by IP address)."),
     ],
     [
         Panel("SMB from devices (uploads)", "timeseries",

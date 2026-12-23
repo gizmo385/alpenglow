@@ -17,10 +17,14 @@ network:
   # SMB sessions stay open for days, so most were opened before OBI started
   # and it never saw which side connected. Take the lower port as the server's.
   guess_ports: ordinal
-  # src.name / dst.name: the device's name from the host's resolver (Pi-hole
-  # for the LAN, MagicDNS for the tailnet), or its address if it has none.
+  # No reverse DNS. OBI looks names up before the filter below, so it
+  # would query every address the host talks to (each internet client of
+  # Caddy, say), and it doesn't cache failed lookups, so it repeats them on
+  # every flush. On 2026-12-23 that got the host's queries rate-limited by
+  # Pi-hole, which then refused them all and broke DNS on the server.
+  # src.name / dst.name are the devices' IP addresses instead.
   reverse_dns:
-    type: local
+    type: none
 
 # Only SMB. Every flow the host sees would be thousands of series (each
 # internet client of Caddy, for one). The match is a glob on the port.

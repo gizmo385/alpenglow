@@ -100,7 +100,8 @@ the config trims that (2026-09-28):
     network (see `obi-network/config.yaml`), counts the bytes of every
     connection to port 445 as `obi.network.flow.bytes`, with `direction`
     (`request` = device to server, `response` = server to device) and
-    `src.name` / `dst.name` (the device's reverse-DNS name, or its address).
+    `src.name` / `dst.name` (the device's IP address; reverse DNS is off
+    because OBI resolves every flow before filtering, which flooded Pi-hole).
     It pushes OTLP to Alloy's gRPC port on 10.0.0.1, like host-metrics. Its
     filter keeps it to SMB; widening it to every flow would be a series per
     internet client of Caddy.
