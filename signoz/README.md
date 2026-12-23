@@ -194,17 +194,17 @@ data, then creates or updates the dashboards by name.
 SSH logins from outside the LAN/tailnet, unexpected or refused sudo,
 privileged docker runs), notifying the "Discord Alerts" channel.
 
-The Keycloak login blocks scripts at monitoring.acbc.house, so run them from a
-throwaway container on `signoz-network`, straight at SigNoz (stdlib only, no
-key needed):
+The Keycloak login blocks scripts at monitoring.acbc.house, so run them with
+`dashboards/run`, which points them straight at SigNoz's container over
+`signoz-network` (by its bridge IP, from the host) and runs them with the
+host's `python3` (stdlib only, no key needed, no image to pull):
 
 ```sh
-alias signoz-script='sudo docker run --rm --network signoz-network -e SIGNOZ_URL=http://signoz-signoz-0:8080 -v /services/signoz/dashboards:/dashboards:ro -w /dashboards python:3.13-alpine python'
-
-signoz-script dashboards.py            # check + publish
-signoz-script dashboards.py --check    # check only
-signoz-script alerts.py                # check + publish
-signoz-script alerts.py --check        # check only
+cd /services/signoz/dashboards
+./run                      # dashboards: check + publish
+./run --check              # dashboards: check only
+./run alerts.py            # alert rules: check + publish
+./run alerts.py --check    # alert rules: check only
 ```
 
 If SigNoz's own login is turned back on, they run from the host again
