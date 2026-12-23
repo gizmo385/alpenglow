@@ -10,8 +10,8 @@ silently point at a field or metric that doesn't exist.
     ./dashboards.py --check    # only check the queries
 
 SigNoz sits behind a Keycloak login and has no API keys (impersonation, see
-../compose.yaml), so run this from a container on signoz-network, pointed
-straight at SigNoz (see ../README.md). With SigNoz's own login back on, it
+../compose.yaml), so run this with ./run, which points it straight at
+SigNoz's container (see ../README.md). With SigNoz's own login back on, it
 runs from anywhere with a service-account key (Editor role) in ../.api_env
 (SIGNOZ_API_KEY=...). Dashboards edited in the UI are overwritten on the next
 run, so make lasting changes here.
