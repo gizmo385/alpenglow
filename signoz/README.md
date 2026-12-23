@@ -201,10 +201,10 @@ host's `python3` (stdlib only, no key needed, no image to pull):
 
 ```sh
 cd /services/signoz/dashboards
-./run dashboards.py            # check + publish
-./run dashboards.py --check    # check only
-./run alerts.py                # check + publish
-./run alerts.py --check        # check only
+./run                      # dashboards: check + publish
+./run --check              # dashboards: check only
+./run alerts.py            # alert rules: check + publish
+./run alerts.py --check    # alert rules: check only
 ```
 
 If SigNoz's own login is turned back on, they run from the host again
