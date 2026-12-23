@@ -1,0 +1,44 @@
+# A second OBI instance, for network flow metrics only: bytes moved per
+# connection between the host and each device, captured in the kernel. It
+# exists for Samba, which runs on the host rather than in a container, so its
+# traffic shows on the host's interfaces but on no container's counters.
+#
+# It runs on the host network (compose.yaml), unlike `obi`, because it watches
+# the host's own interfaces; from a bridge network it would only see its own.
+# It traces nothing: there is no discovery section, and only the `network`
+# metrics feature is on. https://opentelemetry.io/docs/zero-code/obi/network/
+
+metrics:
+  features: [network]
+
+network:
+  # Bridges and veths are container traffic, which docker-stats already has.
+  exclude_interfaces: ["/^(lo|docker0|br-.*|veth.*)$/"]
+  # SMB sessions stay open for days, so most were opened before OBI started
+  # and it never saw which side connected. Take the lower port as the server's.
+  guess_ports: ordinal
+  # src.name / dst.name: the device's name from the host's resolver (Pi-hole
+  # for the LAN, MagicDNS for the tailnet), or its address if it has none.
+  reverse_dns:
+    type: local
+
+# Only SMB. Every flow the host sees would be thousands of series (each
+# internet client of Caddy, for one). The match is a glob on the port.
+filter:
+  network:
+    server.port:
+      match: "445"
+
+attributes:
+  select:
+    obi_network_flow_bytes:
+      # direction: request = device -> server (files copied to the server),
+      # response = server -> device (files read back).
+      include: [direction, server.port, src.name, dst.name, iface]
+
+otel_metrics_export:
+  # Alloy's OTLP gRPC port, published on the docker0 address only (the same
+  # route host-metrics uses).
+  endpoint: http://10.0.0.1:4317
+  protocol: grpc
+  interval: 30s

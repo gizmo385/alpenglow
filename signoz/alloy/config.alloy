@@ -364,7 +364,21 @@ prometheus.scrape "exporters" {
   targets         = discovery.relabel.exporters.output
   scrape_interval = "30s"
   honor_metadata  = true
-  forward_to      = [otelcol.receiver.prometheus.default.receiver]
+  forward_to      = [prometheus.relabel.exporters.receiver]
+}
+
+// node-exporter's per-dataset ZFS I/O (node_zfs_zpool_dataset_*, one series
+// per mounted dataset) is how writes from outside Docker, like Samba backups,
+// show up by share. If Docker's storage driver is zfs, every running
+// container's layers are datasets too (<pool>/.../<64 hex>[-init]); their
+// writes are already on docker-stats per container, so they're dropped here.
+prometheus.relabel "exporters" {
+  rule {
+    source_labels = ["__name__", "dataset"]
+    regex         = "node_zfs_zpool_dataset_.*;.*/[0-9a-f]{64}(-init)?"
+    action        = "drop"
+  }
+  forward_to = [otelcol.receiver.prometheus.default.receiver]
 }
 
 // ---------------------------------------------------------------------------
@@ -408,6 +422,19 @@ otelcol.processor.transform "containers" {
       `set(resource.attributes["service.name"], attributes["compose_service"]) where attributes["compose_service"] != nil and resource.attributes["service.name"] == Concat([attributes["compose_service"], attributes["compose_service"]], "-")`,
       `set(resource.attributes["service.namespace"], attributes["compose_project"]) where attributes["compose_project"] != nil`,
       `delete_matching_keys(attributes, "^compose_(project|service)$")`,
+    ]
+  }
+
+  // node-exporter reports the per-dataset ZFS byte and op counts untyped, so
+  // they'd arrive as gauges, which SigNoz can't take a rate of. They only
+  // ever go up (until a reboot), so make them counters, renamed with the
+  // Prometheus counter suffix so they don't collide with the gauges already
+  // stored under the old names.
+  metric_statements {
+    context    = "metric"
+    statements = [
+      `convert_gauge_to_sum("cumulative", true) where IsMatch(metric.name, "^node_zfs_zpool_dataset_(nread|nwritten|reads|writes|nunlinks|nunlinked)$")`,
+      `set(metric.name, Concat([metric.name, "_total"], "")) where IsMatch(metric.name, "^node_zfs_zpool_dataset_(nread|nwritten|reads|writes|nunlinks|nunlinked)$")`,
     ]
   }
 
