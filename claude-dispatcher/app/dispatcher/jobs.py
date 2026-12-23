@@ -60,6 +60,7 @@ from requests.exceptions import ReadTimeout
 
 from .brokers import tokens
 from .config import Profile
+from .gateway import Gateway
 from .holds import NOT_ALLOWED, SiteHolds
 from .images import Images
 from .steps import Step, steps_from_line
@@ -453,17 +454,23 @@ def telemetry_env(profile: Profile, proxy: str, run_id: str = "", trigger: str =
 
 
 def container_options(
-    profile: Profile, token: str, image: str, telemetry: bool = False, run_id: str = "", trigger: str = ""
+    profile: Profile, token: str, image: str, telemetry: bool = False, run_id: str = "", trigger: str = "",
+    gateway: Gateway | None = None,
 ) -> dict:
     proxy = f"http://{proxy_name(profile)}:{PROXY_PORT}"
     run_id = run_id or new_run_id()
+    # A run token (see run_token), never the real one. Behind a gateway it's
+    # sent as a plain bearer token, as for an API key: a Claude subscription
+    # token would have Claude Code ask for features only Anthropic has.
+    credential = {"ANTHROPIC_AUTH_TOKEN": token} if gateway else {"CLAUDE_CODE_OAUTH_TOKEN": token}
     return dict(
         image=image,
         name=f"claude-job-{run_id}",
         user="1000:1000",
         environment={
-            # A run token (see run_token), never the real one.
-            "CLAUDE_CODE_OAUTH_TOKEN": token,
+            **credential,
+            # Which of the gateway's models opus, sonnet and haiku mean.
+            **(gateway.job_env() if gateway else {}),
             "ANTHROPIC_BASE_URL": proxy + MODEL_PATH,
             # Update checks, error reports and feature flags would go straight
             # to api.anthropic.com, which the proxy no longer lets through.
@@ -566,10 +573,16 @@ class Runner:
         broker_secret: str = "",
         broker_dir: str = "",
         model_upstream: str = "",
+        gateway: Gateway | None = None,
     ):
-        # The real Claude token. Only the egress proxies get it.
+        # The real Claude token, or the gateway's key. Only the egress proxies
+        # get it.
         self.token = token
-        self.model_upstream = model_upstream  # tests only; the proxy defaults to api.anthropic.com
+        # A LiteLLM gateway the model API goes to instead of Anthropic
+        # (gateway.py), or None.
+        self.gateway = gateway
+        # The proxy defaults to api.anthropic.com; tests point it elsewhere.
+        self.model_upstream = gateway.url if gateway else model_upstream
         self.otlp_upstream = otlp_upstream
         # BROKER_SECRET, and the brokers' socket folder on the host, which
         # proxies of agents with brokers mount read-only.
@@ -610,6 +623,9 @@ class Runner:
                           "HOLD_SECONDS": str(HOLD_SECONDS)})
         if self.model_upstream:
             model["MODEL_UPSTREAM"] = self.model_upstream
+        if self.gateway:
+            # The proxy names each model call's run for LiteLLM's spend logs.
+            model["MODEL_GATEWAY"] = "litellm"
         # Hashed, so the label doesn't carry the token; a new token still
         # replaces the proxy.
         digest = hashlib.sha256(
@@ -767,7 +783,8 @@ class Runner:
         model_token = run_token(run_token_key(self.token, profile.name), run_id, profile.name,
                                 profile.timeout_minutes * 60 + 300)
         options = container_options(
-            profile, model_token, image, telemetry=bool(self.otlp_upstream), run_id=run_id, trigger=trigger
+            profile, model_token, image, telemetry=bool(self.otlp_upstream), run_id=run_id, trigger=trigger,
+            gateway=self.gateway,
         )
         stdin = (files or b"") + prompt.encode()
         if session is not None:

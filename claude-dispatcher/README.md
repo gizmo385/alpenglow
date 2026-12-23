@@ -81,7 +81,8 @@ sudo docker compose up -d --build
 `.env` needs:
 - `JOBS_UID` / `JOBS_GID`, as `setup-job-daemon.sh` printed them (or from `id claude-jobs`).
 - `CLAUDE_CODE_OAUTH_TOKEN` from `claude setup-token`, run anywhere you're
-  signed in to Claude.
+  signed in to Claude. (Or, for another provider's models, the
+  `MODEL_GATEWAY_*` settings instead: see [Other providers](#other-providers).)
 - `PGPASSWORD`: the password `create_service_db.sh` printed.
 - `WEBHOOK_SECRET`: any random string, e.g. `openssl rand -hex 32`.
 - `RUNS_API_TOKEN` (optional): turns on the read-only runs API for the
@@ -448,6 +449,48 @@ conversation the choice carries on to later turns until someone picks
 another (`/agents model` in its Discord thread). Switching mid-conversation
 works, but the prompt cache is per model, so the first turn after a switch
 re-reads the whole conversation at full price.
+
+### Other providers
+
+Jobs always run Claude Code, but its model calls can go to another
+provider's models, such as OpenAI's, through a [LiteLLM](https://docs.litellm.ai/docs/tutorials/claude_non_anthropic_models)
+proxy that turns Anthropic's Messages API into theirs
+([`app/dispatcher/gateway.py`](app/dispatcher/gateway.py)). In `.env`:
+
+```sh
+MODEL_GATEWAY_URL=https://litellm.example.com    # no path; reachable from the job daemon and the dispatcher
+MODEL_GATEWAY_KEY=sk-...                         # a LiteLLM virtual key, for model calls
+MODEL_GATEWAY_SPEND_KEY=sk-...                   # a key that can read spend logs (the master key)
+MODEL_GATEWAY_MODELS=opus=gpt-5,sonnet=gpt-5,haiku=gpt-5-mini
+```
+
+`CLAUDE_CODE_OAUTH_TOKEN` isn't needed then. [`gateway/litellm.example.yaml`](gateway/litellm.example.yaml)
+is a LiteLLM config to start from. The egress proxies relay model calls to
+the gateway in place of `api.anthropic.com`, with the gateway's key in place
+of the Claude token; jobs still get only a run token. `MODEL_GATEWAY_MODELS`
+says which gateway model each of Claude Code's aliases means, so agents'
+`model` and `models` stay as they are; a full gateway model name works in
+them too.
+
+What carries over unchanged: tool calls (LiteLLM turns the provider's back
+into `tool_use` blocks, so tools, brokers, approvals and the run's steps
+work), the sandbox and its egress rules, sessions, limits and routing.
+What doesn't:
+
+- **Cost.** Claude Code prices every call as Claude, so its cost is wrong
+  behind a gateway and isn't used. The egress proxy tags each model call
+  with the run (`x-litellm-session-id: alpenglow-run-<run id>`, plus an
+  `agent:<name>` tag; any `x-litellm-*` header from the job is dropped), and
+  once a run ends the dispatcher adds up what LiteLLM's spend logs say its
+  calls cost. LiteLLM writes those in batches, so a run's cost appears a
+  minute or so after it finishes, and isn't in the card's footer. Without
+  `MODEL_GATEWAY_SPEND_KEY`, or a database behind LiteLLM, runs have no cost.
+  Claude Code's own cost metrics in SigNoz are wrong the same way.
+- **WebSearch** runs on Anthropic's side, so it doesn't work. WebFetch does.
+- **Thinking** from the provider's models doesn't come back as thinking
+  blocks, so the run's steps show tool calls and text only.
+- How well an agent does depends on the model: Claude Code's prompts and
+  tools are written for Claude.
 
 ## Routing
 

@@ -415,11 +415,16 @@ class Store:
         cost_usd: float | None = None,
         verdict: str | None = None,
     ) -> None:
+        # A cost the gateway already reported (set_cost) isn't cleared.
         self._execute(
-            "UPDATE runs SET status = %s, finished_at = %s, result = %s, turns = %s, cost_usd = %s, verdict = %s "
-            "WHERE id = %s",
+            "UPDATE runs SET status = %s, finished_at = %s, result = %s, turns = %s, "
+            "cost_usd = COALESCE(%s, cost_usd), verdict = %s WHERE id = %s",
             ("failed" if failed else "done", now(), result[:RESULT_MAX_CHARS], turns, cost_usd, verdict, run_id),
         )
+
+    def set_cost(self, run_id: str, cost_usd: float) -> None:
+        """A run's cost as the model gateway recorded it (gateway.py)."""
+        self._execute("UPDATE runs SET cost_usd = %s WHERE id = %s", (cost_usd, run_id))
 
     def set_changes(self, run_id: str, changes: str) -> None:
         self._execute("UPDATE runs SET changes = %s WHERE id = %s", (changes[:CHANGES_MAX_CHARS], run_id))

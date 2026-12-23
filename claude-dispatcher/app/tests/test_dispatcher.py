@@ -90,6 +90,18 @@ def test_one_active_run_per_card():
     assert store.try_create(dataclasses.replace(run, id="d", task_id=None))
 
 
+def test_gateway_cost_survives_finish():
+    store = db()
+    run = Run(id="a", profile="p", trigger="t", task_id=None, title="", requested_by=None, status="queued", created_at=now())
+    store.try_create(run)
+    # The gateway's lookup can land before the run is marked finished.
+    store.set_cost("a", 0.42)
+    store.finish("a", failed=False, result="ok", cost_usd=None)
+    assert store.get("a").cost_usd == pytest.approx(0.42)
+    store.finish("a", failed=False, result="ok", cost_usd=1.5)
+    assert store.get("a").cost_usd == pytest.approx(1.5)
+
+
 def test_results_are_capped_and_times_are_iso():
     store = db()
     run = Run(id="a", profile="p", trigger="t", task_id=None, title="", requested_by=None, status="queued", created_at=now())
@@ -770,6 +782,8 @@ class FakeVikunja:
 
 
 class FakeRunner:
+    gateway = None  # the model API straight to Anthropic
+
     def __init__(self, result=JobResult("Looks safe.", False, 2, 0.05)):
         self.result = result
         self.prompts: list[str] = []

@@ -29,6 +29,7 @@ from .cards import (
     verdict_color,
 )
 from .config import Config, Profile, allows_model
+from .gateway import Gateway
 from .images import Images
 from .github_app import GitHubApp, GitHubError
 from .holds import KIND as SITE_KIND
@@ -152,6 +153,11 @@ def start_of_day() -> dt.datetime:
     return dt.datetime.combine(dt.datetime.now(dt.UTC).date(), dt.time(), dt.UTC)
 
 
+# When to look up a run's cost from the gateway, in seconds after the last
+# look (gateway.py). LiteLLM's spend logs lag the calls by up to about a minute.
+COST_LOOKUP_DELAYS = (20.0, 40.0, 120.0, 300.0)
+
+
 class Dispatcher:
     def __init__(
         self,
@@ -181,6 +187,8 @@ class Dispatcher:
         self.profile_slots = {name: asyncio.Semaphore(p.max_concurrent) for name, p in cfg.profiles.items()}
         # The sites held for a person in each session's running run.
         self.live_holds: dict[str, SiteHolds] = {}
+        # Background lookups of runs' costs from the gateway (settle_cost).
+        self._cost_tasks: set[asyncio.Task] = set()
         # What a person can allow or keep blocked for a conversation, by kind.
         self.permissions = Permissions()
         self.permissions.register(Kind(
@@ -302,6 +310,7 @@ class Dispatcher:
                 files = snapshot.tar
                 prompt = repos.prompt_note(snapshot, profile.repo) + "\n\n" + prompt
             holds = None
+            started = dt.datetime.now(dt.UTC)
             if profile.approvals and session_id is not None:
                 holds = SiteHolds(on_change=lambda sites: self.store.set_holds(run_id, sites))
                 self.live_holds[session_id] = holds
@@ -317,7 +326,32 @@ class Dispatcher:
                 self.store.set_blocked(run_id, result.blocked)
             if io is not None and session_id is not None:
                 result = self._keep_session(session_id, run_id, result)
+            if self.runner.gateway is not None:
+                # Claude Code priced the gateway's models as Claude: drop
+                # that, and read what they cost from the gateway instead.
+                result = dataclasses.replace(result, cost_usd=None)
+                task = asyncio.create_task(self.settle_cost(run_id, started))
+                self._cost_tasks.add(task)
+                task.add_done_callback(self._cost_tasks.discard)
             return result
+
+    async def settle_cost(self, run_id: str, started: dt.datetime,
+                          delays: tuple[float, ...] = COST_LOOKUP_DELAYS) -> None:
+        """Record what the gateway says a run cost. LiteLLM writes its spend
+        logs in batches, so look a few times, each a while after the last,
+        keeping the latest total; an answer that's the same as the one before
+        means they're all in."""
+        last = None
+        for delay in delays:
+            await asyncio.sleep(delay)
+            cost = await self.runner.gateway.run_cost(run_id, started)
+            if cost is None:
+                continue
+            if cost > 0:
+                self.store.set_cost(run_id, cost)
+            if cost == last:
+                return
+            last = cost
 
     async def _pull_request_ended(self, sess: Session, profile: Profile, run_id: str) -> bool:
         """Whether the session's pull request was merged since the last run.
@@ -908,9 +942,15 @@ def create_app(
             build_root = Path(os.environ.get("BUILD_PATH", "/build"))
             client = docker.from_env()
             images = Images(client, build_root / "job", build_root / "egress")
+            # MODEL_GATEWAY_URL: another provider's models, through LiteLLM
+            # (gateway.py), with its key in place of the Claude token.
+            gateway = Gateway.from_env()
+            if gateway is not None:
+                log.info("model API: the gateway at %s", gateway.url)
             runner = Runner(
-                os.environ["CLAUDE_CODE_OAUTH_TOKEN"],
+                gateway.key if gateway else os.environ["CLAUDE_CODE_OAUTH_TOKEN"],
                 images,
+                gateway=gateway,
                 client=client,
                 otlp_upstream=os.environ.get("OTLP_UPSTREAM"),
                 broker_secret=os.environ.get("BROKER_SECRET", ""),

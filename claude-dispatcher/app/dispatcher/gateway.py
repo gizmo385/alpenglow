@@ -1,0 +1,154 @@
+"""Running agents on another provider's models, through a LiteLLM gateway.
+
+Jobs always run Claude Code, which speaks Anthropic's Messages API. With
+``MODEL_GATEWAY_URL`` set, each agent's egress proxy relays that API to a
+LiteLLM proxy instead of ``api.anthropic.com``, and LiteLLM turns the calls
+into OpenAI's (or any provider it supports) and the answers back. Tool calls
+come back as ordinary ``tool_use`` blocks, so the brokers, the approvals and
+the run's steps work as they do on Claude.
+
+What changes:
+
+- The credential is a LiteLLM key (``MODEL_GATEWAY_KEY``), not a Claude token.
+  Only the egress proxies hold it, as with the Claude token; jobs still get a
+  run token.
+- Claude Code's model aliases (``opus``, ``sonnet``, ``haiku``) are turned into
+  the gateway's model names (``MODEL_GATEWAY_MODELS``), so agents' ``model``
+  and ``models`` keep working unchanged.
+- Cost. Claude Code prices every call from its own list of Claude prices, so
+  behind a gateway its ``total_cost_usd`` is wrong. The egress proxy tags each
+  model call with the run's id (``x-litellm-session-id``, which a job can't
+  set: the proxy drops any ``x-litellm-*`` header it sends), and once a run
+  ends the dispatcher adds up what LiteLLM's spend logs say those calls cost
+  (``run_cost``). LiteLLM writes spend logs in batches, so this happens in the
+  background a little after the run, and the run's cost shows up then.
+  Without ``MODEL_GATEWAY_SPEND_KEY`` there's no cost at all, rather than a
+  wrong one.
+"""
+
+from __future__ import annotations
+
+import datetime as dt
+import logging
+import os
+import re
+from dataclasses import dataclass, field
+from urllib.parse import urlsplit
+
+import httpx
+
+log = logging.getLogger(__name__)
+
+# Claude Code's aliases, each overridden by ANTHROPIC_DEFAULT_<ALIAS>_MODEL.
+ALIASES = ("opus", "sonnet", "haiku", "fable")
+# A model name LiteLLM might use: "gpt-5", "openai/gpt-5-mini", "o4-mini".
+_MODEL_NAME = re.compile(r"[A-Za-z0-9][A-Za-z0-9._:/@-]{0,127}")
+# How the proxy names a run in LiteLLM's spend logs. A prefix, because the
+# spend log search matches any session id that contains the text.
+SESSION_PREFIX = "alpenglow-run-"
+# Spend logs are looked for from a little before the run started, in case
+# the clocks differ.
+CLOCK_SLACK = dt.timedelta(minutes=5)
+PAGE_SIZE = 1000
+MAX_PAGES = 20
+
+
+def session_id(run_id: str) -> str:
+    """The run's id in LiteLLM's spend logs (egress-proxy.js sets the same)."""
+    return SESSION_PREFIX + run_id
+
+
+def parse_models(raw: str) -> dict[str, str]:
+    """``MODEL_GATEWAY_MODELS``: ``alias=model`` pairs, comma-separated, e.g.
+    ``opus=gpt-5,sonnet=gpt-5,haiku=gpt-5-mini``."""
+    models: dict[str, str] = {}
+    for part in raw.split(","):
+        if not part.strip():
+            continue
+        alias, sep, model = (s.strip() for s in part.partition("="))
+        if not sep or alias not in ALIASES:
+            raise ValueError(f"MODEL_GATEWAY_MODELS: {part.strip()!r} isn't alias=model "
+                             f"with an alias from {', '.join(ALIASES)}")
+        if not _MODEL_NAME.fullmatch(model):
+            raise ValueError(f"MODEL_GATEWAY_MODELS: {model!r} isn't a model name")
+        models[alias] = model
+    return models
+
+
+@dataclass(frozen=True)
+class Gateway:
+    url: str  # LiteLLM's base URL, as both the proxies and the dispatcher reach it
+    key: str = field(repr=False)  # for model calls; only the egress proxies get it
+    spend_key: str | None = field(default=None, repr=False)  # reads spend logs
+    models: dict[str, str] = field(default_factory=dict)
+
+    def __post_init__(self):
+        parts = urlsplit(self.url)
+        if parts.scheme not in ("http", "https") or not parts.hostname:
+            raise ValueError(f"MODEL_GATEWAY_URL: {self.url!r} isn't an http(s) URL")
+        if parts.path not in ("", "/") or parts.query:
+            # The proxy relays /v1/... onto the host as it is.
+            raise ValueError(f"MODEL_GATEWAY_URL: {self.url!r} must have no path")
+        if not self.key:
+            raise ValueError("MODEL_GATEWAY_KEY isn't set")
+
+    @classmethod
+    def from_env(cls, env: dict[str, str] | None = None) -> Gateway | None:
+        """The gateway from the environment, or None to call Anthropic directly."""
+        env = os.environ if env is None else env
+        url = (env.get("MODEL_GATEWAY_URL") or "").strip()
+        if not url:
+            return None
+        return cls(
+            url=url.rstrip("/"),
+            key=(env.get("MODEL_GATEWAY_KEY") or "").strip(),
+            spend_key=(env.get("MODEL_GATEWAY_SPEND_KEY") or "").strip() or None,
+            models=parse_models(env.get("MODEL_GATEWAY_MODELS") or ""),
+        )
+
+    def job_env(self) -> dict[str, str]:
+        """What a job needs on top of the usual: each alias's gateway model."""
+        return {f"ANTHROPIC_DEFAULT_{alias.upper()}_MODEL": model for alias, model in self.models.items()}
+
+    async def run_cost(
+        self, run_id: str, since: dt.datetime, until: dt.datetime | None = None,
+        transport: httpx.AsyncBaseTransport | None = None,
+    ) -> float | None:
+        """What LiteLLM recorded the run's model calls as costing, in USD, or
+        None if it can't be read (no spend key, or LiteLLM didn't answer).
+        Zero means no call of the run is in the spend logs yet."""
+        if not self.spend_key:
+            return None
+        until = until or dt.datetime.now(dt.UTC)
+        fmt = "%Y-%m-%d %H:%M:%S"
+        params = {
+            "session_id": session_id(run_id),
+            # UTC, as LiteLLM reads them.
+            "start_date": (since - CLOCK_SLACK).astimezone(dt.UTC).strftime(fmt),
+            "end_date": (until + CLOCK_SLACK).astimezone(dt.UTC).strftime(fmt),
+            "page_size": str(PAGE_SIZE),
+        }
+        want = session_id(run_id)
+        total = 0.0
+        try:
+            async with httpx.AsyncClient(
+                base_url=self.url, transport=transport, timeout=30,
+                headers={"Authorization": f"Bearer {self.spend_key}"},
+            ) as client:
+                for page in range(1, MAX_PAGES + 1):
+                    reply = await client.get("/spend/logs/v2", params={**params, "page": str(page)})
+                    reply.raise_for_status()
+                    body = reply.json()
+                    for row in body.get("data") or []:
+                        # The search matches session ids containing ours; count
+                        # only this run's.
+                        if isinstance(row, dict) and row.get("session_id") == want:
+                            spend = row.get("spend")
+                            if isinstance(spend, (int, float)) and not isinstance(spend, bool):
+                                total += float(spend)
+                    if page >= int(body.get("total_pages") or 1):
+                        break
+        except (httpx.HTTPError, ValueError, TypeError) as err:
+            log.warning("run %s: couldn't read its cost from the gateway: %s", run_id, err)
+            return None
+        return total
