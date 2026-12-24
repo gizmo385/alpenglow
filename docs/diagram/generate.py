@@ -67,7 +67,7 @@ SSO_PROVIDER = "keycloak"
 # The foundations many services build on. Only these sit in the bottom row; anything else
 # that others reach (Vikunja, Mosquitto, Uptime Kuma, ...) stays a card, linked on hover.
 BOUNCER = "crowdsec"  # Caddy's crowdsec bouncer checks every request against it (caddy/conf/Caddyfile)
-CORE_SERVICES = ["postgres", "redis", "keycloak", "ollama", "signoz", "docker-proxy"]
+CORE_SERVICES = ["postgres", "redis", "keycloak", "ollama", "litellm", "signoz", "docker-proxy"]
 COLUMNS = [{"Media", "Home"}, {"Productivity"}, {"Infrastructure"}, {"Monitoring"}]
 DEFAULT_CATEGORY = "Infrastructure"  # the dashboard's fallback too
 
@@ -83,6 +83,7 @@ PROVIDER_STYLE = {  # line colour and filter label per shared service
     "redis": ("#e3c44c", "Redis"),
     "mosquitto": ("#40c4b2", "Mosquitto"),
     "ollama": ("#9fd36a", "Ollama"),
+    "litellm": ("#e07ad6", "LiteLLM (optional)"),
     "docker-proxy": ("#9aa3b5", "Docker API"),
 }
 SPARE_COLORS = ["#6fb7f0", "#e07ad6", "#d9a066", "#7fd1e8"]  # for shared services added later
@@ -181,7 +182,7 @@ def resolve_shared(services):
             provider_of.setdefault(s.id, s.id)
     provider_of.update(NETWORK_OWNERS)
     provider_of.pop(INGRESS, None)
-    providers = set(provider_of.values()) | {SSO_PROVIDER}
+    providers = set(provider_of.values()) | {SSO_PROVIDER, "litellm"}
     sockets = {p: {m for m in services[p].mounts if m.startswith("/run/")} for p in providers}
     for s in services.values():
         uses = {provider_of[n] for n in s.joins if n in provider_of}
@@ -190,6 +191,9 @@ def resolve_shared(services):
             uses.add(SSO_PROVIDER)
         if s.telemetry and "signoz" in providers:
             uses.add("signoz")
+        # The optional gateway is reached over HTTPS across Docker daemons.
+        if s.id == "claude-dispatcher":
+            uses.add("litellm")
         uses.discard(s.id)
         s.uses = sorted(uses)
     # Services that others reach but that aren't foundational stay cards; the link shows on hover
