@@ -148,6 +148,12 @@ services:
     icon: ph-bookmark-simple
     description: Bookmark & link archive. Uses Keycloak for authentication.
 
+  litellm:
+    name: LiteLLM
+    category: Infrastructure
+    icon: ph-brain
+    description: Optional model gateway and spend tracking for the Claude dispatcher.
+
   mosquitto:
     category: Home
     icon: ph-broadcast

@@ -458,15 +458,17 @@ proxy that turns Anthropic's Messages API into theirs
 ([`app/dispatcher/gateway.py`](app/dispatcher/gateway.py)). In `.env`:
 
 ```sh
-MODEL_GATEWAY_URL=https://litellm.example.com    # no path; reachable from the job daemon and the dispatcher
+MODEL_GATEWAY_URL=https://litellm.acbc.house    # no path; reachable from the job daemon and the dispatcher
 MODEL_GATEWAY_KEY=sk-...                         # a LiteLLM virtual key, for model calls
 MODEL_GATEWAY_SPEND_KEY=sk-...                   # a key that can read spend logs (the master key)
 MODEL_GATEWAY_MODELS=opus=gpt-5,sonnet=gpt-5,haiku=gpt-5-mini
 ```
 
-`CLAUDE_CODE_OAUTH_TOKEN` isn't needed then. [`gateway/litellm.example.yaml`](gateway/litellm.example.yaml)
-is a LiteLLM config to start from. The egress proxies relay model calls to
-the gateway in place of `api.anthropic.com`, with the gateway's key in place
+`CLAUDE_CODE_OAUTH_TOKEN` isn't needed then. The [LiteLLM service](../litellm/README.md)
+runs separately with [this configuration](../litellm/config.yaml). Starting
+it does not change agent routing. Setting the URL switches **all** agents.
+
+The egress proxies relay model calls to the gateway in place of `api.anthropic.com`, with the gateway's key in place
 of the Claude token; jobs still get only a run token. `MODEL_GATEWAY_MODELS`
 says which gateway model each of Claude Code's aliases means, so agents'
 `model` and `models` stay as they are; a full gateway model name works in

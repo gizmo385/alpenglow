@@ -56,7 +56,7 @@ SPOTS = {  # card top-left
     "claude-dispatcher/brokers": (880, 370), "claude-dispatcher/dispatcher": (880, 510),
     "caddy": (580, 190), "cve-scanner": (720, 190), "glances": (1130, 170), "alpenglow_dashboard": (1090, 250),
     "updates-tracker": (1074, 448),
-    "airtrail": (340, 680), "freshrss": (500, 680), "vikunja": (852, 680),
+    "airtrail": (340, 680), "freshrss": (500, 680), "litellm": (660, 680), "vikunja": (852, 680),
     "home_assistant": (1330, 730), "amniotic": (1494, 730),
     # On caddy and nothing else, but the brokers reach them
     "crowdsec": (1300, 374), "uptime_kuma": (1300, 424),

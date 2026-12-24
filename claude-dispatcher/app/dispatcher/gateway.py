@@ -22,7 +22,7 @@ What changes:
   it off every allowed tool is sent up front.
 - WebSearch is a server-side tool. LiteLLM turns it into OpenAI's own web
   search; for providers without one it can run the searches itself (see
-  gateway/litellm.example.yaml).
+  litellm/config.yaml).
 - Cost. Claude Code prices every call from its own list of Claude prices, so
   behind a gateway its ``total_cost_usd`` is wrong. The egress proxy tags each
   model call with the run's id (``x-litellm-session-id``, which a job can't
