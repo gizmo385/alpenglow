@@ -1,0 +1,6 @@
+# Read with --config (see compose.yaml). Models are added in the UI and stored
+# in the database (STORE_MODEL_IN_DB).
+general_settings:
+  master_key: os.environ/LITELLM_MASTER_KEY
+  # Turns off the UI_USERNAME/UI_PASSWORD login; sign in through Keycloak.
+  disable_env_credential_login: true

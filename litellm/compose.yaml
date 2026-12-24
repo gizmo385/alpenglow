@@ -5,6 +5,9 @@ services:
     image: ghcr.io/berriai/litellm:main-stable@sha256:985c86adab944dc7d8dc88ff8a1b8d325c221b196c965ab1747f29eb5a33fc07
     restart: unless-stopped
     env_file: .env
+    command: ["--config", "/app/config.yaml"]
+    volumes:
+      - ./config.yaml:/app/config.yaml:ro
     environment:
       DATABASE_URL: postgresql://litellm:${POSTGRES_PASSWORD}@postgres.postgres:5432/litellm
       STORE_MODEL_IN_DB: "True"
