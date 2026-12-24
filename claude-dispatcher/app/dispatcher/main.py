@@ -8,6 +8,7 @@ import dataclasses
 import datetime as dt
 import hashlib
 import hmac
+import itertools
 import logging
 import os
 import re
@@ -40,7 +41,7 @@ from .proving import rules as proving_rules
 from .jobs import CHANGES_MAX_BYTES, SITE, JobResult, Runner, SessionIO, new_run_id
 from .sessions import SESSION_ID, SessionFiles
 from .steps import Step
-from .store import MAX_STEPS, Run, Session, SessionEvent, Store, now
+from .store import MAX_STEPS, CostCheck, Run, Session, SessionEvent, Store, now
 from .brokers import tokens as broker_tokens
 from .vikunja import Vikunja
 from .webhook import Trigger, html_to_text, parse, verify
@@ -153,9 +154,9 @@ def start_of_day() -> dt.datetime:
     return dt.datetime.combine(dt.datetime.now(dt.UTC).date(), dt.time(), dt.UTC)
 
 
-# When to look up a run's cost from the gateway, in seconds after the last
-# look (gateway.py). LiteLLM's spend logs lag the calls by up to about a minute.
-COST_LOOKUP_DELAYS = (20.0, 40.0, 120.0, 300.0)
+# The store schedules the first check 20 seconds after finish. These are
+# absolute offsets from finish, so a restart doesn't reset the window.
+COST_FOLLOWUPS = (60, 180, 480)
 
 
 class Dispatcher:
@@ -170,6 +171,8 @@ class Dispatcher:
         sessions: SessionFiles | None = None,
         github: GitHubApp | None = None,
     ):
+        if runner.gateway is not None:
+            runner.gateway.validate_models(cfg.profiles)
         self.cfg = cfg
         self.vikunja = vikunja
         self.runner = runner
@@ -187,8 +190,6 @@ class Dispatcher:
         self.profile_slots = {name: asyncio.Semaphore(p.max_concurrent) for name, p in cfg.profiles.items()}
         # The sites held for a person in each session's running run.
         self.live_holds: dict[str, SiteHolds] = {}
-        # Background lookups of runs' costs from the gateway (settle_cost).
-        self._cost_tasks: set[asyncio.Task] = set()
         # What a person can allow or keep blocked for a conversation, by kind.
         self.permissions = Permissions()
         self.permissions.register(Kind(
@@ -310,7 +311,9 @@ class Dispatcher:
                 files = snapshot.tar
                 prompt = repos.prompt_note(snapshot, profile.repo) + "\n\n" + prompt
             holds = None
-            started = dt.datetime.now(dt.UTC)
+            gateway = self.runner.gateway
+            if gateway and gateway.spend_key:
+                self.store.mark_cost_pending(run_id, gateway.url)
             if profile.approvals and session_id is not None:
                 holds = SiteHolds(on_change=lambda sites: self.store.set_holds(run_id, sites))
                 self.live_holds[session_id] = holds
@@ -330,28 +333,41 @@ class Dispatcher:
                 # Claude Code priced the gateway's models as Claude: drop
                 # that, and read what they cost from the gateway instead.
                 result = dataclasses.replace(result, cost_usd=None)
-                task = asyncio.create_task(self.settle_cost(run_id, started))
-                self._cost_tasks.add(task)
-                task.add_done_callback(self._cost_tasks.discard)
             return result
 
-    async def settle_cost(self, run_id: str, started: dt.datetime,
-                          delays: tuple[float, ...] = COST_LOOKUP_DELAYS) -> None:
-        """Record what the gateway says a run cost. LiteLLM writes its spend
-        logs in batches, so look a few times, each a while after the last,
-        keeping the latest total; an answer that's the same as the one before
-        means they're all in."""
-        last = None
-        for delay in delays:
-            await asyncio.sleep(delay)
-            cost = await self.runner.gateway.run_cost(run_id, started)
-            if cost is None:
-                continue
-            if cost > 0:
-                self.store.set_cost(run_id, cost)
-            if cost == last:
+    async def settle_cost(self, check: CostCheck) -> None:
+        """Only a successful post-window lookup can complete a run's accounting."""
+        try:
+            # Bound the time a slow gateway can delay the next sweep.
+            async with asyncio.timeout(90):
+                cost = await self.runner.gateway.run_cost(check.id, check.started_at)
+            if cost is None or cost < (check.cost_usd or 0):
+                # An unavailable or incomplete snapshot must not erase a partial total.
                 return
-            last = cost
+            if check.finished_at is None:
+                next_check = check.scanned_at + dt.timedelta(minutes=1)
+            else:
+                # Use the scan time, so a slow early response cannot finalize a run.
+                deadlines = (check.finished_at + dt.timedelta(seconds=n) for n in COST_FOLLOWUPS)
+                next_check = next((t for t in deadlines if t > check.scanned_at), None)
+                if not cost and next_check is None and check.scanned_at < check.finished_at + dt.timedelta(hours=1):
+                    # No rows yet. Allow for a longer ingestion delay without recording a free run.
+                    next_check = check.scanned_at + dt.timedelta(minutes=5)
+            await asyncio.to_thread(self.store.record_cost, check, cost, next_check)
+        except Exception:
+            log.exception("run %s: gateway cost check failed, will retry", check.id)
+
+    async def recover_costs(self) -> None:
+        """Sweep due running and finished runs on startup and periodically thereafter."""
+        while True:
+            try:
+                checks = await asyncio.to_thread(self.store.due_costs, self.runner.gateway.url)
+                # One dispatcher owns the loop. Finish this sweep before reading again.
+                for batch in itertools.batched(checks, 4):
+                    await asyncio.gather(*(self.settle_cost(check) for check in batch))
+            except Exception:
+                log.exception("could not recover pending gateway costs, will retry")
+            await asyncio.sleep(10)
 
     async def _pull_request_ended(self, sess: Session, profile: Profile, run_id: str) -> bool:
         """Whether the session's pull request was merged since the last run.
@@ -451,6 +467,8 @@ class Dispatcher:
         """Use ``cfg`` (agents/ read again) from the next run on. Runs going
         now keep the profile they started with. Returns the agents whose
         settings changed."""
+        if self.runner.gateway is not None:
+            self.runner.gateway.validate_models(cfg.profiles)
         changed = [n for n in sorted(set(cfg.profiles) | set(self.cfg.profiles))
                    if cfg.profiles.get(n) != self.cfg.profiles.get(n)]
         for name, p in cfg.profiles.items():
@@ -697,6 +715,8 @@ class Dispatcher:
             sess = self.store.get_session(session_id)
             if sess is None or sess.profile != profile.name:
                 return None, 404, f"there's no {name} session {session_id!r}"
+            if model is None and sess.model and not allows_model(profile, sess.model):
+                return None, 422, f"{name} no longer allows {sess.model}: choose another model"
         if profile.sessions and self.sessions is None:
             return None, 409, f"{name} keeps sessions, but SESSIONS_PATH isn't set"
         request = request.strip()
@@ -956,12 +976,6 @@ def create_app(
                 broker_secret=os.environ.get("BROKER_SECRET", ""),
                 broker_dir=os.environ.get("BROKER_SOCKET_DIR", ""),
             )
-            if n := store.fail_unfinished():
-                log.warning("marked %d run(s) left unfinished by the last restart as failed", n)
-            # Their containers are still running on the job daemon, with the
-            # Claude token, and nothing will read their results.
-            if n := runner.remove_orphans():
-                log.warning("removed %d job container(s) left running by the last restart", n)
             state["dispatcher"] = Dispatcher(
                 cfg,
                 Vikunja(os.environ["VIKUNJA_API_URL"], os.environ["VIKUNJA_API_TOKEN"]),
@@ -975,6 +989,12 @@ def create_app(
                 ),
                 github=github_app(),
             )
+            if n := store.fail_unfinished():
+                log.warning("marked %d run(s) left unfinished by the last restart as failed", n)
+            # Their containers are still running on the job daemon, with the
+            # Claude token, and nothing will read their results.
+            if n := runner.remove_orphans():
+                log.warning("removed %d job container(s) left running by the last restart", n)
             know_links(state["dispatcher"])
             know_actions(state["dispatcher"])
             state["secret"] = os.environ["WEBHOOK_SECRET"]
@@ -995,9 +1015,17 @@ def create_app(
             backfill = asyncio.create_task(asyncio.to_thread(history.backfill_logged, state["dispatcher"]))
             state["tasks"].add(backfill)
             backfill.add_done_callback(state["tasks"].discard)
-        yield
-        if state["brokers_client"] is not None:
-            await state["brokers_client"].aclose()
+        d = state["dispatcher"]
+        gateway = d.runner.gateway
+        recovery = asyncio.create_task(d.recover_costs()) if gateway and gateway.spend_key else None
+        try:
+            yield
+        finally:
+            if recovery:
+                recovery.cancel()
+                await asyncio.gather(recovery, return_exceptions=True)
+            if state["brokers_client"] is not None:
+                await state["brokers_client"].aclose()
 
     app = FastAPI(title="claude-dispatcher", lifespan=lifespan)
 
@@ -1106,13 +1134,22 @@ def create_app(
         d = check_dashboard_auth(request)
         return editing.catalogue(d.cfg.registry)
 
+    async def validate_edit(d: Dispatcher, name: str, files: dict) -> tuple[Profile | None, str | None]:
+        profile, why = await asyncio.to_thread(editing.validate, agents_path(), name, files)
+        if profile and d.runner.gateway:
+            try:
+                d.runner.gateway.validate_models({name: profile})
+            except config_mod.ConfigError as err:
+                return None, str(err)
+        return profile, why
+
     @app.post("/agents/validate")
     async def validate_agent(request: Request) -> dict:
         """Would the dispatcher load this agent? ``files`` replace the
         agent's own (a new name is a new agent). Writes nothing."""
         d = check_dashboard_auth(request)
         name, files = await edit_body(request)
-        profile, why = await asyncio.to_thread(editing.validate, agents_path(), name, files)
+        profile, why = await validate_edit(d, name, files)
         current = d.cfg.profiles.get(name)
         return {
             "ok": profile is not None,
@@ -1129,9 +1166,9 @@ def create_app(
         d = check_dashboard_auth(request)
         try:
             cfg = await asyncio.to_thread(config_mod.load, agents_path())
+            changed = d.reload(cfg)
         except config_mod.ConfigError as err:
             raise HTTPException(status_code=422, detail=f"agents/ doesn't load, so nothing changed: {err}") from None
-        changed = d.reload(cfg)
         brokers_ok, brokers_detail = True, None
         try:
             resp = await brokers("POST", "/agents/reload")
@@ -1154,7 +1191,7 @@ def create_app(
             body = await request.json()
         except ValueError:
             body = {}
-        profile, why = await asyncio.to_thread(editing.validate, agents_path(), name, files)
+        profile, why = await validate_edit(d, name, files)
         if profile is None:
             raise HTTPException(status_code=422, detail=why)
         if d.github is None:

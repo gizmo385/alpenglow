@@ -61,6 +61,11 @@ CREATE TABLE IF NOT EXISTS run_steps (
 );
 -- The repo snapshot a run read, as owner/name@commit (repos.py).
 ALTER TABLE runs ADD COLUMN IF NOT EXISTS repo TEXT;
+-- A gateway run stays pending while cost_due_at is set, even with a partial total.
+ALTER TABLE runs ADD COLUMN IF NOT EXISTS gateway_url TEXT;
+ALTER TABLE runs ADD COLUMN IF NOT EXISTS cost_due_at TIMESTAMPTZ;
+CREATE INDEX IF NOT EXISTS runs_cost_due ON runs (gateway_url, cost_due_at)
+    WHERE cost_due_at IS NOT NULL;
 -- Sessions: runs of an agent with `sessions: true` that continue one
 -- conversation. The workspace and transcript between runs are a file in
 -- SESSIONS_PATH; this keeps what's needed to resume.
@@ -353,6 +358,19 @@ def _run(row: dict) -> Run:
     return Run(**{k: row[k] for k in COLUMNS})
 
 
+@dataclass(frozen=True)
+class CostCheck:
+    id: str
+    started_at: dt.datetime
+    finished_at: dt.datetime | None
+    cost_usd: float | None
+    scanned_at: dt.datetime
+
+
+# Restart the post-run window even if a provisional lookup is in flight.
+_FIRST_COST_CHECK = "cost_due_at = CASE WHEN cost_due_at IS NOT NULL THEN now() + interval '20 seconds' END, "
+
+
 class Store:
     def __init__(self, dsn: str):
         self.dsn = dsn
@@ -384,6 +402,7 @@ class Store:
         """Mark runs left queued or running by a previous process as failed."""
         return self._execute(
             "UPDATE runs SET status = 'failed', finished_at = %s, "
+            f"{_FIRST_COST_CHECK}"
             "result = 'The dispatcher restarted before this run finished.' "
             "WHERE status IN ('queued', 'running')",
             (now(),),
@@ -415,16 +434,41 @@ class Store:
         cost_usd: float | None = None,
         verdict: str | None = None,
     ) -> None:
-        # A cost the gateway already reported (set_cost) isn't cleared.
+        # Keep any provisional total from the gateway.
         self._execute(
             "UPDATE runs SET status = %s, finished_at = %s, result = %s, turns = %s, "
+            f"{_FIRST_COST_CHECK}"
             "cost_usd = COALESCE(%s, cost_usd), verdict = %s WHERE id = %s",
             ("failed" if failed else "done", now(), result[:RESULT_MAX_CHARS], turns, cost_usd, verdict, run_id),
         )
 
-    def set_cost(self, run_id: str, cost_usd: float) -> None:
-        """A run's cost as the model gateway recorded it (gateway.py)."""
-        self._execute("UPDATE runs SET cost_usd = %s WHERE id = %s", (cost_usd, run_id))
+    def mark_cost_pending(self, run_id: str, gateway_url: str) -> None:
+        """Persist the obligation before the runner can make a billable call."""
+        if not self._execute(
+            "UPDATE runs SET gateway_url = %s, cost_due_at = now() + interval '1 minute' "
+            "WHERE id = %s AND status = 'running' AND started_at IS NOT NULL",
+            (gateway_url, run_id),
+        ).rowcount:
+            raise RuntimeError(f"could not register gateway accounting for run {run_id}")
+
+    def due_costs(self, gateway_url: str) -> list[CostCheck]:
+        """Reading a due run leaves it pending until its result is saved."""
+        rows = self._execute(
+            "SELECT id, started_at, finished_at, cost_usd, now() AS scanned_at FROM runs "
+            "WHERE gateway_url = %s AND cost_due_at <= now() ORDER BY cost_due_at",
+            (gateway_url,),
+        )
+        return [CostCheck(**row) for row in rows.fetchall()]
+
+    def record_cost(self, check: CostCheck, cost: float, next_check: dt.datetime | None) -> None:
+        """Save the total and next check together. If the run finished during
+        the lookup, keep the new post-run schedule set by finish()."""
+        self._execute(
+            "UPDATE runs SET cost_usd = COALESCE(%s, cost_usd), "
+            "cost_due_at = CASE WHEN finished_at IS NOT DISTINCT FROM %s THEN %s ELSE cost_due_at END "
+            "WHERE id = %s",
+            (cost or None, check.finished_at, next_check, check.id),
+        )
 
     def set_changes(self, run_id: str, changes: str) -> None:
         self._execute("UPDATE runs SET changes = %s WHERE id = %s", (changes[:CHANGES_MAX_CHARS], run_id))

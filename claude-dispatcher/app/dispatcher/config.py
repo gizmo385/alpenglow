@@ -544,7 +544,14 @@ def _check_broker_agent(profile: Profile, projects: tuple[int, ...]) -> None:
         raise ValueError(f"an agent with brokers can't have {', '.join(bad)}" + why)
 
 
-_MODEL = re.compile(r"[a-z0-9][a-z0-9.\-\[\]]{0,63}")
+# Shared by agent defaults, selectable models, the agents broker and LiteLLM.
+MODEL_NAME = re.compile(r"[A-Za-z0-9][A-Za-z0-9._:/@\[\]-]{0,127}")
+
+
+def model_name(value: object, where: str) -> str:
+    if not isinstance(value, str) or not MODEL_NAME.fullmatch(value):
+        raise ValueError(f"{where}: {value!r} isn't a model name")
+    return value
 
 
 def allows_model(profile: "Profile", model: str) -> bool:
@@ -553,11 +560,11 @@ def allows_model(profile: "Profile", model: str) -> bool:
 
 
 def _models(raw) -> tuple[str, ...]:
-    models = _tuple(raw)
-    for m in models:
-        if not _MODEL.fullmatch(m):
-            raise ValueError(f"models: {m!r} isn't a model name (an alias like opus, or a model id)")
-    return models
+    if raw is None:
+        return ()
+    if not isinstance(raw, list):
+        raise ValueError("models: expected a list")
+    return tuple(model_name(m, "models") for m in raw)
 
 
 def load_agent(folder: Path, defaults: dict, registry: Registry | None = None) -> tuple[Profile, tuple[int, ...]]:
@@ -587,7 +594,7 @@ def load_agent(folder: Path, defaults: dict, registry: Registry | None = None) -
         allowed_tools=_tuple(raw["tools"]) if "tools" in raw else Profile.allowed_tools,
         egress=_tuple(raw.get("egress")),
         allowed_users=_tuple(vikunja_in.get("users")),
-        model=raw.get("model"),
+        model=model_name(raw["model"], "model") if raw.get("model") is not None else None,
         models=_models(raw.get("models")),
         max_turns=int(limits.get("max_turns", Profile.max_turns)),
         timeout_minutes=int(limits.get("timeout_minutes", Profile.timeout_minutes)),

@@ -3,7 +3,6 @@
 import asyncio
 import datetime as dt
 import json
-from types import SimpleNamespace
 from urllib.parse import parse_qs, urlsplit
 
 import httpx
@@ -12,7 +11,6 @@ import pytest
 from dispatcher.config import Profile
 from dispatcher.gateway import Gateway, parse_models, session_id
 from dispatcher.jobs import container_options
-from dispatcher.main import Dispatcher
 
 
 def gateway(**kw) -> Gateway:
@@ -39,6 +37,7 @@ def test_from_env():
 
 @pytest.mark.parametrize("env", [
     {"MODEL_GATEWAY_URL": "https://llm.example.com"},  # no key
+    {"MODEL_GATEWAY_URL": "https://llm.example.com", "MODEL_GATEWAY_KEY": "k", "MODEL_GATEWAY_MODELS": "opus=a,opus=b"},
     {"MODEL_GATEWAY_URL": "llm.example.com", "MODEL_GATEWAY_KEY": "k"},
     {"MODEL_GATEWAY_URL": "https://llm.example.com/litellm", "MODEL_GATEWAY_KEY": "k"},
     {"MODEL_GATEWAY_URL": "https://llm.example.com", "MODEL_GATEWAY_KEY": "k", "MODEL_GATEWAY_MODELS": "gpt=gpt-5"},
@@ -60,6 +59,7 @@ def test_job_env_behind_a_gateway():
         "environment"]
     assert env["ANTHROPIC_AUTH_TOKEN"] == "run-token"
     assert "CLAUDE_CODE_OAUTH_TOKEN" not in env
+    assert env["ANTHROPIC_MODEL"] == "gpt-5"
     assert env["ANTHROPIC_DEFAULT_SONNET_MODEL"] == "gpt-5"
     # Held-back tools (brokers, WebSearch) never reach a non-Anthropic model.
     assert env["ENABLE_TOOL_SEARCH"] == "false"
@@ -122,19 +122,3 @@ def test_run_cost_unknown_on_errors_or_without_a_spend_key():
     no_key = gateway(spend_key=None)
     assert asyncio.run(no_key.run_cost("0123456789ab", SINCE, UNTIL, transport=spend_logs([[]], seen))) is None
     assert seen == []
-
-
-def test_settle_cost_keeps_looking_until_the_total_holds():
-    answers = iter([0.0, 0.4, None, 0.9, 0.9, 5.0])
-    recorded = []
-
-    async def run_cost(run_id, since):
-        return next(answers)
-
-    fake = SimpleNamespace(
-        runner=SimpleNamespace(gateway=SimpleNamespace(run_cost=run_cost)),
-        store=SimpleNamespace(set_cost=lambda run_id, cost: recorded.append((run_id, cost))),
-    )
-    asyncio.run(Dispatcher.settle_cost(fake, "0123456789ab", SINCE, delays=(0,) * 6))
-    # Nothing logged yet is never recorded as free; it stops once 0.9 holds.
-    assert recorded == [("0123456789ab", 0.4), ("0123456789ab", 0.9), ("0123456789ab", 0.9)]

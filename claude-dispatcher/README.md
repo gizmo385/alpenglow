@@ -470,7 +470,19 @@ the gateway in place of `api.anthropic.com`, with the gateway's key in place
 of the Claude token; jobs still get only a run token. `MODEL_GATEWAY_MODELS`
 says which gateway model each of Claude Code's aliases means, so agents'
 `model` and `models` stay as they are; a full gateway model name works in
-them too.
+them too (for example, `openai/gpt-5` if LiteLLM exposes that exact name).
+Startup and agent reload require a mapping for every alias used by any
+agent, including `sonnet` for an omitted default and `haiku` for background
+calls even on agents with explicit provider models. The `opusplan` alias
+requires both `opus` and `sonnet`. The dispatcher checks names locally. It cannot confirm which models
+the provider or virtual key allows.
+
+Before enabling the gateway for normal jobs, run a controlled smoke test
+with a real provider from the server's rootless job network. Check that the
+egress proxy can reach LiteLLM, a tool call and a background call work, and
+the dispatcher can read spend logs for that exact run. Compare the stored
+total with LiteLLM after the last poll. Keep the gateway disabled until
+these checks pass.
 
 What carries over unchanged: tool calls (LiteLLM turns the provider's back
 into `tool_use` blocks, so tools, brokers, approvals and the run's steps
@@ -499,9 +511,16 @@ What doesn't carry over:
   with the run (`x-litellm-session-id: alpenglow-run-<run id>`, plus an
   `agent:<name>` tag; any `x-litellm-*` header from the job is dropped), and
   once a run ends the dispatcher adds up what LiteLLM's spend logs say its
-  calls cost. LiteLLM writes those in batches, so a run's cost appears a
-  minute or so after it finishes, and isn't in the card's footer. Without
-  `MODEL_GATEWAY_SPEND_KEY`, or a database behind LiteLLM, runs have no cost.
+  calls cost. With spend logging enabled, the dispatcher records the run
+  in Postgres before launch. A single dispatcher checks for due runs at
+  startup and waits ten seconds between sweeps. Running jobs get provisional totals, then successful
+  and failed jobs are checked about 20 seconds, 1 minute, 3 minutes and
+  8 minutes after finishing. If no spend appears, checks continue every
+  five minutes for up to an hour. Logs arriving later can be missed.
+  A failed lookup or write leaves the check pending for the same gateway URL.
+  After a restart the dispatcher picks up those checks from Postgres.
+  Cost isn't in the card's footer. Without `MODEL_GATEWAY_SPEND_KEY` or a
+  database behind LiteLLM, runs have no cost.
   Claude Code's own cost metrics in SigNoz are wrong the same way.
 - **WebSearch** on a provider with no web search of its own needs LiteLLM
   to run the searches (above). WebFetch works as is.

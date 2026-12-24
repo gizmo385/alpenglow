@@ -306,6 +306,8 @@ def test_start_agent_runs_as_the_person_who_allowed_it():
     assert body["agent"] == "assistant" and body["allowed_by"] == "chris (dashboard)"
     assert (body["by_agent"], body["by_run"]) == ("ops", "abcdefabcdef")
     assert "abc123def" not in body["request"]  # redacted, as the card showed it
+    allowed(lambda: t["start_agent"].run(OPS, {"agent": "assistant", "request": request, "model": "openai/gpt-5"}))
+    assert fake.started[-1]["model"] == "openai/gpt-5"
     for bad in ({"agent": "ops", "request": "x"}, {"agent": "assistant", "request": "  "},
                 {"agent": "assistant", "request": "x" * 901}, {"agent": "assistant", "request": "x", "model": "A B"}):
         with pytest.raises(server.ToolError):

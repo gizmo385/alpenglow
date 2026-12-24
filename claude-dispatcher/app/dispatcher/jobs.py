@@ -470,7 +470,7 @@ def container_options(
         environment={
             **credential,
             # Which of the gateway's models opus, sonnet and haiku mean.
-            **(gateway.job_env() if gateway else {}),
+            **(gateway.job_env(profile.model) if gateway else {}),
             "ANTHROPIC_BASE_URL": proxy + MODEL_PATH,
             # Update checks, error reports and feature flags would go straight
             # to api.anthropic.com, which the proxy no longer lets through.

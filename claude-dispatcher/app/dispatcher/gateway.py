@@ -38,19 +38,19 @@ from __future__ import annotations
 
 import datetime as dt
 import logging
+import math
 import os
-import re
 from dataclasses import dataclass, field
 from urllib.parse import urlsplit
 
 import httpx
 
+from .config import ConfigError, Profile, model_name
+
 log = logging.getLogger(__name__)
 
 # Claude Code's aliases, each overridden by ANTHROPIC_DEFAULT_<ALIAS>_MODEL.
 ALIASES = ("opus", "sonnet", "haiku", "fable")
-# A model name LiteLLM might use: "gpt-5", "openai/gpt-5-mini", "o4-mini".
-_MODEL_NAME = re.compile(r"[A-Za-z0-9][A-Za-z0-9._:/@-]{0,127}")
 # How the proxy names a run in LiteLLM's spend logs. A prefix, because the
 # spend log search matches any session id that contains the text.
 SESSION_PREFIX = "alpenglow-run-"
@@ -77,9 +77,9 @@ def parse_models(raw: str) -> dict[str, str]:
         if not sep or alias not in ALIASES:
             raise ValueError(f"MODEL_GATEWAY_MODELS: {part.strip()!r} isn't alias=model "
                              f"with an alias from {', '.join(ALIASES)}")
-        if not _MODEL_NAME.fullmatch(model):
-            raise ValueError(f"MODEL_GATEWAY_MODELS: {model!r} isn't a model name")
-        models[alias] = model
+        if alias in models:
+            raise ValueError(f"MODEL_GATEWAY_MODELS: duplicate alias {alias}")
+        models[alias] = model_name(model, "MODEL_GATEWAY_MODELS")
     return models
 
 
@@ -92,11 +92,11 @@ class Gateway:
 
     def __post_init__(self):
         parts = urlsplit(self.url)
-        if parts.scheme not in ("http", "https") or not parts.hostname:
-            raise ValueError(f"MODEL_GATEWAY_URL: {self.url!r} isn't an http(s) URL")
-        if parts.path not in ("", "/") or parts.query:
+        if parts.scheme not in ("http", "https") or not parts.hostname or parts.username is not None:
+            raise ValueError("MODEL_GATEWAY_URL must be an http(s) URL without credentials")
+        if parts.path not in ("", "/") or parts.query or parts.fragment:
             # The proxy relays /v1/... onto the host as it is.
-            raise ValueError(f"MODEL_GATEWAY_URL: {self.url!r} must have no path")
+            raise ValueError("MODEL_GATEWAY_URL must have no path, query or fragment")
         if not self.key:
             raise ValueError("MODEL_GATEWAY_KEY isn't set")
 
@@ -114,11 +114,29 @@ class Gateway:
             models=parse_models(env.get("MODEL_GATEWAY_MODELS") or ""),
         )
 
-    def job_env(self) -> dict[str, str]:
+    def validate_models(self, profiles: dict[str, Profile]) -> None:
+        """Claude Code also calls Haiku in the background, independently of --model."""
+        missing = []
+        if "haiku" not in self.models:
+            missing.append("haiku (background calls)")
+        for name, profile in profiles.items():
+            for model in dict.fromkeys((profile.model or "sonnet", *profile.models)):
+                alias = model.lower().removesuffix("[1m]")
+                # Claude Code's opusplan switches from Opus to Sonnet after planning.
+                required = ("opus", "sonnet") if alias == "opusplan" else (alias,)
+                for key in required:
+                    if key in ALIASES and key not in self.models:
+                        missing.append(f"{key} ({name})")
+        if missing:
+            raise ConfigError("MODEL_GATEWAY_MODELS missing " + ", ".join(missing))
+
+    def job_env(self, model: str | None = None) -> dict[str, str]:
         """What a job needs on top of the usual: each alias's gateway model,
         and every tool sent up front (see above)."""
         return {
             "ENABLE_TOOL_SEARCH": "false",
+            # Pin the implicit default validated above, even if the CLI changes its default.
+            **({"ANTHROPIC_MODEL": self.models["sonnet"]} if model is None else {}),
             **{f"ANTHROPIC_DEFAULT_{alias.upper()}_MODEL": model for alias, model in self.models.items()},
         }
 
@@ -151,16 +169,23 @@ class Gateway:
                     reply = await client.get("/spend/logs/v2", params={**params, "page": str(page)})
                     reply.raise_for_status()
                     body = reply.json()
-                    for row in body.get("data") or []:
+                    if not isinstance(body, dict) or not isinstance(body.get("data"), list):
+                        raise ValueError("invalid spend log page")
+                    pages = int(body["total_pages"])
+                    if pages > MAX_PAGES or pages < 0:
+                        raise ValueError("spend log page count outside supported range")
+                    for row in body["data"]:
                         # The search matches session ids containing ours; count
                         # only this run's.
                         if isinstance(row, dict) and row.get("session_id") == want:
                             spend = row.get("spend")
                             if isinstance(spend, (int, float)) and not isinstance(spend, bool):
                                 total += float(spend)
-                    if page >= int(body.get("total_pages") or 1):
+                    if page >= pages:
                         break
-        except (httpx.HTTPError, ValueError, TypeError) as err:
+                if not math.isfinite(total):
+                    raise ValueError("invalid spend total")
+        except (httpx.HTTPError, ValueError, TypeError, KeyError, OverflowError) as err:
             log.warning("run %s: couldn't read its cost from the gateway: %s", run_id, err)
             return None
         return total

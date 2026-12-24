@@ -95,11 +95,55 @@ def test_gateway_cost_survives_finish():
     run = Run(id="a", profile="p", trigger="t", task_id=None, title="", requested_by=None, status="queued", created_at=now())
     store.try_create(run)
     # The gateway's lookup can land before the run is marked finished.
-    store.set_cost("a", 0.42)
+    store.start("a")
+    store.mark_cost_pending("a", "https://llm.example.com")
+    store._execute("UPDATE runs SET cost_due_at = now() WHERE id = 'a'")
+    [check] = store.due_costs("https://llm.example.com")
+    store.record_cost(check, 0.42, now())
     store.finish("a", failed=False, result="ok", cost_usd=None)
     assert store.get("a").cost_usd == pytest.approx(0.42)
     store.finish("a", failed=False, result="ok", cost_usd=1.5)
     assert store.get("a").cost_usd == pytest.approx(1.5)
+
+
+def test_gateway_costs_survive_restart_and_finish_during_lookup():
+    store = db()
+    url = "https://llm.example.com"
+    for name in ("direct", "partial", "interrupted"):
+        store.try_create(Run(id=name, profile="p", trigger="t", task_id=None, title="",
+                             requested_by=None, status="queued", created_at=now()))
+        store.start(name)
+        if name != "direct":
+            store.mark_cost_pending(name, url)
+    store._execute("UPDATE runs SET cost_due_at = now() WHERE gateway_url IS NOT NULL")
+    running = {c.id: c for c in store.due_costs(url)}
+    assert set(running) == {"partial", "interrupted"}
+    assert all(c.finished_at is None for c in running.values())
+    store.finish("partial", failed=True, result="timeout")
+    # The running lookup arrives late. It can save cost but can't cancel the post-run check.
+    store.record_cost(running["partial"], 0.15, None)
+    restarted = Store(DATABASE_URL)
+    try:
+        restarted.fail_unfinished()
+        assert not restarted.due_costs(url)
+        store._execute("UPDATE runs SET cost_due_at = now() WHERE cost_due_at IS NOT NULL")
+        assert not restarted.due_costs(url + ".other")
+        pending = {c.id: c for c in restarted.due_costs(url)}
+        assert set(pending) == {"partial", "interrupted"}
+        partial = pending["partial"]
+        assert partial.cost_usd == pytest.approx(0.15)
+        assert partial.finished_at and partial.started_at == store.get("partial").started_at
+        assert pending["interrupted"].finished_at
+        restarted.record_cost(partial, 0.9, None)
+        # A crash after reading the second run needs no cleanup or expiry delay.
+        [retry] = store.due_costs(url)
+        assert retry.id == "interrupted"
+        store.record_cost(retry, 0.55, None)
+        assert not store.due_costs(url)
+        assert store.get("interrupted").cost_usd == pytest.approx(0.55)
+        assert store.get("partial").cost_usd == pytest.approx(0.9)
+    finally:
+        restarted.conn.close()
 
 
 def test_results_are_capped_and_times_are_iso():

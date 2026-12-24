@@ -1,0 +1,218 @@
+"""Dispatcher accounting and model selection without a live provider."""
+
+import asyncio
+import datetime as dt
+import tempfile
+import unittest
+from pathlib import Path
+from types import SimpleNamespace
+from unittest.mock import AsyncMock, Mock, call, patch
+
+import httpx
+
+from dispatcher.config import Config, ConfigError, Profile, allows_model, load_agent
+from dispatcher.gateway import MAX_PAGES, Gateway
+from dispatcher.jobs import JobResult, container_options
+from dispatcher.main import Dispatcher, create_app
+from dispatcher.store import CostCheck
+
+URL = "https://llm.example.com"
+START = dt.datetime(2026, 12, 23, tzinfo=dt.UTC)
+MODELS = {"haiku": "small", "sonnet": "openai/gpt-5"}
+OPS = Profile(name="ops")
+
+
+def dispatcher(gateway, store, profile=OPS):
+    runner = SimpleNamespace(gateway=gateway, run=Mock())
+    return Dispatcher(Config({profile.name: profile}), None, runner, 10, 1, store)
+
+
+def after(seconds):
+    return START + dt.timedelta(seconds=seconds)
+
+
+def check(seconds, previous=None, finished=START):
+    return CostCheck("run", START, finished, previous, after(seconds))
+
+
+class GatewayDispatchTests(unittest.IsolatedAsyncioTestCase):
+    async def test_full_window_including_repeated_empty_and_partial_totals(self):
+        for answers in ([0, 0, 0.4, 0.9], [0.4, 0.4, 0.4, 0.9]):
+            store = Mock()
+            d = dispatcher(Gateway(URL, "key", "spend", MODELS), store)
+            with patch.object(Gateway, "run_cost", side_effect=answers):
+                previous = None
+                for seconds, cost, due in zip((20, 60, 180, 480), answers, (60, 180, 480, None)):
+                    row = check(seconds, previous)
+                    await d.settle_cost(row)
+                    store.record_cost.assert_called_with(row, cost, after(due) if due else None)
+                    previous = cost
+
+    async def test_running_and_empty_checks_remain_provisional(self):
+        store = Mock()
+        d = dispatcher(Gateway(URL, "key", "spend", MODELS), store)
+        running = check(900, finished=None)
+        with patch.object(Gateway, "run_cost", side_effect=[0.2, 0, 0]):
+            await d.settle_cost(running)
+            await d.settle_cost(check(480))
+            await d.settle_cost(check(3600))
+        self.assertEqual(store.record_cost.call_args_list, [
+            call(running, 0.2, after(960)), call(check(480), 0, after(780)), call(check(3600), 0, None),
+        ])
+
+    async def test_incomplete_spend_pages_are_retryable(self):
+        gateway = Gateway(URL, "key", "spend", MODELS)
+        rows = [{"session_id": "alpenglow-run-run", "spend": 0.4}]
+        for body in ({}, {"data": rows, "total_pages": MAX_PAGES + 1}):
+            transport = httpx.MockTransport(lambda request: httpx.Response(200, json=body))
+            with self.assertLogs("dispatcher.gateway", level="WARNING"):
+                self.assertIsNone(await gateway.run_cost("run", START, transport=transport))
+
+    async def test_periodic_recovery_retries_failed_final_lookup_and_database_errors(self):
+        store = Mock()
+        d = dispatcher(Gateway(URL, "key", "spend", MODELS), store)
+        rows = [check(t, 0.4) for t in range(480, 540, 10)]
+        store.due_costs.side_effect = [OSError("database unavailable"), *([row] for row in rows)]
+        store.record_cost.side_effect = [OSError("write failed"), None]
+        # Failed lookups and writes leave the run due on the next sweep.
+        with (patch.object(Gateway, "run_cost", side_effect=[None, TimeoutError(), 0, 0.2, 0.8, 0.9]),
+              patch("asyncio.sleep", side_effect=[None] * len(rows) + [asyncio.CancelledError()]),
+              self.assertLogs("dispatcher", level="ERROR"),
+              self.assertRaises(asyncio.CancelledError)):
+            await d.recover_costs()
+        self.assertEqual(store.record_cost.call_args_list, [call(rows[-2], 0.8, None), call(rows[-1], 0.9, None)])
+        self.assertEqual(store.due_costs.call_args_list, [call(URL)] * 7)
+
+    async def test_sweep_waits_for_slow_lookup_and_reaches_every_due_run(self):
+        store = Mock()
+        d = dispatcher(Gateway(URL, "key", "spend", MODELS), store)
+        rows = [CostCheck(str(i), START, START, None, after(480)) for i in range(5)]
+        store.due_costs.return_value = rows
+        started, release = asyncio.Event(), asyncio.Event()
+
+        async def lookup(run_id, since):
+            if run_id == "0":
+                started.set()
+                await release.wait()
+            return 0.2
+
+        with (patch.object(Gateway, "run_cost", side_effect=lookup) as gateway,
+              patch("asyncio.sleep", side_effect=asyncio.CancelledError)):
+            worker = asyncio.create_task(d.recover_costs())
+            await asyncio.wait_for(started.wait(), 1)
+            store.due_costs.assert_called_once_with(URL)
+            release.set()
+            with self.assertRaises(asyncio.CancelledError):
+                await worker
+        store.due_costs.assert_called_once_with(URL)
+        self.assertCountEqual(gateway.await_args_list, [call(row.id, START) for row in rows])
+        self.assertCountEqual(store.record_cost.call_args_list, [call(row, 0.2, None) for row in rows])
+
+    async def test_lifespan_starts_and_cancels_recovery(self):
+        d = dispatcher(Gateway(URL, "key", "spend", MODELS), Mock())
+        started = asyncio.Event()
+        stopped = asyncio.Event()
+
+        async def worker():
+            started.set()
+            try:
+                await asyncio.Event().wait()
+            finally:
+                stopped.set()
+
+        d.recover_costs = AsyncMock(side_effect=worker)
+        app = create_app(d)
+        async with app.router.lifespan_context(app):
+            await asyncio.wait_for(started.wait(), 1)
+        self.assertTrue(stopped.is_set())
+        d.recover_costs.assert_awaited_once()
+
+    async def test_billable_runner_exception(self):
+        store = Mock()
+        d = dispatcher(Gateway(URL, "key", "spend", MODELS), store)
+
+        def timeout(*args, **kwargs):
+            store.mark_cost_pending.assert_called_once_with("run", URL)
+            raise TimeoutError("after model calls")
+
+        d.runner.run.side_effect = timeout
+        with self.assertRaisesRegex(TimeoutError, "after model calls"):
+            await d._run_job(OPS, "run", "prompt", "dashboard")
+        store.record_cost.assert_not_called()
+
+    async def test_registration_failure_prevents_untracked_spend(self):
+        store = Mock()
+        store.mark_cost_pending.side_effect = OSError("database unavailable")
+        d = dispatcher(Gateway(URL, "key", "spend", MODELS), store)
+        with self.assertRaises(OSError):
+            await d._run_job(OPS, "run", "prompt", "dashboard")
+        d.runner.run.assert_not_called()
+
+    async def test_returned_error_uses_gateway_cost(self):
+        store = Mock()
+        d = dispatcher(Gateway(URL, "key", "spend", MODELS), store)
+        d.runner.run.return_value = JobResult("failed", True, cost_usd=7)
+        result = await d._run_job(OPS, "run", "prompt", "dashboard")
+        self.assertTrue(result.is_error)
+        self.assertIsNone(result.cost_usd)
+        store.mark_cost_pending.assert_called_once_with("run", URL)
+
+    async def test_without_accounting(self):
+        for gateway, expected in ((None, 7), (Gateway(URL, "key", None, MODELS), None)):
+            store = Mock()
+            d = dispatcher(gateway, store)
+            app = create_app(d)
+            async with app.router.lifespan_context(app):
+                d.runner.run.return_value = JobResult("failed", True, cost_usd=7)
+                result = await d._run_job(OPS, "run", "prompt", "dashboard")
+            self.assertEqual(result.cost_usd, expected)
+            store.mark_cost_pending.assert_not_called()
+            store.due_costs.assert_not_called()
+
+    def test_background_mapping_even_with_explicit_provider_model(self):
+        profile = Profile(name="ops", model="openai/gpt-5")
+        with self.assertRaisesRegex(ConfigError, "haiku.*background"):
+            dispatcher(Gateway(URL, "key", models={"opus": "large"}), Mock(), profile)
+        gateway = Gateway(URL, "key", models={"haiku": "openai/small"})
+        dispatcher(gateway, Mock(), profile)
+        env = container_options(profile, "run-token", "img", run_id="run", gateway=gateway)["environment"]
+        self.assertEqual(env["ANTHROPIC_DEFAULT_HAIKU_MODEL"], "openai/small")
+        self.assertNotIn("ANTHROPIC_MODEL", env)
+        with self.assertRaisesRegex(ConfigError, "opus.*sonnet"):
+            gateway.validate_models({"ops": Profile(name="ops", model="opusplan")})
+
+    def test_missing_aliases_on_start_and_reload(self):
+        with self.assertRaisesRegex(ConfigError, "haiku.*background"):
+            dispatcher(Gateway(URL, "key", models={"sonnet": "gpt"}), Mock())
+        with self.assertRaisesRegex(ConfigError, "sonnet"):
+            dispatcher(Gateway(URL, "key", models={"haiku": "small"}), Mock())
+        d = dispatcher(Gateway(URL, "key", models=MODELS), Mock())
+        with self.assertRaisesRegex(ConfigError, "fable.*opus"):
+            d.reload(Config({"ops": OPS, "other": Profile(name="other", model="fable", models=("opus[1m]",))}))
+        self.assertEqual(d.cfg.profiles, {"ops": OPS})
+
+    def test_stale_session_choice_cannot_bypass_reloaded_allowlist(self):
+        store = Mock()
+        store.get_session.return_value = SimpleNamespace(profile="ops", model="opus")
+        d = dispatcher(Gateway(URL, "key", models=MODELS), store,
+                       Profile(name="ops", sessions=True, manual=True, models=("sonnet",)))
+        run, status, why = d.accept_manual("ops", "continue", "user", session_id="session")
+        self.assertIsNone(run)
+        self.assertEqual(status, 422)
+        self.assertIn("opus", why)
+
+    def test_provider_names_and_allowlist(self):
+        with tempfile.TemporaryDirectory() as root:
+            folder = Path(root) / "ops"
+            folder.mkdir()
+            path = folder / "agent.yaml"
+            path.write_text("model: openai/gpt-5\nmodels: [openai/gpt-5-mini, 'sonnet[1m]']\n")
+            profile, _ = load_agent(folder, {})
+            dispatcher(Gateway(URL, "key", models=MODELS), Mock(), profile)
+            self.assertTrue(allows_model(profile, "openai/gpt-5"))
+            self.assertTrue(allows_model(profile, "openai/gpt-5-mini"))
+            self.assertFalse(allows_model(profile, "openai/other"))
+            for bad in ("model: --flag", "model: 5", "models: [false]", "models: ['a b']"):
+                path.write_text(bad)
+                with self.assertRaises(ValueError):
+                    load_agent(folder, {})
