@@ -64,6 +64,7 @@ DNS = "pihole"
 SSO_PROVIDER = "keycloak"
 # The foundations many services build on. Only these sit in the bottom row; anything else
 # that others reach (Vikunja, Mosquitto, Uptime Kuma, ...) stays a card, linked on hover.
+BOUNCER = "crowdsec"  # Caddy's crowdsec bouncer checks every request against it (caddy/conf/Caddyfile)
 CORE_SERVICES = ["postgres", "redis", "keycloak", "ollama", "signoz", "docker-proxy"]
 COLUMNS = [{"Media", "Home"}, {"Productivity"}, {"Infrastructure", "Monitoring"}]
 DEFAULT_CATEGORY = "Infrastructure"  # the dashboard's fallback too
@@ -324,22 +325,31 @@ def draw(services, providers):
                 lanes.setdefault((u, ch), {"provider": u, "channel": ch, "users": []})["users"].append((s, i))
                 stubs.append((s, ci, i, u, ch))
 
-    widths = [max(30, (sum(1 for k in lanes if k[1] == ch) + 1) * LANE_GAP) for ch in range(n_ch)]
+    # Caddy → the bouncer gets its own lane, on the outside of the channel right of the bouncer's card
+    bouncer = (col_of[BOUNCER] + 1, next(i for i, s in enumerate(columns[col_of[BOUNCER]]) if s.id == BOUNCER)) \
+        if INGRESS in services and BOUNCER in col_of else None
+    extra = {bouncer[0]: 1} if bouncer else {}
+    widths = [max(30, (sum(1 for k in lanes if k[1] == ch) + extra.get(ch, 0) + 1) * LANE_GAP) for ch in range(n_ch)]
     ch_x, col_x, docker_r = place(widths)
     docker_r = max(docker_r, DX0 + 20 + row_w)  # the bottom row sets a minimum width
     for ch in range(n_ch):
         here = sorted((k for k in lanes if k[1] == ch), key=lambda k: rank[k[0]])
+        n = len(here) + extra.get(ch, 0)
         for j, k in enumerate(here):
-            lanes[k]["x"] = ch_x[ch] + (j + 1) * widths[ch] / (len(here) + 1)
+            lanes[k]["x"] = ch_x[ch] + (j + 1) * widths[ch] / (n + 1)
+    bouncer_x = ch_x[bouncer[0]] + n_b * widths[bouncer[0]] / (n_b + 1) \
+        if bouncer and (n_b := sum(1 for k in lanes if k[1] == bouncer[0]) + 1) else None
     cx = (DX0 + docker_r) / 2  # Caddy and the ingress line up over the middle
 
     # Card stub y: connections leaving the same side of a card get their own row
     sides = {}
     for s, ci, i, u, ch in stubs:
         sides.setdefault((s.id, ch), []).append(u)
+    if bouncer:
+        sides.setdefault((BOUNCER, bouncer[0]), []).append(INGRESS)
     stub_y = {}
-    for s, ci, i, u, ch in stubs:
-        group = sorted(sides[(s.id, ch)], key=rank.get)
+    for s, ci, i, u, ch in stubs + ([(services[BOUNCER], bouncer[0] - 1, bouncer[1], INGRESS, bouncer[0])] if bouncer else []):
+        group = sorted(sides[(s.id, ch)], key=lambda g: rank.get(g, len(rank)))
         spacing = 10 if len(group) == 2 else 8
         stub_y[(s.id, u)] = Y0 + i * PITCH + CARD_H / 2 + (group.index(u) - (len(group) - 1) / 2) * spacing
     for lane in lanes.values():
@@ -517,6 +527,14 @@ def draw(services, providers):
         with el(u, svc=INGRESS):
             path([(sx, caddy_y), (lane["x"], caddy_y)], colour[u])
             dot(lane["x"], caddy_y, colour[u])
+
+    # Caddy asks the bouncer about every request: just above Caddy's other stubs, then down the outside lane
+    if bouncer:
+        y = stub_y[(BOUNCER, INGRESS)]
+        sx = cx + 100 if bouncer_x > cx else cx - 100
+        ex = col_x[bouncer[0] - 1] + CARD_W
+        with el("public", svc=BOUNCER):
+            path([(sx, caddy_y - 10), (bouncer_x, caddy_y - 10), (bouncer_x, y), (ex + 4, y)], C["caddy"], arrow=True)
 
     # Service cards
     backup_svc = None

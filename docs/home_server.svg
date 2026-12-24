@@ -213,10 +213,10 @@
 <path d="M728,489 L728,762" fill="none" stroke="#6fb7f0" stroke-width="1.6" stroke-linejoin="round"/>
 </g>
 <g class="el lane t-signoz" data-users="alpenglow_dashboard updates-tracker claude-dispatcher">
-<path d="M728,762 L728,806" fill="none" stroke="#6fb7f0" stroke-width="1.6" stroke-linejoin="round"/>
+<path d="M728,762 L728,801" fill="none" stroke="#6fb7f0" stroke-width="1.6" stroke-linejoin="round"/>
 </g>
 <g class="el lane t-signoz" data-users="alpenglow_dashboard updates-tracker claude-dispatcher crowdsec">
-<path d="M728,806 L728,1066 L581.733,1066 L581.733,1106" fill="none" stroke="#6fb7f0" stroke-width="1.6" marker-end="url(#ah-6fb7f0)" stroke-linejoin="round"/>
+<path d="M728,801 L728,1066 L581.733,1066 L581.733,1106" fill="none" stroke="#6fb7f0" stroke-width="1.6" marker-end="url(#ah-6fb7f0)" stroke-linejoin="round"/>
 </g>
 <g class="el lane t-redis" data-users="copyparty">
 <path d="M482,528 L482,1018 L135.5,1018 L135.5,1106" fill="none" stroke="#e3c44c" stroke-width="1.6" marker-end="url(#ah-e3c44c)" stroke-linejoin="round"/>
@@ -396,8 +396,8 @@
 <circle cx="728" cy="762" r="3" fill="#6fb7f0"/>
 </g>
 <g class="el t-signoz" data-svc="crowdsec">
-<path d="M712,806 L728,806" fill="none" stroke="#6fb7f0" stroke-width="1.6" stroke-linejoin="round"/>
-<circle cx="728" cy="806" r="3" fill="#6fb7f0"/>
+<path d="M712,801 L728,801" fill="none" stroke="#6fb7f0" stroke-width="1.6" stroke-linejoin="round"/>
+<circle cx="728" cy="801" r="3" fill="#6fb7f0"/>
 </g>
 <g class="el t-docker-proxy" data-svc="cve-scanner">
 <path d="M712,845 L744,845" fill="none" stroke="#9aa3b5" stroke-width="1.6" stroke-linejoin="round"/>
@@ -414,6 +414,9 @@
 <g class="el t-signoz" data-svc="caddy">
 <path d="M533,300 L546,300" fill="none" stroke="#6fb7f0" stroke-width="1.6" stroke-linejoin="round"/>
 <circle cx="546" cy="300" r="3" fill="#6fb7f0"/>
+</g>
+<g class="el t-public" data-svc="crowdsec">
+<path d="M533,290 L760,290 L760,811 L716,811" fill="none" stroke="#cfd6de" stroke-width="1.6" marker-end="url(#ah-cfd6de)" stroke-linejoin="round"/>
 </g>
 <g class="el svc t-keycloak t-postgres t-redis t-public" data-svc="immich" data-label="Immich" data-deps="keycloak postgres redis">
 <rect x="102" y="362" width="150" height="30" rx="5" fill="#1a1f26" stroke="#f27a9b" stroke-width="1.4"/>
