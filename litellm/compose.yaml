@@ -1,0 +1,34 @@
+# LiteLLM: OpenAI-compatible gateway and admin UI. Login through Keycloak
+# (client "litellm"). See README.md.
+services:
+  litellm:
+    image: ghcr.io/berriai/litellm:main-stable@sha256:985c86adab944dc7d8dc88ff8a1b8d325c221b196c965ab1747f29eb5a33fc07
+    restart: unless-stopped
+    env_file: .env
+    environment:
+      DATABASE_URL: postgresql://litellm:${POSTGRES_PASSWORD}@postgres.postgres:5432/litellm
+      STORE_MODEL_IN_DB: "True"
+      PROXY_BASE_URL: https://litellm.acbc.house
+      GENERIC_AUTHORIZATION_ENDPOINT: https://sso.acbc.house/realms/acbc.house/protocol/openid-connect/auth
+      GENERIC_TOKEN_ENDPOINT: https://sso.acbc.house/realms/acbc.house/protocol/openid-connect/token
+      GENERIC_USERINFO_ENDPOINT: https://sso.acbc.house/realms/acbc.house/protocol/openid-connect/userinfo
+      GENERIC_SCOPE: openid profile email
+      GENERIC_USER_ID_ATTRIBUTE: preferred_username
+      GENERIC_USER_EMAIL_ATTRIBUTE: email
+    networks:
+      - caddy
+      - postgres
+      - ai
+    labels:
+      caddy: "*.acbc.house"
+      caddy.@litellm.host: "litellm.acbc.house"
+      caddy.reverse_proxy: "@litellm {{upstreams http 4000}}"
+
+networks:
+  caddy:
+    external: true
+  postgres:
+    external: true
+  # Reaches ollama.
+  ai:
+    external: true
