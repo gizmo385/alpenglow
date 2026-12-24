@@ -1,5 +1,20 @@
-# Read with --config (see compose.yaml). Models are added in the UI and stored
-# in the database (STORE_MODEL_IN_DB).
+# Read with --config (see compose.yaml). Models here are fixed; others can be
+# added in the UI and are stored in the database (STORE_MODEL_IN_DB).
+# Ollama's models are the ones in ollama/models.txt.
+model_list:
+  - model_name: qwen2.5:1.5b
+    litellm_params:
+      model: ollama_chat/qwen2.5:1.5b
+      api_base: http://ollama:11434
+  - model_name: qwen3:4b
+    litellm_params:
+      model: ollama_chat/qwen3:4b
+      api_base: http://ollama:11434
+  - model_name: deepseek-r1:14b
+    litellm_params:
+      model: ollama_chat/deepseek-r1:14b
+      api_base: http://ollama:11434
+
 general_settings:
   master_key: os.environ/LITELLM_MASTER_KEY
   # Turns off the UI_USERNAME/UI_PASSWORD login; sign in through Keycloak.

@@ -10,6 +10,7 @@ admin UI at https://ai.acbc.house/ui (the root page is only API docs).
   The env-var login (`UI_USERNAME`/`UI_PASSWORD`) is off
   (`config.yaml`); the master key is for API calls. SSO beyond 5 users may need LiteLLM's
   Enterprise licence; check their current terms.
-- Ollama is at `http://ollama:11434` over the `ai` network: add it in the UI
-  as an `ollama/<model>` model with that API base.
+- Ollama (`http://ollama:11434`, over the `ai` network) is wired up in
+  `config.yaml` for the models listed in `ollama/models.txt` (which `ollama-pull` downloads). Add a model there
+  when you pull a new one, or add any other model in the UI.
 - Apps use LiteLLM virtual keys, not Keycloak.

@@ -1,0 +1,5 @@
+# Models ollama-pull downloads, one per line. Blank lines and # comments are
+# ignored. Add a model to ../litellm/config.yaml too to serve it through LiteLLM.
+qwen2.5:1.5b
+qwen3:4b
+deepseek-r1:14b
