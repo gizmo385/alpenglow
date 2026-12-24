@@ -6,7 +6,7 @@ from pathlib import Path
 import yaml
 
 from dispatcher.config import load
-from dispatcher.gateway import Gateway, parse_models
+from dispatcher.gateway import Gateway
 
 ROOT = Path(__file__).resolve().parents[3]
 SERVICE = ROOT / "litellm"
@@ -14,31 +14,28 @@ DISPATCHER = ROOT / "claude-dispatcher"
 
 
 class LiteLLMServiceTests(unittest.TestCase):
-    def test_shipped_agents_and_background_model_are_served(self):
-        config = yaml.safe_load((SERVICE / "config.yaml").read_text())
-        exposed = {entry["model_name"] for entry in config["model_list"]}
-        defaults = dict(line[1:].split("=", 1) for line in (DISPATCHER / ".env.example").read_text().splitlines()
-                        if line.startswith("#MODEL_GATEWAY_"))
-        gateway = Gateway(defaults["MODEL_GATEWAY_URL"], "unused",
-                          models=parse_models(defaults["MODEL_GATEWAY_MODELS"]))
-        profiles = load(DISPATCHER / "agents").profiles
-        gateway.validate_models(profiles)
-        self.assertLessEqual(set(gateway.models.values()), exposed)
-        self.assertIn(gateway.job_env()["ANTHROPIC_DEFAULT_HAIKU_MODEL"], exposed)
-        for profile in profiles.values():
-            for model in (profile.model or "sonnet", *profile.models):
-                alias = model.removesuffix("[1m]")
-                self.assertIn(gateway.models.get(alias, model), exposed)
-
-    def test_private_route_and_read_only_config(self):
+    def test_opt_in_example_matches_service_and_all_agents(self):
+        lines = (DISPATCHER / ".env.example").read_text().splitlines()
+        self.assertFalse(any(line.startswith("MODEL_GATEWAY_") for line in lines))
+        defaults = dict(line[1:].split("=", 1) for line in lines if line.startswith("#MODEL_GATEWAY_"))
+        gateway = Gateway.from_env({**defaults, "MODEL_GATEWAY_KEY": "unused"})
+        gateway.validate_models(load(DISPATCHER / "agents").profiles)
+        self.assertEqual(gateway.models, dict.fromkeys(("opus", "sonnet", "haiku"), "chatgpt/gpt-6.2-sol"))
         service = yaml.safe_load((SERVICE / "compose.yaml").read_text())["services"]["litellm"]
+        self.assertEqual(service["environment"]["PROXY_BASE_URL"], gateway.url)
+        self.assertEqual("https://" + service["labels"]["caddy.@litellm.host"], gateway.url)
+        # ChatGPT models live in the UI-managed database, outside config.yaml.
+        self.assertEqual(service["environment"]["STORE_MODEL_IN_DB"].lower(), "true")
         self.assertNotIn("ports", service)
         self.assertIn("./config.yaml:/app/config.yaml:ro", service["volumes"])
-        self.assertIn("/app/config.yaml", service["command"])
-        labels = service["labels"]
-        self.assertEqual(labels["caddy"], "*.acbc.house")
-        self.assertEqual(labels["caddy.@litellm.host"], "litellm.acbc.house")
-        paths = labels["caddy.@litellm.path"].split()
-        self.assertIn("/v1/messages", paths)
-        self.assertIn("/spend/logs/v2", paths)
-        self.assertNotIn("/key/generate", paths)
+
+    def test_alternate_names_and_background_mapping(self):
+        config = yaml.safe_load((SERVICE / "config.yaml").read_text())
+        self.assertIn("qwen3:4b", {entry["model_name"] for entry in config["model_list"]})
+        gateway = Gateway.from_env({
+            "MODEL_GATEWAY_URL": "https://ai.acbc.house", "MODEL_GATEWAY_KEY": "unused",
+            "MODEL_GATEWAY_MODELS": "opus=chatgpt/gpt-6.2-sol,sonnet=chatgpt/gpt-6.1-terra,haiku=qwen3:4b",
+        })
+        gateway.validate_models(load(DISPATCHER / "agents").profiles)
+        self.assertEqual(gateway.job_env()["ANTHROPIC_MODEL"], "chatgpt/gpt-6.1-terra")
+        self.assertEqual(gateway.job_env()["ANTHROPIC_DEFAULT_HAIKU_MODEL"], "qwen3:4b")

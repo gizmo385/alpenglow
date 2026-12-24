@@ -7,7 +7,7 @@ import { PencilSimpleIcon, PlayIcon } from "@phosphor-icons/react";
 import type { AgentInfo } from "../../api/types";
 import { Button, Card } from "../../components";
 import { relativeAgo } from "../../lib/format";
-import { AgentIcon, AgentLink, RunStatusPill, agentTitle, cost } from "./bits";
+import { AgentIcon, AgentLink, RunStatusPill, agentTitle, costSummary } from "./bits";
 import styles from "./list.module.css";
 
 function startsFrom(a: AgentInfo): string {
@@ -20,7 +20,7 @@ function startsFrom(a: AgentInfo): string {
 function week(a: AgentInfo): string {
   if (!a.week.runs) return "No runs";
   const ok = Math.round(((a.week.runs - a.week.failed) / a.week.runs) * 100);
-  return `${a.week.runs} run${a.week.runs === 1 ? "" : "s"} · ${ok}% ok · ${cost(a.week.costUsd)}`;
+  return `${a.week.runs} run${a.week.runs === 1 ? "" : "s"} · ${ok}% ok · ${costSummary([a.week])}`;
 }
 
 export function AgentList({ agents, onRun }: { agents: AgentInfo[]; onRun: (name: string) => void }) {

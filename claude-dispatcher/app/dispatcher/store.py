@@ -23,6 +23,8 @@ import psycopg
 from psycopg.rows import dict_row
 from psycopg.types.json import Jsonb
 
+from .gateway import GatewayUsage
+
 log = logging.getLogger("dispatcher.store")
 
 RESULT_MAX_CHARS = 20_000
@@ -61,6 +63,8 @@ CREATE TABLE IF NOT EXISTS run_steps (
 );
 -- The repo snapshot a run read, as owner/name@commit (repos.py).
 ALTER TABLE runs ADD COLUMN IF NOT EXISTS repo TEXT;
+ALTER TABLE runs ADD COLUMN IF NOT EXISTS total_tokens BIGINT;
+ALTER TABLE runs ADD COLUMN IF NOT EXISTS cost_basis TEXT;
 -- A gateway run stays pending while cost_due_at is set, even with a partial total.
 ALTER TABLE runs ADD COLUMN IF NOT EXISTS gateway_url TEXT;
 ALTER TABLE runs ADD COLUMN IF NOT EXISTS cost_due_at TIMESTAMPTZ;
@@ -258,7 +262,7 @@ MAX_STEPS = 400
 COLUMNS = (
     "id", "profile", "trigger", "task_id", "title", "requested_by", "status", "created_at",
     "started_at", "finished_at", "turns", "cost_usd", "verdict", "result", "repo", "session_id", "request",
-    "changes", "blocked", "holds", "model", "unapplied", "turn_changes", "since_pr",
+    "changes", "blocked", "holds", "model", "unapplied", "turn_changes", "since_pr", "cost_basis", "total_tokens",
 )
 CHANGES_MAX_CHARS = 1_000_000
 
@@ -297,6 +301,8 @@ class Run:
     unapplied: str | None = None
     turn_changes: str | None = None
     since_pr: str | None = None
+    cost_basis: str | None = None
+    total_tokens: int | None = None
 
     def to_json(self, with_result: bool = True) -> dict:
         d = {k: _iso(v) for k, v in asdict(self).items()}
@@ -433,13 +439,17 @@ class Store:
         turns: int | None = None,
         cost_usd: float | None = None,
         verdict: str | None = None,
+        cost_basis: str | None = None,
+        total_tokens: int | None = None,
     ) -> None:
         # Keep any provisional total from the gateway.
         self._execute(
             "UPDATE runs SET status = %s, finished_at = %s, result = %s, turns = %s, "
             f"{_FIRST_COST_CHECK}"
+            "cost_basis = COALESCE(cost_basis, %s), total_tokens = GREATEST(total_tokens, %s), "
             "cost_usd = COALESCE(%s, cost_usd), verdict = %s WHERE id = %s",
-            ("failed" if failed else "done", now(), result[:RESULT_MAX_CHARS], turns, cost_usd, verdict, run_id),
+            ("failed" if failed else "done", now(), result[:RESULT_MAX_CHARS], turns,
+             cost_basis, total_tokens, cost_usd, verdict, run_id),
         )
 
     def mark_cost_pending(self, run_id: str, gateway_url: str) -> None:
@@ -460,14 +470,15 @@ class Store:
         )
         return [CostCheck(**row) for row in rows.fetchall()]
 
-    def record_cost(self, check: CostCheck, cost: float, next_check: dt.datetime | None) -> None:
+    def record_cost(self, check: CostCheck, usage: GatewayUsage, next_check: dt.datetime | None) -> None:
         """Save the total and next check together. If the run finished during
         the lookup, keep the new post-run schedule set by finish()."""
         self._execute(
             "UPDATE runs SET cost_usd = COALESCE(%s, cost_usd), "
+            "cost_basis = COALESCE(%s, cost_basis), total_tokens = GREATEST(total_tokens, %s), "
             "cost_due_at = CASE WHEN finished_at IS NOT DISTINCT FROM %s THEN %s ELSE cost_due_at END "
             "WHERE id = %s",
-            (cost or None, check.finished_at, next_check, check.id),
+            (usage.cost_usd, usage.cost_basis, usage.total_tokens, check.finished_at, next_check, check.id),
         )
 
     def set_changes(self, run_id: str, changes: str) -> None:
@@ -666,10 +677,12 @@ class Store:
         """Per profile since ``since``: runs, failed runs and their cost."""
         rows = self._execute(
             "SELECT profile, COUNT(*) AS runs, COUNT(*) FILTER (WHERE status = 'failed') AS failed, "
-            "COALESCE(SUM(cost_usd), 0) AS cost_usd FROM runs WHERE created_at >= %s GROUP BY profile",
+            "SUM(cost_usd) FILTER (WHERE gateway_url IS NULL) AS estimate_usd, "
+            "SUM(cost_usd) FILTER (WHERE gateway_url IS NOT NULL) AS cost_usd "
+            "FROM runs WHERE created_at >= %s GROUP BY profile",
             (since,),
         ).fetchall()
-        return {r["profile"]: {"runs": r["runs"], "failed": r["failed"], "cost_usd": float(r["cost_usd"])} for r in rows}
+        return {r.pop("profile"): r for r in rows}
 
     def active(self) -> dict[str, int]:
         """How many runs are queued and running now."""

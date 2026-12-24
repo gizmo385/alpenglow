@@ -519,6 +519,8 @@ export interface AgentRun {
   finishedAt: string | null;
   turns: number | null;
   costUsd: number | null;
+  costBasis?: "api" | "estimate" | "subscription" | "local" | "mixed" | "unknown" | null;
+  totalTokens?: number | null;
   verdict: string | null;
   /** The repo snapshot it read, "owner/name@commit". */
   repo?: string | null;
@@ -797,7 +799,7 @@ export interface AgentInfo {
     };
   };
   /** The last seven days, today included. */
-  week: { runs: number; failed: number; costUsd: number };
+  week: { runs: number; failed: number; costUsd: number | null; estimateUsd?: number | null };
   runsToday: number;
   lastRun: AgentRun | null;
 }

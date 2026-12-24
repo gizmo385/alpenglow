@@ -2,6 +2,7 @@
 
 import asyncio
 import datetime as dt
+import json
 import tempfile
 import unittest
 from pathlib import Path
@@ -11,8 +12,8 @@ from unittest.mock import AsyncMock, Mock, call, patch
 import httpx
 
 from dispatcher.config import Config, ConfigError, Profile, allows_model, load_agent
-from dispatcher.gateway import MAX_PAGES, Gateway
-from dispatcher.jobs import JobResult, container_options
+from dispatcher.gateway import MAX_PAGES, Gateway, GatewayUsage
+from dispatcher.jobs import JobResult, container_options, parse_output
 from dispatcher.main import Dispatcher, create_app
 from dispatcher.store import CostCheck
 
@@ -31,6 +32,10 @@ def after(seconds):
     return START + dt.timedelta(seconds=seconds)
 
 
+def snapshot(cost):
+    return GatewayUsage(cost, "api") if cost else GatewayUsage()
+
+
 def check(seconds, previous=None, finished=START):
     return CostCheck("run", START, finished, previous, after(seconds))
 
@@ -40,25 +45,61 @@ class GatewayDispatchTests(unittest.IsolatedAsyncioTestCase):
         for answers in ([0, 0, 0.4, 0.9], [0.4, 0.4, 0.4, 0.9]):
             store = Mock()
             d = dispatcher(Gateway(URL, "key", "spend", MODELS), store)
-            with patch.object(Gateway, "run_cost", side_effect=answers):
+            with patch.object(Gateway, "run_usage", side_effect=map(snapshot, answers)):
                 previous = None
                 for seconds, cost, due in zip((20, 60, 180, 480), answers, (60, 180, 480, None)):
                     row = check(seconds, previous)
                     await d.settle_cost(row)
-                    store.record_cost.assert_called_with(row, cost, after(due) if due else None)
+                    store.record_cost.assert_called_with(row, snapshot(cost), after(due) if due else None)
                     previous = cost
 
     async def test_running_and_empty_checks_remain_provisional(self):
         store = Mock()
         d = dispatcher(Gateway(URL, "key", "spend", MODELS), store)
         running = check(900, finished=None)
-        with patch.object(Gateway, "run_cost", side_effect=[0.2, 0, 0]):
+        with patch.object(Gateway, "run_usage", side_effect=map(snapshot, [0.2, 0, 0])):
             await d.settle_cost(running)
             await d.settle_cost(check(480))
             await d.settle_cost(check(3600))
         self.assertEqual(store.record_cost.call_args_list, [
-            call(running, 0.2, after(960)), call(check(480), 0, after(780)), call(check(3600), 0, None),
+            call(running, snapshot(0.2), after(960)), call(check(480), snapshot(0), after(780)), call(check(3600), snapshot(0), None),
         ])
+
+    async def test_spend_and_tokens_are_independent(self):
+        gateway = Gateway(URL, "key", "spend", MODELS)
+        for fields, expected in [
+            ({"model": "chatgpt/gpt-6.2-sol", "spend": 0.03}, GatewayUsage(None, "subscription", 12)),
+            ({"model": "gpt-6.2-sol", "model_group": "chatgpt/gpt-6.2-sol", "spend": 0.03},
+             GatewayUsage(None, "subscription", 12)),
+            ({"custom_llm_provider": "chatgpt", "spend": 0}, GatewayUsage(None, "subscription", 12)),
+            ({"model": "ollama_chat/qwen3:4b", "spend": 0}, GatewayUsage(None, "local", 12)),
+            ({"model": "openai/gpt-5", "spend": 0.2}, GatewayUsage(0.2, "api", 12)),
+            ({"spend": 0}, GatewayUsage(None, "unknown", 12)),
+            ({}, GatewayUsage(None, "unknown", 12)),
+        ]:
+            body = {"total_pages": 1, "data": [
+                {"session_id": "alpenglow-run-run", "prompt_tokens": 10, "completion_tokens": 2, **fields},
+                {"session_id": "alpenglow-run-run2", "spend": 1, "total_tokens": 5},
+            ]}
+            transport = httpx.MockTransport(lambda request: httpx.Response(200, json=body))
+            usage = await gateway.run_usage("run", START, transport=transport)
+            self.assertEqual(usage, expected)
+            store = Mock()
+            with patch.object(Gateway, "run_usage", return_value=usage):
+                await dispatcher(gateway, store).settle_cost(check(480))
+            store.record_cost.assert_called_once_with(check(480), expected, None)
+
+    async def test_cli_tokens_without_spend_access(self):
+        d = dispatcher(Gateway(URL, "key", models=MODELS), Mock())
+        d.runner.run.return_value = parse_output(json.dumps({
+            "result": "ok", "total_cost_usd": 0.03, "modelUsage": {"chatgpt/gpt-6.2-sol": {}},
+            "usage": {"input_tokens": 5635, "output_tokens": 41, "cache_read_input_tokens": 2334},
+        }))
+        result = await d._run_job(OPS, "run", "prompt", "dashboard")
+        self.assertEqual(result.total_tokens, 8010)
+        self.assertIsNone(result.cost_usd)
+        self.assertEqual(result.cost_basis, "subscription")
+        self.assertIsNone(parse_output('{"result":"ok","usage":{"input_tokens":true,"output_tokens":3}}').total_tokens)
 
     async def test_incomplete_spend_pages_are_retryable(self):
         gateway = Gateway(URL, "key", "spend", MODELS)
@@ -66,7 +107,7 @@ class GatewayDispatchTests(unittest.IsolatedAsyncioTestCase):
         for body in ({}, {"data": rows, "total_pages": MAX_PAGES + 1}):
             transport = httpx.MockTransport(lambda request: httpx.Response(200, json=body))
             with self.assertLogs("dispatcher.gateway", level="WARNING"):
-                self.assertIsNone(await gateway.run_cost("run", START, transport=transport))
+                self.assertIsNone(await gateway.run_usage("run", START, transport=transport))
 
     async def test_periodic_recovery_retries_failed_final_lookup_and_database_errors(self):
         store = Mock()
@@ -75,12 +116,12 @@ class GatewayDispatchTests(unittest.IsolatedAsyncioTestCase):
         store.due_costs.side_effect = [OSError("database unavailable"), *([row] for row in rows)]
         store.record_cost.side_effect = [OSError("write failed"), None]
         # Failed lookups and writes leave the run due on the next sweep.
-        with (patch.object(Gateway, "run_cost", side_effect=[None, TimeoutError(), 0, 0.2, 0.8, 0.9]),
+        with (patch.object(Gateway, "run_usage", side_effect=[None, TimeoutError(), *map(snapshot, [0, 0.2, 0.8, 0.9])]),
               patch("asyncio.sleep", side_effect=[None] * len(rows) + [asyncio.CancelledError()]),
               self.assertLogs("dispatcher", level="ERROR"),
               self.assertRaises(asyncio.CancelledError)):
             await d.recover_costs()
-        self.assertEqual(store.record_cost.call_args_list, [call(rows[-2], 0.8, None), call(rows[-1], 0.9, None)])
+        self.assertEqual(store.record_cost.call_args_list, [call(rows[-2], snapshot(0.8), None), call(rows[-1], snapshot(0.9), None)])
         self.assertEqual(store.due_costs.call_args_list, [call(URL)] * 7)
 
     async def test_sweep_waits_for_slow_lookup_and_reaches_every_due_run(self):
@@ -94,9 +135,9 @@ class GatewayDispatchTests(unittest.IsolatedAsyncioTestCase):
             if run_id == "0":
                 started.set()
                 await release.wait()
-            return 0.2
+            return snapshot(0.2)
 
-        with (patch.object(Gateway, "run_cost", side_effect=lookup) as gateway,
+        with (patch.object(Gateway, "run_usage", side_effect=lookup) as gateway,
               patch("asyncio.sleep", side_effect=asyncio.CancelledError)):
             worker = asyncio.create_task(d.recover_costs())
             await asyncio.wait_for(started.wait(), 1)
@@ -106,7 +147,7 @@ class GatewayDispatchTests(unittest.IsolatedAsyncioTestCase):
                 await worker
         store.due_costs.assert_called_once_with(URL)
         self.assertCountEqual(gateway.await_args_list, [call(row.id, START) for row in rows])
-        self.assertCountEqual(store.record_cost.call_args_list, [call(row, 0.2, None) for row in rows])
+        self.assertCountEqual(store.record_cost.call_args_list, [call(row, snapshot(0.2), None) for row in rows])
 
     async def test_lifespan_starts_and_cancels_recovery(self):
         d = dispatcher(Gateway(URL, "key", "spend", MODELS), Mock())

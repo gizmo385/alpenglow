@@ -20,18 +20,10 @@ What changes:
   using an Anthropic-only API feature; LiteLLM drops held-back tools when it
   translates for another provider, so the model would never see them. With
   it off every allowed tool is sent up front.
-- WebSearch is a server-side tool. LiteLLM turns it into OpenAI's own web
-  search; for providers without one it can run the searches itself (see
-  litellm/config.yaml).
-- Cost. Claude Code prices every call from its own list of Claude prices, so
-  behind a gateway its ``total_cost_usd`` is wrong. The egress proxy tags each
-  model call with the run's id (``x-litellm-session-id``, which a job can't
-  set: the proxy drops any ``x-litellm-*`` header it sends), and once a run
-  ends the dispatcher adds up what LiteLLM's spend logs say those calls cost
-  (``run_cost``). LiteLLM writes spend logs in batches, so this happens in the
-  background a little after the run, and the run's cost shows up then.
-  Without ``MODEL_GATEWAY_SPEND_KEY`` there's no cost at all, rather than a
-  wrong one.
+- WebSearch depends on the provider and gateway configuration.
+- Claude Code's price estimate is discarded for gateway jobs. Egress sets
+  x-litellm-session-id and strips job-supplied x-litellm-* headers. Poll
+  for delayed spend logs by exact session, independently of CLI usage.
 """
 
 from __future__ import annotations
@@ -81,6 +73,32 @@ def parse_models(raw: str) -> dict[str, str]:
             raise ValueError(f"MODEL_GATEWAY_MODELS: duplicate alias {alias}")
         models[alias] = model_name(model, "MODEL_GATEWAY_MODELS")
     return models
+
+
+def token_count(usage: dict, *fields: str) -> int | None:
+    values = [usage.get(key) for key in fields]
+    if all(type(n) is int and n >= 0 for n in values):
+        total = sum(values)
+        if total < 2**63:
+            return total
+    return None
+
+
+def provider_basis(model: str) -> str | None:
+    provider = model.partition("/")[0]
+    if provider == "chatgpt":
+        return "subscription"
+    if provider in ("ollama", "ollama_chat"):
+        return "local"
+    return None
+
+
+@dataclass(frozen=True)
+class GatewayUsage:
+    # No basis means no matching calls yet. A matched call can be unpriced.
+    cost_usd: float | None = None
+    cost_basis: str | None = None
+    total_tokens: int | None = None
 
 
 @dataclass(frozen=True)
@@ -140,13 +158,11 @@ class Gateway:
             **{f"ANTHROPIC_DEFAULT_{alias.upper()}_MODEL": model for alias, model in self.models.items()},
         }
 
-    async def run_cost(
+    async def run_usage(
         self, run_id: str, since: dt.datetime, until: dt.datetime | None = None,
         transport: httpx.AsyncBaseTransport | None = None,
-    ) -> float | None:
-        """What LiteLLM recorded the run's model calls as costing, in USD, or
-        None if it can't be read (no spend key, or LiteLLM didn't answer).
-        Zero means no call of the run is in the spend logs yet."""
+    ) -> GatewayUsage | None:
+        """Return a complete session snapshot, or None when the lookup fails."""
         if not self.spend_key:
             return None
         until = until or dt.datetime.now(dt.UTC)
@@ -160,6 +176,9 @@ class Gateway:
         }
         want = session_id(run_id)
         total = 0.0
+        tokens = 0
+        complete_tokens = True
+        bases = set()
         try:
             async with httpx.AsyncClient(
                 base_url=self.url, transport=transport, timeout=30,
@@ -178,14 +197,34 @@ class Gateway:
                         # The search matches session ids containing ours; count
                         # only this run's.
                         if isinstance(row, dict) and row.get("session_id") == want:
+                            count = token_count(row, "total_tokens")
+                            if count is None:
+                                count = token_count(row, "prompt_tokens", "completion_tokens")
+                            if count is None:
+                                complete_tokens = False
+                            else:
+                                tokens += count
+                            # Subscription and local models can have synthetic prices.
+                            provider = row.get("custom_llm_provider")
+                            basis = provider_basis(str(provider)) if provider else (
+                                provider_basis(str(row.get("model"))) or provider_basis(str(row.get("model_group")))
+                            )
                             spend = row.get("spend")
-                            if isinstance(spend, (int, float)) and not isinstance(spend, bool):
-                                total += float(spend)
+                            if basis:
+                                bases.add(basis)
+                            elif type(spend) in (int, float) and spend > 0:
+                                total += spend
+                                bases.add("api")
+                            else:
+                                bases.add("unknown")
                     if page >= pages:
                         break
-                if not math.isfinite(total):
+                if not math.isfinite(total) or tokens >= 2**63:
                     raise ValueError("invalid spend total")
         except (httpx.HTTPError, ValueError, TypeError, KeyError, OverflowError) as err:
             log.warning("run %s: couldn't read its cost from the gateway: %s", run_id, err)
             return None
-        return total
+        if not bases:
+            return GatewayUsage()
+        basis = next(iter(bases)) if len(bases) == 1 else "mixed"
+        return GatewayUsage(total or None, basis, tokens if complete_tokens else None)

@@ -59,7 +59,7 @@ import { Card } from "../components";
 import { relativeAgo } from "../lib/format";
 import { Markdown } from "../lib/markdown";
 import { Diff, parseDiff } from "./agents/Diff";
-import { AgentIcon, AgentLink, RunStatusPill, Trigger, Verdict, agentTitle, cost, took, triggerOf } from "./agents/bits";
+import { AgentIcon, AgentLink, RunStatusPill, Trigger, Verdict, agentTitle, runCost, took, triggerOf } from "./agents/bits";
 import styles from "./agents/agents.module.css";
 import views from "./views.module.css";
 
@@ -370,7 +370,8 @@ function Turn({
   const meta = [
     relativeAgo(r.startedAt ?? r.createdAt),
     r.finishedAt && r.startedAt ? took(r) : null,
-    r.costUsd != null ? cost(r.costUsd) : null,
+    r.totalTokens != null ? `${r.totalTokens.toLocaleString()} tokens` : null,
+    r.costBasis || r.costUsd != null ? runCost(r) : null,
   ].filter(Boolean);
   return (
     <li className={`${styles.turn} ${focused ? styles.turnFocused : ""}`} id={`run-${r.id}`}>
@@ -1569,7 +1570,8 @@ export function AgentRun() {
     `started ${relativeAgo(run.startedAt ?? run.createdAt)}`,
     run.startedAt ? `${run.finishedAt ? "took" : "running for"} ${took(run)}` : null,
     run.turns != null ? `${run.turns} turns` : null,
-    run.costUsd != null ? `${cost(run.costUsd)} API-equivalent` : null,
+    run.totalTokens != null ? `${run.totalTokens.toLocaleString()} tokens` : null,
+    run.costBasis || run.costUsd != null ? runCost(run) : null,
   ].filter(Boolean);
 
   return (

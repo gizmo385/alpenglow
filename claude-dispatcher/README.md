@@ -458,15 +458,20 @@ proxy that turns Anthropic's Messages API into theirs
 ([`app/dispatcher/gateway.py`](app/dispatcher/gateway.py)). In `.env`:
 
 ```sh
-MODEL_GATEWAY_URL=https://litellm.acbc.house    # no path; reachable from the job daemon and the dispatcher
+MODEL_GATEWAY_URL=https://ai.acbc.house    # no path; reachable from the job daemon and the dispatcher
 MODEL_GATEWAY_KEY=sk-...                         # a LiteLLM virtual key, for model calls
-MODEL_GATEWAY_SPEND_KEY=sk-...                   # a key that can read spend logs (the master key)
-MODEL_GATEWAY_MODELS=opus=gpt-5,sonnet=gpt-5,haiku=gpt-5-mini
+MODEL_GATEWAY_SPEND_KEY=sk-...                   # optional separate key with spend-log read access
+MODEL_GATEWAY_MODELS=opus=chatgpt/gpt-6.2-sol,sonnet=chatgpt/gpt-6.2-sol,haiku=chatgpt/gpt-6.2-sol
 ```
 
 `CLAUDE_CODE_OAUTH_TOKEN` isn't needed then. The [LiteLLM service](../litellm/README.md)
 runs separately with [this configuration](../litellm/config.yaml). Starting
 it does not change agent routing. Setting the URL switches **all** agents.
+Leave it unset to keep the direct Claude subscription. Use a restricted
+virtual key for model requests. Never use the master key for model calls.
+The ChatGPT models are managed in the LiteLLM UI and stored in Postgres.
+Confirm the virtual key can access the exact model names and that the
+account permits your intended automation.
 
 The egress proxies relay model calls to the gateway in place of `api.anthropic.com`, with the gateway's key in place
 of the Claude token; jobs still get only a run token. `MODEL_GATEWAY_MODELS`
@@ -484,7 +489,15 @@ with a real provider from the server's rootless job network. Check that the
 egress proxy can reach LiteLLM, a tool call and a background call work, and
 the dispatcher can read spend logs for that exact run. Compare the stored
 total with LiteLLM after the last poll. Keep the gateway disabled until
-these checks pass.
+these checks pass. A desktop CLI test alone skips the job proxy and
+dispatcher accounting. Check the exact session ID, token totals and cost
+basis in the run detail, including after restarting the dispatcher.
+
+The example uses the same model for all three aliases. Before switching
+one to `chatgpt/gpt-6.1-terra` or `qwen3:4b`, repeat the test for that model.
+Verify `/v1/messages`, streaming tool input, a tool result and a read-only
+Claude Code run with the intended permissions. Test WebSearch separately
+if the agent needs it.
 
 What carries over unchanged: tool calls (LiteLLM turns the provider's back
 into `tool_use` blocks, so tools, brokers, approvals and the run's steps
@@ -498,17 +511,23 @@ for another provider, so without this an agent would never see its brokers.
 The cost is a longer prompt on every call, since every allowed tool's
 description is sent up front.
 
-WebSearch on OpenAI models uses OpenAI's own web search: LiteLLM turns
-Claude Code's search tool into OpenAI's, and OpenAI runs the search, as
-Anthropic does for Claude. WebSearch then returns OpenAI's written answer
-(with whatever links it cites in the text) rather than a list of results.
-For a provider with no search of its own, LiteLLM can run the searches
-itself with a search API or a self-hosted SearXNG (commented out in the
-example config).
+WebSearch depends on the provider and gateway configuration. The shared
+service does not configure a separate search engine.
 
-What doesn't carry over:
+### Usage and cost
 
-- **Cost.** Claude Code prices every call as Claude, so its cost is wrong
+The run details show tokens independently of cost. Claude Code reports
+input, output, cache reads and cache writes. The dispatcher keeps the
+larger of the CLI total and complete gateway snapshots to avoid counting
+the same calls twice or losing usage when spend logs are delayed.
+
+- Direct Claude subscription runs keep Claude Code's API-equivalent estimate.
+- ChatGPT subscription and local Ollama calls have no per-call dollar amount,
+  even if the gateway reports a synthetic price. Other positive spend is
+  reported as API cost according to LiteLLM, which may differ from invoices.
+  Missing prices and unrecognized zeroes stay unknown. Mixed runs show only
+  the known API portion.
+- Claude Code's estimate is unreliable
   behind a gateway and isn't used. The egress proxy tags each model call
   with the run (`x-litellm-session-id: alpenglow-run-<run id>`, plus an
   `agent:<name>` tag; any `x-litellm-*` header from the job is dropped), and
@@ -517,15 +536,16 @@ What doesn't carry over:
   in Postgres before launch. A single dispatcher checks for due runs at
   startup and waits ten seconds between sweeps. Running jobs get provisional totals, then successful
   and failed jobs are checked about 20 seconds, 1 minute, 3 minutes and
-  8 minutes after finishing. If no spend appears, checks continue every
+  8 minutes after finishing. If no matching rows appear, checks continue every
   five minutes for up to an hour. Logs arriving later can be missed.
   A failed lookup or write leaves the check pending for the same gateway URL.
   After a restart the dispatcher picks up those checks from Postgres.
   Cost isn't in the card's footer. Without `MODEL_GATEWAY_SPEND_KEY` or a
-  database behind LiteLLM, runs have no cost.
+  database behind LiteLLM, the dispatcher only has CLI usage and model names.
   Claude Code's own cost metrics in SigNoz are wrong the same way.
-- **WebSearch** on a provider with no web search of its own needs LiteLLM
-  to run the searches (above). WebFetch works as is.
+
+### Other limitations
+
 - **Thinking** from the provider's models doesn't come back as thinking
   blocks, so the run's steps show tool calls and text only.
 - How well an agent does depends on the model: Claude Code's prompts and

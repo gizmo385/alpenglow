@@ -332,7 +332,9 @@ class Dispatcher:
             if self.runner.gateway is not None:
                 # Claude Code priced the gateway's models as Claude: drop
                 # that, and read what they cost from the gateway instead.
-                result = dataclasses.replace(result, cost_usd=None)
+                result = dataclasses.replace(result, cost_usd=None, cost_basis=result.cost_basis or "unknown")
+            elif result.cost_usd is not None:
+                result = dataclasses.replace(result, cost_basis="estimate")
             return result
 
     async def settle_cost(self, check: CostCheck) -> None:
@@ -340,8 +342,8 @@ class Dispatcher:
         try:
             # Bound the time a slow gateway can delay the next sweep.
             async with asyncio.timeout(90):
-                cost = await self.runner.gateway.run_cost(check.id, check.started_at)
-            if cost is None or cost < (check.cost_usd or 0):
+                usage = await self.runner.gateway.run_usage(check.id, check.started_at)
+            if usage is None or (usage.cost_usd or 0) < (check.cost_usd or 0):
                 # An unavailable or incomplete snapshot must not erase a partial total.
                 return
             if check.finished_at is None:
@@ -350,10 +352,11 @@ class Dispatcher:
                 # Use the scan time, so a slow early response cannot finalize a run.
                 deadlines = (check.finished_at + dt.timedelta(seconds=n) for n in COST_FOLLOWUPS)
                 next_check = next((t for t in deadlines if t > check.scanned_at), None)
-                if not cost and next_check is None and check.scanned_at < check.finished_at + dt.timedelta(hours=1):
+                if (usage.cost_basis is None and next_check is None
+                        and check.scanned_at < check.finished_at + dt.timedelta(hours=1)):
                     # No rows yet. Allow for a longer ingestion delay without recording a free run.
                     next_check = check.scanned_at + dt.timedelta(minutes=5)
-            await asyncio.to_thread(self.store.record_cost, check, cost, next_check)
+            await asyncio.to_thread(self.store.record_cost, check, usage, next_check)
         except Exception:
             log.exception("run %s: gateway cost check failed, will retry", check.id)
 
@@ -772,6 +775,7 @@ class Dispatcher:
             verdict = None if result.is_error or not profile.verdicts else find_verdict(result.text, profile.verdicts)
             self.store.finish(
                 run.id, failed=result.is_error, result=result.text, turns=result.turns, cost_usd=result.cost_usd,
+                total_tokens=result.total_tokens, cost_basis=result.cost_basis,
                 verdict=verdict,
             )
             finished = True
@@ -826,6 +830,7 @@ class Dispatcher:
                 result=result.text,
                 turns=result.turns,
                 cost_usd=result.cost_usd,
+                total_tokens=result.total_tokens, cost_basis=result.cost_basis,
                 verdict=verdict,
             )
             finished = True
@@ -1089,7 +1094,7 @@ def create_app(
         for name, profile in d.cfg.profiles.items():
             a = agent_json(profile, d.cfg.registry.names)
             a["triggers"]["vikunja"]["projects"] = sorted(p for p, n in d.cfg.projects.items() if n == name)
-            a["week"] = stats.get(name, {"runs": 0, "failed": 0, "cost_usd": 0.0})
+            a["week"] = stats.get(name, {"runs": 0, "failed": 0, "cost_usd": None, "estimate_usd": None})
             a["runs_today"] = today.get(name, {}).get("runs", 0)
             a["last_run"] = last[name].to_json(with_result=False) if name in last else None
             agents.append(a)

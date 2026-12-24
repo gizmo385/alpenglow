@@ -60,7 +60,7 @@ from requests.exceptions import ReadTimeout
 
 from .brokers import tokens
 from .config import Profile
-from .gateway import Gateway
+from .gateway import Gateway, provider_basis, token_count
 from .holds import NOT_ALLOWED, SiteHolds
 from .images import Images
 from .steps import Step, steps_from_line
@@ -127,6 +127,8 @@ class JobResult:
     # Hosts its egress proxy refused during the run, and how often (agents
     # with approvals only).
     blocked: dict[str, int] | None = None
+    total_tokens: int | None = None
+    cost_basis: str | None = None
 
 
 @dataclass(frozen=True)
@@ -530,7 +532,17 @@ def result_line(stdout: str) -> JobResult | None:
         except json.JSONDecodeError:
             continue
         if isinstance(data, dict) and "result" in data:
+            usage = data.get("usage")
+            tokens = None
+            if isinstance(usage, dict):
+                tokens = token_count(usage, "input_tokens", "output_tokens",
+                                     *(k for k in ("cache_read_input_tokens", "cache_creation_input_tokens")
+                                       if k in usage))
+            models = data.get("modelUsage")
+            bases = {provider_basis(m) or "unknown" for m in models} if isinstance(models, dict) else set()
             return JobResult(
+                total_tokens=tokens,
+                cost_basis=next(iter(bases)) if len(bases) == 1 else "mixed" if bases else None,
                 text=str(data.get("result") or ""),
                 is_error=bool(data.get("is_error")),
                 turns=data.get("num_turns"),

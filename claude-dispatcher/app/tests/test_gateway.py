@@ -9,7 +9,7 @@ import httpx
 import pytest
 
 from dispatcher.config import Profile
-from dispatcher.gateway import Gateway, parse_models, session_id
+from dispatcher.gateway import Gateway, GatewayUsage, parse_models, session_id
 from dispatcher.jobs import container_options
 
 
@@ -91,7 +91,7 @@ SINCE = dt.datetime(2026, 12, 23, 7, 0, tzinfo=dt.UTC)
 UNTIL = dt.datetime(2026, 12, 23, 7, 10, tzinfo=dt.UTC)
 
 
-def test_run_cost_adds_up_the_runs_calls():
+def test_run_usage_adds_up_the_runs_calls():
     sid = session_id("0123456789ab")
     seen = []
     pages = [
@@ -100,8 +100,8 @@ def test_run_cost_adds_up_the_runs_calls():
          {"session_id": sid + "-other", "spend": 9.0}],
         [{"session_id": sid, "spend": 1}, {"session_id": sid, "spend": None}, {"session_id": sid, "spend": True}],
     ]
-    cost = asyncio.run(gateway().run_cost("0123456789ab", SINCE, UNTIL, transport=spend_logs(pages, seen)))
-    assert cost == pytest.approx(1.75)
+    cost = asyncio.run(gateway().run_usage("0123456789ab", SINCE, UNTIL, transport=spend_logs(pages, seen)))
+    assert cost == GatewayUsage(1.75, "mixed")
     assert len(seen) == 2
     first = seen[0]
     assert first.url.path == "/spend/logs/v2"
@@ -112,13 +112,13 @@ def test_run_cost_adds_up_the_runs_calls():
     assert q["end_date"] == ["2026-12-23 07:15:00"]
 
 
-def test_run_cost_zero_when_nothing_logged_yet():
-    assert asyncio.run(gateway().run_cost("0123456789ab", SINCE, UNTIL, transport=spend_logs([[]]))) == 0.0
+def test_run_usage_empty_when_nothing_logged_yet():
+    assert asyncio.run(gateway().run_usage("0123456789ab", SINCE, UNTIL, transport=spend_logs([[]]))) == GatewayUsage()
 
 
-def test_run_cost_unknown_on_errors_or_without_a_spend_key():
-    assert asyncio.run(gateway().run_cost("0123456789ab", SINCE, UNTIL, transport=spend_logs([[]], status=403))) is None
+def test_run_usage_unknown_on_errors_or_without_a_spend_key():
+    assert asyncio.run(gateway().run_usage("0123456789ab", SINCE, UNTIL, transport=spend_logs([[]], status=403))) is None
     seen = []
     no_key = gateway(spend_key=None)
-    assert asyncio.run(no_key.run_cost("0123456789ab", SINCE, UNTIL, transport=spend_logs([[]], seen))) is None
+    assert asyncio.run(no_key.run_usage("0123456789ab", SINCE, UNTIL, transport=spend_logs([[]], seen))) is None
     assert seen == []
