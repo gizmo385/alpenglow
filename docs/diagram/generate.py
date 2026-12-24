@@ -30,7 +30,8 @@ Where each part of the drawing comes from:
   SigNoz users     an OTLP endpoint at signoz-alloy, a prometheus.io/scrape label,
                    the host's `otel` network, or `telemetry: true` in metadata.yaml
   /data paths      bind mounts under /data, plus HOST_DATA below
-  backup service   whichever service mounts all of /data (Kopia)
+  backup service   services that mount all of /data (Kopia, FUTO Backups); OFFSITE_BACKUP
+                   below is the one drawn between the pool and the offsite target
 
 Anything that isn't in the repo (disks, household devices, the offsite target)
 lives in the HOST section below.
@@ -54,6 +55,7 @@ DEVICE_BACKUPS = {"Windows": "/data/windows", "MacOS": "/data/timemachine"}
 PHONE_BACKUP = ("iPhone", "MacOS")
 OTHER_DEVICES = ["TV", "Photo Frame", "Speakers", "Cameras", "Zigbee / Z-Wave"]  # LAN only
 OFFSITE = "Wasabi Offsite"
+OFFSITE_BACKUP = "kopia"  # of the services that mount all of /data, the one that ships it offsite
 HOST_LOGIN = "PAM OIDC"  # host accounts provisioned from Keycloak
 NETWORK_OWNERS = {"otel": "signoz"}  # external networks created on the host
 TELEMETRY_HOST = "signoz-alloy"  # an OTLP endpoint pointing here means the service reports to SigNoz
@@ -66,7 +68,7 @@ SSO_PROVIDER = "keycloak"
 # that others reach (Vikunja, Mosquitto, Uptime Kuma, ...) stays a card, linked on hover.
 BOUNCER = "crowdsec"  # Caddy's crowdsec bouncer checks every request against it (caddy/conf/Caddyfile)
 CORE_SERVICES = ["postgres", "redis", "keycloak", "ollama", "signoz", "docker-proxy"]
-COLUMNS = [{"Media", "Home"}, {"Productivity"}, {"Infrastructure", "Monitoring"}]
+COLUMNS = [{"Media", "Home"}, {"Productivity"}, {"Infrastructure"}, {"Monitoring"}]
 DEFAULT_CATEGORY = "Infrastructure"  # the dashboard's fallback too
 
 # ── Style ─────────────────────────────────────────────────────────────────
@@ -277,7 +279,7 @@ def draw(services, providers):
     order = sorted(providers, key=lambda p: (barycenter(p), p))
     rank = {p: i for i, p in enumerate(order)}
     for col in columns:
-        col.sort(key=lambda s: (not s.backs_up_data, s.headless, -len(s.uses),
+        col.sort(key=lambda s: (s.id != OFFSITE_BACKUP, not s.backs_up_data, s.headless, -len(s.uses),
                                 [rank[u] for u in s.uses], s.label.lower()))
 
     def place(channel_widths):
@@ -545,7 +547,7 @@ def draw(services, providers):
             with el(*s.uses, *extra, svc=s.id, deps=s.uses, peers=sorted(set(s.peers)), label=s.label, cls="svc"):
                 box(col_x[ci], Y0 + i * PITCH, CARD_W, CARD_H, s.label, stroke, 13.5,
                     dash="4 3" if s.headless else None)
-            if s.backs_up_data:
+            if s.id == OFFSITE_BACKUP:
                 backup_svc = (col_x[ci], Y0 + i * PITCH)
 
     # Shared services

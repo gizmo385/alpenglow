@@ -566,7 +566,10 @@ async def docker_inventory() -> dict[str, list[DockerContainer]]:
     import aiodocker
 
     grouped: dict[str, list[DockerContainer]] = {}
-    docker = aiodocker.Docker()  # honours DOCKER_HOST, defaults to the unix socket
+    try:
+        docker = aiodocker.Docker()  # honours DOCKER_HOST, defaults to the unix socket
+    except Exception:  # noqa: BLE001 - no socket at all: aiodocker asserts it found one
+        return grouped
     try:
         containers = await docker.containers.list(all=True)
         # One inspect per container; run them side by side rather than in turn.

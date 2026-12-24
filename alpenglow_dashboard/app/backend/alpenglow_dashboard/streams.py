@@ -335,7 +335,10 @@ class StatsPoller:
         collect a one-shot stats sample and append the per-service aggregate."""
         import aiodocker
 
-        docker = aiodocker.Docker()
+        try:
+            docker = aiodocker.Docker()
+        except Exception:  # noqa: BLE001 - no socket at all: aiodocker asserts it found one
+            return
         try:
             try:
                 containers = await docker.containers.list(all=False)  # running only

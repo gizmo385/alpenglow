@@ -13,6 +13,8 @@
 #   sso:               true when the app itself logs in through Keycloak (OIDC
 #                      configured in its UI or .env). docs/diagram reads this;
 #                      oauth2-proxy sidecars are detected from compose.yaml.
+#   telemetry:         true when the app sends OTLP to SigNoz from config
+#                      docs/diagram can't see (e.g. its .env)
 
 services:
   alpenglow_dashboard:
@@ -23,6 +25,12 @@ services:
     primary_container: alpenglow_dashboard
     telemetry: true  # OTLP endpoint set in its .env
 
+  airtrail:
+    name: AirTrail
+    category: Productivity
+    icon: ph-airplane-tilt
+    description: Personal flight log with maps and stats.
+
   amniotic:
     category: Home
     icon: ph-speaker-high
@@ -32,6 +40,11 @@ services:
     category: Infrastructure
     icon: ph-package
     description: Self-hosted Nix binary cache server.
+
+  audiobookshelf:
+    category: Media
+    icon: ph-headphones
+    description: Podcast (and audiobook) server.
 
   beszel:
     category: Monitoring

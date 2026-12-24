@@ -289,12 +289,12 @@
 <rect x="1074" y="448" width="116" height="28" rx="5" fill="#1a1f26" stroke="#4a5563" stroke-width="1.4"/>
 <text x="1132" y="466.68" font-size="13" fill="#e9e6ee" text-anchor="middle" font-weight="500">Updates Tracker</text>
 </g>
-<g class="el card" data-label="Airtrail" data-on="caddy postgres" data-nets="caddy postgres">
-<title>Airtrail
+<g class="el card" data-label="AirTrail" data-on="caddy postgres" data-nets="caddy postgres">
+<title>AirTrail
 • caddy
 • postgres</title>
 <rect x="340" y="680" width="116" height="28" rx="5" fill="#1a1f26" stroke="#4a5563" stroke-width="1.4"/>
-<text x="398" y="698.68" font-size="13" fill="#e9e6ee" text-anchor="middle" font-weight="500">Airtrail</text>
+<text x="398" y="698.68" font-size="13" fill="#e9e6ee" text-anchor="middle" font-weight="500">AirTrail</text>
 </g>
 <g class="el card" data-label="FreshRSS" data-on="caddy postgres" data-nets="caddy postgres">
 <title>FreshRSS
