@@ -21,11 +21,11 @@ Where each part of the drawing comes from:
   no web UI        no Caddy labels at all
   columns          `category` in alpenglow_dashboard/metadata.yaml
   display names    `name` in metadata.yaml, else the title-cased directory
-  shared services  a directory that defines a network others join (or joins one
+  connections      a directory that defines a network others join (or joins one
                    named after itself, like postgres), or that shares a socket
-                   under /run with its users (beszel's docker-proxy socket),
-                   and that some other service actually uses. `shared: false`
-                   in metadata.yaml keeps one as a card (its users show on hover)
+                   under /run with its users (beszel's docker-proxy socket)
+  shared services  the CORE_SERVICES below get the bottom row and the lines down
+                   to it; a connection to any other service shows on hover
   Keycloak SSO     an oauth2-proxy container, or `sso: true` in metadata.yaml
   SigNoz users     an OTLP endpoint at signoz-alloy, a prometheus.io/scrape label,
                    the host's `otel` network, or `telemetry: true` in metadata.yaml
@@ -54,15 +54,17 @@ DEVICE_BACKUPS = {"Windows": "/data/windows", "MacOS": "/data/timemachine"}
 PHONE_BACKUP = ("iPhone", "MacOS")
 OTHER_DEVICES = ["TV", "Photo Frame", "Speakers", "Cameras", "Zigbee / Z-Wave"]  # LAN only
 OFFSITE = "Wasabi Offsite"
-HOST_LOGIN = "PAM OIDC"
-NETWORK_OWNERS = {"otel": "signoz"}
-PRIVATE_NETWORKS = {"agents-bot"}  # a service's private side door, not a shared service
-TELEMETRY_HOST = "signoz-alloy"  # an OTLP endpoint pointing here means the service reports to SigNoz  # external networks created on the host  # host accounts provisioned from Keycloak
+HOST_LOGIN = "PAM OIDC"  # host accounts provisioned from Keycloak
+NETWORK_OWNERS = {"otel": "signoz"}  # external networks created on the host
+TELEMETRY_HOST = "signoz-alloy"  # an OTLP endpoint pointing here means the service reports to SigNoz
 
 # ── How the repo is laid out ──────────────────────────────────────────────
 INGRESS = "caddy"  # drawn as the Caddy box; its network is ingress, not a shared service
 DNS = "pihole"
 SSO_PROVIDER = "keycloak"
+# The foundations many services build on. Only these sit in the bottom row; anything else
+# that others reach (Vikunja, Mosquitto, Uptime Kuma, ...) stays a card, linked on hover.
+CORE_SERVICES = ["postgres", "redis", "keycloak", "ollama", "signoz", "docker-proxy"]
 COLUMNS = [{"Media", "Home"}, {"Productivity"}, {"Infrastructure", "Monitoring"}]
 DEFAULT_CATEGORY = "Infrastructure"  # the dashboard's fallback too
 
@@ -101,7 +103,6 @@ class Service:
     mounts: set[str]
     sso: bool
     telemetry: bool = False
-    shared: bool = True
     peers: list[str] = field(default_factory=list)
     uses: list[str] = field(default_factory=list)
 
@@ -162,10 +163,10 @@ def load_services():
             net = net or {}
             if net.get("external"):
                 joins.add(net.get("name", key))
-            elif "name" in net and net["name"] not in PRIVATE_NETWORKS:
+            elif "name" in net:
                 defines.add(net["name"])
         services[sid] = Service(sid, m.get("name") or _title(sid), m.get("category") or DEFAULT_CATEGORY,
-                                sites, joins, defines, mounts, bool(m.get("sso")) or oauth2_proxy, telemetry or bool(m.get("telemetry")), m.get("shared", True))
+                                sites, joins, defines, mounts, bool(m.get("sso")) or oauth2_proxy, telemetry or bool(m.get("telemetry")))
     return services
 
 
@@ -189,13 +190,13 @@ def resolve_shared(services):
         uses.discard(s.id)
         s.uses = sorted(uses)
     # Services that others reach but that aren't foundational stay cards; the link shows on hover
-    peers = {p for p in providers if not services[p].shared}
+    peers = providers - set(CORE_SERVICES)
     for s in services.values():
         for p in peers & set(s.uses):
             s.peers.append(p)
             services[p].peers.append(s.id)
         s.uses = [u for u in s.uses if u not in peers]
-    # A network nobody else joins (one service's own internal network) doesn't make it a shared service
+    # A core service nothing uses yet stays out of the row
     used = {u for s in services.values() for u in s.uses}
     return {p for p in providers - peers if p in used}
 
