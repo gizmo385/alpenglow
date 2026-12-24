@@ -20,9 +20,9 @@ What changes:
   using an Anthropic-only API feature; LiteLLM drops held-back tools when it
   translates for another provider, so the model would never see them. With
   it off every allowed tool is sent up front.
-- WebSearch runs on Anthropic's side, so behind a gateway LiteLLM has to run
-  the search itself (its web search interception, with a search provider
-  such as SearXNG; see gateway/litellm.example.yaml).
+- WebSearch is a server-side tool. LiteLLM turns it into OpenAI's own web
+  search; for providers without one it can run the searches itself (see
+  gateway/litellm.example.yaml).
 - Cost. Claude Code prices every call from its own list of Claude prices, so
   behind a gateway its ``total_cost_usd`` is wrong. The egress proxy tags each
   model call with the run's id (``x-litellm-session-id``, which a job can't

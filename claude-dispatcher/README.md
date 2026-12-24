@@ -484,11 +484,13 @@ for another provider, so without this an agent would never see its brokers.
 The cost is a longer prompt on every call, since every allowed tool's
 description is sent up front.
 
-WebSearch works through LiteLLM's web search interception: LiteLLM gives the
-model a plain search tool and runs the searches itself, with a search
-provider such as a self-hosted SearXNG (`search_tools` in the example
-config). Those searches go out from LiteLLM, not through the agent's egress
-proxy, just as Anthropic's own searches run on Anthropic's side.
+WebSearch on OpenAI models uses OpenAI's own web search: LiteLLM turns
+Claude Code's search tool into OpenAI's, and OpenAI runs the search, as
+Anthropic does for Claude. WebSearch then returns OpenAI's written answer
+(with whatever links it cites in the text) rather than a list of results.
+For a provider with no search of its own, LiteLLM can run the searches
+itself with a search API or a self-hosted SearXNG (commented out in the
+example config).
 
 What doesn't carry over:
 
@@ -501,8 +503,8 @@ What doesn't carry over:
   minute or so after it finishes, and isn't in the card's footer. Without
   `MODEL_GATEWAY_SPEND_KEY`, or a database behind LiteLLM, runs have no cost.
   Claude Code's own cost metrics in SigNoz are wrong the same way.
-- **WebSearch** needs LiteLLM's web search interception and a search
-  provider (above); without them it fails. WebFetch works as is.
+- **WebSearch** on a provider with no web search of its own needs LiteLLM
+  to run the searches (above). WebFetch works as is.
 - **Thinking** from the provider's models doesn't come back as thinking
   blocks, so the run's steps show tool calls and text only.
 - How well an agent does depends on the model: Claude Code's prompts and

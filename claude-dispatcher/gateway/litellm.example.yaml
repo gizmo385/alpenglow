@@ -22,24 +22,20 @@ litellm_settings:
   # cache_control, betas). Drop what the provider doesn't take instead of
   # failing the call.
   drop_params: true
-  # WebSearch: Claude Code asks for Anthropic's server-side web search tool,
-  # which OpenAI's API doesn't run. LiteLLM runs it instead: it hands the
-  # model a plain search tool, runs the searches the model asks for with the
-  # search tool below, and answers in the shape Claude Code expects.
-  callbacks: ["websearch_interception"]
-  websearch_interception_params:
-    enabled_providers: ["openai"]
-
-# Where LiteLLM's searches go. The first one is used. SearXNG is
-# self-hosted and free; LiteLLM also has tavily, brave, exa_ai, perplexity,
-# serper, google_pse and others, each with its own API key.
-search_tools:
-  - search_tool_name: searxng
-    litellm_params:
-      search_provider: searxng
-      # SearXNG needs the json format turned on (search.formats in its
-      # settings.yml).
-      api_base: os.environ/SEARXNG_API_BASE
+  # WebSearch needs nothing here for OpenAI: LiteLLM turns Claude Code's web
+  # search tool into OpenAI's own (web_search_preview), and OpenAI runs the
+  # search. For a provider with no search of its own (a local model, say),
+  # have LiteLLM run the searches instead, with a search tool below:
+  #
+  # callbacks: ["websearch_interception"]
+  # websearch_interception_params:
+  #   enabled_providers: ["ollama"]
+  #
+  # search_tools:
+  #   - search_tool_name: searxng      # or tavily, brave, exa_ai, perplexity, ...
+  #     litellm_params:
+  #       search_provider: searxng
+  #       api_base: os.environ/SEARXNG_API_BASE
 
 general_settings:
   # The admin key. The dispatcher reads spend logs with it
