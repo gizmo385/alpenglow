@@ -475,7 +475,22 @@ them too.
 What carries over unchanged: tool calls (LiteLLM turns the provider's back
 into `tool_use` blocks, so tools, brokers, approvals and the run's steps
 work), the sandbox and its egress rules, sessions, limits and routing.
-What doesn't:
+
+Behind a gateway, jobs run with Claude Code's tool search off
+(`ENABLE_TOOL_SEARCH=false`). Claude Code normally holds back MCP tools (every
+broker) and WebSearch until the model looks them up, which relies on an
+Anthropic-only API feature. LiteLLM drops held-back tools when it translates
+for another provider, so without this an agent would never see its brokers.
+The cost is a longer prompt on every call, since every allowed tool's
+description is sent up front.
+
+WebSearch works through LiteLLM's web search interception: LiteLLM gives the
+model a plain search tool and runs the searches itself, with a search
+provider such as a self-hosted SearXNG (`search_tools` in the example
+config). Those searches go out from LiteLLM, not through the agent's egress
+proxy, just as Anthropic's own searches run on Anthropic's side.
+
+What doesn't carry over:
 
 - **Cost.** Claude Code prices every call as Claude, so its cost is wrong
   behind a gateway and isn't used. The egress proxy tags each model call
@@ -486,7 +501,8 @@ What doesn't:
   minute or so after it finishes, and isn't in the card's footer. Without
   `MODEL_GATEWAY_SPEND_KEY`, or a database behind LiteLLM, runs have no cost.
   Claude Code's own cost metrics in SigNoz are wrong the same way.
-- **WebSearch** runs on Anthropic's side, so it doesn't work. WebFetch does.
+- **WebSearch** needs LiteLLM's web search interception and a search
+  provider (above); without them it fails. WebFetch works as is.
 - **Thinking** from the provider's models doesn't come back as thinking
   blocks, so the run's steps show tool calls and text only.
 - How well an agent does depends on the model: Claude Code's prompts and

@@ -15,6 +15,14 @@ What changes:
 - Claude Code's model aliases (``opus``, ``sonnet``, ``haiku``) are turned into
   the gateway's model names (``MODEL_GATEWAY_MODELS``), so agents' ``model``
   and ``models`` keep working unchanged.
+- Tool search is off. Claude Code normally holds back MCP tools (the
+  brokers) and some built-in ones (WebSearch) until the model looks them up,
+  using an Anthropic-only API feature; LiteLLM drops held-back tools when it
+  translates for another provider, so the model would never see them. With
+  it off every allowed tool is sent up front.
+- WebSearch runs on Anthropic's side, so behind a gateway LiteLLM has to run
+  the search itself (its web search interception, with a search provider
+  such as SearXNG; see gateway/litellm.example.yaml).
 - Cost. Claude Code prices every call from its own list of Claude prices, so
   behind a gateway its ``total_cost_usd`` is wrong. The egress proxy tags each
   model call with the run's id (``x-litellm-session-id``, which a job can't
@@ -107,8 +115,12 @@ class Gateway:
         )
 
     def job_env(self) -> dict[str, str]:
-        """What a job needs on top of the usual: each alias's gateway model."""
-        return {f"ANTHROPIC_DEFAULT_{alias.upper()}_MODEL": model for alias, model in self.models.items()}
+        """What a job needs on top of the usual: each alias's gateway model,
+        and every tool sent up front (see above)."""
+        return {
+            "ENABLE_TOOL_SEARCH": "false",
+            **{f"ANTHROPIC_DEFAULT_{alias.upper()}_MODEL": model for alias, model in self.models.items()},
+        }
 
     async def run_cost(
         self, run_id: str, since: dt.datetime, until: dt.datetime | None = None,

@@ -61,6 +61,8 @@ def test_job_env_behind_a_gateway():
     assert env["ANTHROPIC_AUTH_TOKEN"] == "run-token"
     assert "CLAUDE_CODE_OAUTH_TOKEN" not in env
     assert env["ANTHROPIC_DEFAULT_SONNET_MODEL"] == "gpt-5"
+    # Held-back tools (brokers, WebSearch) never reach a non-Anthropic model.
+    assert env["ENABLE_TOOL_SEARCH"] == "false"
     assert env["ANTHROPIC_BASE_URL"].endswith("/anthropic")
     # Neither key ever reaches the job.
     assert "sk-litellm" not in json.dumps(env) and "sk-admin" not in json.dumps(env)
@@ -71,6 +73,7 @@ def test_job_env_without_a_gateway():
     assert env["CLAUDE_CODE_OAUTH_TOKEN"] == "run-token"
     assert "ANTHROPIC_AUTH_TOKEN" not in env
     assert not any(k.startswith("ANTHROPIC_DEFAULT_") for k in env)
+    assert "ENABLE_TOOL_SEARCH" not in env
 
 
 def spend_logs(pages: list[list[dict]], seen: list | None = None, status: int = 200):
