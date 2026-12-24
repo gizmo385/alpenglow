@@ -1,10 +1,10 @@
 """Run one Claude job in a locked-down container on the job daemon.
 
 The job daemon is a separate rootless Docker daemon (DOCKER_HOST), so even
-full control of it isn't root on the host. Each profile gets:
+full control of it isn't root on the host. Each profile and provider gets:
 
-* an internal network ``claude-jobs-<profile>`` with no route out, and
-* an egress proxy ``claude-egress-<profile>`` on that network and on
+* an internal network ``<provider>-jobs-<profile>`` with no route out, and
+* an egress proxy ``<provider>-egress-<profile>`` on that network and on
   ``claude-egress-out``, allowing HTTPS only to the profile's hosts. It runs
   from its own image (``egress/``), not the job image, and is recreated when
   its allowlist, the OTLP upstream or that image changes.
@@ -14,7 +14,7 @@ Both images are built here, on the job daemon, from the repo (``images.py``).
 A job container joins only its profile's internal network, so the proxy is
 its one way out. It runs as uid 1000 with no capabilities, a read-only root
 filesystem, tmpfs for $HOME and /work, no host mounts and no secrets other
-than the Claude token. An agent with a repo input gets a snapshot of it in
+than its run tokens. An agent with a repo input gets a snapshot of it in
 /work/repo, sent ahead of the prompt on stdin (see ``repos.py``).
 
 An agent with ``brokers:`` gets them as MCP servers behind its egress proxy,
@@ -60,7 +60,7 @@ from requests.exceptions import ReadTimeout
 
 from .brokers import tokens
 from .config import Profile
-from .gateway import Gateway, provider_basis, token_count
+from .gateway import Gateway, gateway_for, provider_basis, token_count
 from .holds import NOT_ALLOWED, SiteHolds
 from .images import Images
 from .steps import Step, steps_from_line
@@ -154,11 +154,14 @@ class SessionIO:
 
 
 def job_network(profile: Profile) -> str:
-    return f"claude-jobs-{profile.name}"
+    # A reload can switch providers while another job still uses the old proxy.
+    prefix = "litellm-jobs" if profile.provider == "litellm" else "claude-jobs"
+    return f"{prefix}-{profile.name}"
 
 
 def proxy_name(profile: Profile) -> str:
-    return f"claude-egress-{profile.name}"
+    prefix = "litellm-egress" if profile.provider == "litellm" else "claude-egress"
+    return f"{prefix}-{profile.name}"
 
 
 # ── model tokens ─────────────────────────────────────────────────────────
@@ -472,7 +475,7 @@ def container_options(
         environment={
             **credential,
             # Which of the gateway's models opus, sonnet and haiku mean.
-            **(gateway.job_env(profile.model) if gateway else {}),
+            **(gateway.job_env(profile.model, profile.background_model) if gateway else {}),
             "ANTHROPIC_BASE_URL": proxy + MODEL_PATH,
             # Update checks, error reports and feature flags would go straight
             # to api.anthropic.com, which the proxy no longer lets through.
@@ -587,14 +590,13 @@ class Runner:
         model_upstream: str = "",
         gateway: Gateway | None = None,
     ):
-        # The real Claude token, or the gateway's key. Only the egress proxies
-        # get it.
+        # Only direct Anthropic proxies receive this token.
         self.token = token
         # A LiteLLM gateway the model API goes to instead of Anthropic
         # (gateway.py), or None.
         self.gateway = gateway
         # The proxy defaults to api.anthropic.com; tests point it elsewhere.
-        self.model_upstream = gateway.url if gateway else model_upstream
+        self.model_upstream = model_upstream
         self.otlp_upstream = otlp_upstream
         # BROKER_SECRET, and the brokers' socket folder on the host, which
         # proxies of agents with brokers mount read-only.
@@ -613,7 +615,9 @@ class Runner:
             return self.client.networks.create(name, driver="bridge", internal=internal, labels={LABEL: "network"})
 
     def _job_running(self, profile: Profile) -> bool:
-        running = self.client.containers.list(filters={"label": [f"{LABEL}=job", f"{LABEL}.profile={profile.name}"]})
+        running = self.client.containers.list(filters={
+            "network": job_network(profile), "label": [f"{LABEL}=job", f"{LABEL}.profile={profile.name}"],
+        })
         return bool(running)
 
     def ensure_egress(self, profile: Profile) -> None:
@@ -629,13 +633,16 @@ class Runner:
         upstream = self.otlp_upstream or ""
         image = self.images.egress_image()  # tagged by a hash of egress/
         brokers = self._broker_proxy_env(profile)
-        model = {"MODEL_TOKEN": self.token, "RUN_TOKEN_KEY": run_token_key(self.token, profile.name)}
+        gateway = gateway_for(profile, self.gateway)
+        token = gateway.key if gateway else self.token
+        model = {"MODEL_TOKEN": token, "RUN_TOKEN_KEY": run_token_key(token, profile.name)}
         if profile.approvals:
             model.update({"APPROVED_FILE": APPROVED_FILE, "DENIED_FILE": DENIED_FILE,
                           "HOLD_SECONDS": str(HOLD_SECONDS)})
         if self.model_upstream:
             model["MODEL_UPSTREAM"] = self.model_upstream
-        if self.gateway:
+        if gateway:
+            model["MODEL_UPSTREAM"] = gateway.url
             # The proxy names each model call's run for LiteLLM's spend logs.
             model["MODEL_GATEWAY"] = "litellm"
         # Hashed, so the label doesn't carry the token; a new token still
@@ -792,11 +799,13 @@ class Runner:
             broker_token = tokens.mint(self.broker_secret, run_id, profile.name, profile.brokers.digest(),
                                        profile.timeout_minutes * 60 + 300)
         # Good for as long as the run may take, plus slack.
-        model_token = run_token(run_token_key(self.token, profile.name), run_id, profile.name,
+        gateway = gateway_for(profile, self.gateway)
+        token = gateway.key if gateway else self.token
+        model_token = run_token(run_token_key(token, profile.name), run_id, profile.name,
                                 profile.timeout_minutes * 60 + 300)
         options = container_options(
             profile, model_token, image, telemetry=bool(self.otlp_upstream), run_id=run_id, trigger=trigger,
-            gateway=self.gateway,
+            gateway=gateway,
         )
         stdin = (files or b"") + prompt.encode()
         if session is not None:

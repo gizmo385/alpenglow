@@ -458,43 +458,50 @@ proxy that turns Anthropic's Messages API into theirs
 ([`app/dispatcher/gateway.py`](app/dispatcher/gateway.py)). In `.env`:
 
 ```sh
-MODEL_GATEWAY_URL=https://ai.acbc.house    # no path; reachable from the job daemon and the dispatcher
-MODEL_GATEWAY_KEY=sk-...                         # a LiteLLM virtual key, for model calls
-MODEL_GATEWAY_SPEND_KEY=sk-...                   # optional separate key with spend-log read access
-MODEL_GATEWAY_MODELS=opus=chatgpt/gpt-6.2-sol,sonnet=chatgpt/gpt-6.2-sol,haiku=chatgpt/gpt-6.2-sol
+MODEL_GATEWAY_URL=https://ai.acbc.house
+MODEL_GATEWAY_KEY=sk-...          # restricted LiteLLM virtual key
+MODEL_GATEWAY_SPEND_KEY=sk-...    # optional separate key with spend-log read access
 ```
 
-`CLAUDE_CODE_OAUTH_TOKEN` isn't needed then. The [LiteLLM service](../litellm/README.md)
-runs separately with [this configuration](../litellm/config.yaml). Starting
-it does not change agent routing. Setting the URL switches **all** agents.
-Leave it unset to keep the direct Claude subscription. Use a restricted
-virtual key for model requests. Never use the master key for model calls.
-The ChatGPT models are managed in the LiteLLM UI and stored in Postgres.
-Confirm the virtual key can access the exact model names and that the
-account permits your intended automation.
+Keep `CLAUDE_CODE_OAUTH_TOKEN` for direct Anthropic jobs. Recreate the
+dispatcher once after changing its environment. **Every agent defaults to
+Anthropic**, even with a gateway configured. The [LiteLLM service](../litellm/README.md)
+stores UI-managed models in Postgres. Check that your account permits the
+intended automation and never use the master key for model calls.
 
-The egress proxies relay model calls to the gateway in place of `api.anthropic.com`, with the gateway's key in place
-of the Claude token; jobs still get only a run token. `MODEL_GATEWAY_MODELS`
-says which gateway model each of Claude Code's aliases means, so agents'
-`model` and `models` stay as they are; a full gateway model name works in
-them too (for example, `openai/gpt-5` if LiteLLM exposes that exact name).
-Startup and agent reload require a mapping for every alias used by any
-agent, including `sonnet` for an omitted default and `haiku` for background
-calls even on agents with explicit provider models. The `opusplan` alias
-requires both `opus` and `sonnet`. The dispatcher checks names locally. It cannot confirm which models
-the provider or virtual key allows.
+1. Open **Agents → Edit → General** for a single agent and select **LiteLLM**.
+2. Choose a default model, for example `chatgpt/gpt-6.2-sol`. The background
+   model initially follows that selection and can be changed independently.
+   Select any other models people may choose. The dispatcher lists models
+   from `/v1/models` with the virtual key and checks availability on preview
+   and save. An unavailable catalogue leaves the Anthropic editor usable.
+3. Review the diff and save to the server. This reloads the agent settings.
+   Jobs already accepted keep their provider. Start a new conversation after
+   a switch. Earlier sessions cannot be resumed through another provider.
+   To switch back, select **Anthropic**, review and save again.
+
+The editor writes `provider: litellm`, `model`, `models` and `background_model`
+to that agent's `agent.yaml`. Only the selected provider's credential goes
+to its egress proxy. Jobs receive a run token. The proxy and internal job
+network are separate for each agent and provider.
+
+Explicit gateway model IDs need no alias mappings. For hand-written YAML
+that uses Claude Code aliases, set `MODEL_GATEWAY_MODELS` as in
+[.env.example](.env.example). Startup and reload check mappings locally
+for each LiteLLM agent, including Sonnet for an omitted default and Haiku
+when there is no explicit background model. Opusplan uses both Opus and
+Sonnet. Direct Anthropic agents ignore these mappings.
 
 Before enabling the gateway for normal jobs, run a controlled smoke test
 with a real provider from the server's rootless job network. Check that the
 egress proxy can reach LiteLLM, a tool call and a background call work, and
 the dispatcher can read spend logs for that exact run. Compare the stored
-total with LiteLLM after the last poll. Keep the gateway disabled until
+total with LiteLLM after the last poll. Keep other agents on Anthropic until
 these checks pass. A desktop CLI test alone skips the job proxy and
 dispatcher accounting. Check the exact session ID, token totals and cost
 basis in the run detail, including after restarting the dispatcher.
 
-The example uses the same model for all three aliases. Before switching
-one to `chatgpt/gpt-6.1-terra` or `qwen3:4b`, repeat the test for that model.
+Before switching a model to `chatgpt/gpt-6.1-terra` or `qwen3:4b`, repeat the test for that model.
 Verify `/v1/messages`, streaming tool input, a tool result and a read-only
 Claude Code run with the intended permissions. Test WebSearch separately
 if the agent needs it.

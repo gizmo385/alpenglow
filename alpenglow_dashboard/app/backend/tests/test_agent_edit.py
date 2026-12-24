@@ -237,3 +237,30 @@ def test_a_conversations_change_opens_in_the_editor(client, checkout, monkeypatc
     out = client.get("/api/agents/sessions/0123456789ab/agent-files?name=ops").json()
     assert out["files"]["agent.yaml"] == new and out["spec"]["brokers"]["uptime"]["allow"] == ["monitors"]
     assert client.get("/api/agents/sessions/0123456789ab/agent-files?name=assistant").status_code == 404
+
+
+def test_switch_only_upgrade_to_litellm_and_back(client, checkout, dispatcher):
+    def select(spec):
+        spec.update(provider="litellm", model="chatgpt/gpt-6.2-sol", backgroundModel="qwen3:4b",
+                    models=["chatgpt/gpt-6.1-terra"])
+
+    d, spec, prev = edit(client, "upgrade", select)
+    assert prev["ok"] and any(p["key"] == "model provider" for p in prev["permissions"])
+    response = post(client, "/api/agents/upgrade/save", {
+        "spec": spec, "version": d["version"], "sha256": prev["sha256"], "mode": "server",
+    })
+    assert response.status_code == 200, response.text
+    profiles = d_config.load(checkout / "claude-dispatcher/agents").profiles
+    assert profiles["upgrade"].provider == "litellm"
+    assert profiles["upgrade"].model == "chatgpt/gpt-6.2-sol"
+    assert profiles["upgrade"].background_model == "qwen3:4b"
+    assert all(p.provider == "anthropic" for name, p in profiles.items() if name != "upgrade")
+
+    def restore(spec):
+        assert spec["provider"] == "litellm" and spec["backgroundModel"] == "qwen3:4b"
+        spec.update(provider="anthropic", model=None, backgroundModel=None, models=["sonnet", "opus", "haiku"])
+
+    _, _, prev = edit(client, "upgrade", restore)
+    assert prev["ok"]
+    assert "background_model:" not in prev["files"]["agent.yaml"]
+    assert "provider:" not in prev["files"]["agent.yaml"]

@@ -644,6 +644,7 @@ export interface SessionSince {
 
 export interface AgentSession {
   session: {
+    provider?: "anthropic" | "litellm";
     id: string;
     profile: string;
     requestedBy: string | null;
@@ -755,10 +756,12 @@ export interface RepoPullResult {
 }
 
 export interface AgentInfo {
+  provider?: "anthropic" | "litellm";
+  backgroundModel?: string | null;
   name: string;
   description: string;
   tools: string[];
-  /** Hosts its egress proxy allows, api.anthropic.com included. */
+  /** Hosts its egress proxy allows, including the direct Anthropic API when used. */
   egress: string[];
   model: string | null;
   runtime: string | null;
@@ -1006,6 +1009,8 @@ export interface BrokerGrant {
 
 /** The form's values; the backend writes them into agent.yaml. */
 export interface AgentSpec {
+  provider: "anthropic" | "litellm";
+  backgroundModel: string | null;
   description: string;
   model: string | null;
   models: string[];
@@ -1037,6 +1042,8 @@ export interface CatalogueBroker {
 }
 
 export interface AgentCatalogue {
+  litellmModels?: string[];
+  litellmError?: string;
   builtinTools: string[];
   sendingTools: string[];
   models: string[];

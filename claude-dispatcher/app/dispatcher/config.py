@@ -31,8 +31,8 @@ DEFAULTS_FILE = "defaults.yaml"
 IMAGE_DIR = "image"
 
 AGENT_KEYS = {
-    "description", "tools", "egress", "model", "models", "limits", "runtime", "triggers", "output", "brokers", "inputs", "sessions",
-    "direct_apply", "routing",
+    "description", "tools", "egress", "provider", "background_model", "model", "models", "limits", "runtime",
+    "triggers", "output", "brokers", "inputs", "sessions", "direct_apply", "routing",
 }
 DEFAULTS_KEYS = {"limits", "runtime"}
 LIMIT_KEYS = {"max_turns", "timeout_minutes", "memory", "cpus", "runs_per_day", "max_concurrent"}
@@ -277,6 +277,8 @@ class Profile:
     allowed_tools: tuple[str, ...] = ("Read", "Grep", "Glob", "WebSearch")
     egress: tuple[str, ...] = ()
     allowed_users: tuple[str, ...] = ()  # Vikunja usernames; empty = anyone on the project
+    provider: str = "anthropic"
+    background_model: str | None = None
     model: str | None = None
     # Other models a person may pick for a run or a conversation (Claude
     # Code's --model: an alias like "opus" or a full model id).
@@ -330,7 +332,8 @@ class Profile:
 
     @property
     def all_egress(self) -> tuple[str, ...]:
-        return tuple(dict.fromkeys(BASE_EGRESS + self.egress))
+        base = BASE_EGRESS if self.provider == "anthropic" else ()
+        return tuple(dict.fromkeys(base + self.egress))
 
     def allows(self, username: str | None) -> bool:
         return not self.allowed_users or (username or "") in self.allowed_users
@@ -594,6 +597,9 @@ def load_agent(folder: Path, defaults: dict, registry: Registry | None = None) -
         allowed_tools=_tuple(raw["tools"]) if "tools" in raw else Profile.allowed_tools,
         egress=_tuple(raw.get("egress")),
         allowed_users=_tuple(vikunja_in.get("users")),
+        provider=raw.get("provider", "anthropic"),
+        background_model=model_name(raw["background_model"], "background_model")
+        if raw.get("background_model") is not None else None,
         model=model_name(raw["model"], "model") if raw.get("model") is not None else None,
         models=_models(raw.get("models")),
         max_turns=int(limits.get("max_turns", Profile.max_turns)),
@@ -615,6 +621,15 @@ def load_agent(folder: Path, defaults: dict, registry: Registry | None = None) -
         direct_apply=_bool(raw.get("direct_apply", False), "direct_apply"),
         routing=_routing(raw.get("routing")),
     )
+    if profile.provider not in ("anthropic", "litellm"):
+        raise ValueError("provider must be anthropic or litellm")
+    if profile.provider == "anthropic":
+        if profile.background_model is not None:
+            raise ValueError("background_model requires provider: litellm")
+        for model in (profile.model, *profile.models):
+            if model and not re.fullmatch(r"(?:sonnet|opus|haiku|opusplan|fable|claude-[a-z0-9.-]+)(?:\[1m\])?",
+                                          model.lower()):
+                raise ValueError(f"{model} isn't an Anthropic model. Choose provider: litellm for gateway models")
     projects = tuple(int(p) for p in _tuple(vikunja_in.get("projects")))
     if profile.brokers.names:
         _check_broker_agent(profile, projects)

@@ -1,7 +1,7 @@
 """Running agents on another provider's models, through a LiteLLM gateway.
 
-Jobs always run Claude Code, which speaks Anthropic's Messages API. With
-``MODEL_GATEWAY_URL`` set, each agent's egress proxy relays that API to a
+Jobs always run Claude Code, which speaks Anthropic's Messages API. For
+profiles selecting ``provider: litellm``, the agent's egress proxy relays that API to a
 LiteLLM proxy instead of ``api.anthropic.com``, and LiteLLM turns the calls
 into OpenAI's (or any provider it supports) and the answers back. Tool calls
 come back as ordinary ``tool_use`` blocks, so the brokers, the approvals and
@@ -37,7 +37,7 @@ from urllib.parse import urlsplit
 
 import httpx
 
-from .config import ConfigError, Profile, model_name
+from .config import MODEL_NAME, ConfigError, Profile, model_name
 
 log = logging.getLogger(__name__)
 
@@ -132,30 +132,54 @@ class Gateway:
             models=parse_models(env.get("MODEL_GATEWAY_MODELS") or ""),
         )
 
-    def validate_models(self, profiles: dict[str, Profile]) -> None:
-        """Claude Code also calls Haiku in the background, independently of --model."""
+    def targets(self, profile: Profile) -> set[str]:
+        """Resolve every selectable model and the implicit background calls."""
+        aliases = dict(self.models)
+        if profile.background_model:
+            aliases["haiku"] = profile.background_model
         missing = []
-        if "haiku" not in self.models:
+        targets = set()
+        if "haiku" not in aliases:
             missing.append("haiku (background calls)")
-        for name, profile in profiles.items():
-            for model in dict.fromkeys((profile.model or "sonnet", *profile.models)):
-                alias = model.lower().removesuffix("[1m]")
-                # Claude Code's opusplan switches from Opus to Sonnet after planning.
-                required = ("opus", "sonnet") if alias == "opusplan" else (alias,)
-                for key in required:
-                    if key in ALIASES and key not in self.models:
-                        missing.append(f"{key} ({name})")
+        else:
+            targets.add(aliases["haiku"])
+        for model in dict.fromkeys((profile.model or "sonnet", *profile.models)):
+            alias = model.lower().removesuffix("[1m]")
+            if alias not in (*ALIASES, "opusplan"):
+                targets.add(model)
+                continue
+            for key in (("opus", "sonnet") if alias == "opusplan" else (alias,)):
+                if key in aliases:
+                    targets.add(aliases[key])
+                else:
+                    missing.append(key)
         if missing:
-            raise ConfigError("MODEL_GATEWAY_MODELS missing " + ", ".join(missing))
+            raise ConfigError(f"{profile.name}: MODEL_GATEWAY_MODELS missing " + ", ".join(missing))
+        return targets
 
-    def job_env(self, model: str | None = None) -> dict[str, str]:
-        """What a job needs on top of the usual: each alias's gateway model,
-        and every tool sent up front (see above)."""
+    async def available_models(self, transport: httpx.AsyncBaseTransport | None = None) -> list[str]:
+        """Only disclose valid model IDs accessible to the inference key."""
+        try:
+            async with httpx.AsyncClient(timeout=4, transport=transport) as client:
+                response = await client.get(self.url + "/v1/models", headers={"Authorization": f"Bearer {self.key}"})
+                response.raise_for_status()
+                rows = response.json()["data"]
+                if not isinstance(rows, list):
+                    raise ValueError
+        except (httpx.HTTPError, ValueError, TypeError, KeyError) as err:
+            raise ConfigError("Cannot load LiteLLM models. Check the gateway and virtual key.") from err
+        return sorted({row["id"] for row in rows if isinstance(row, dict)
+                       and isinstance(row.get("id"), str) and MODEL_NAME.fullmatch(row["id"])})
+
+    def job_env(self, model: str | None = None, background: str | None = None) -> dict[str, str]:
+        """An agent's explicit background selection overrides the shared Haiku mapping."""
+        aliases = dict(self.models)
+        if background:
+            aliases["haiku"] = background
         return {
             "ENABLE_TOOL_SEARCH": "false",
-            # Pin the implicit default validated above, even if the CLI changes its default.
-            **({"ANTHROPIC_MODEL": self.models["sonnet"]} if model is None else {}),
-            **{f"ANTHROPIC_DEFAULT_{alias.upper()}_MODEL": model for alias, model in self.models.items()},
+            **({"ANTHROPIC_MODEL": aliases["sonnet"]} if model is None else {}),
+            **{f"ANTHROPIC_DEFAULT_{alias.upper()}_MODEL": target for alias, target in aliases.items()},
         }
 
     async def run_usage(
@@ -228,3 +252,19 @@ class Gateway:
             return GatewayUsage()
         basis = next(iter(bases)) if len(bases) == 1 else "mixed"
         return GatewayUsage(total or None, basis, tokens if complete_tokens else None)
+
+def gateway_for(profile: Profile, gateway: Gateway | None) -> Gateway | None:
+    """Never fall back to another provider, even if a key is missing."""
+    if profile.provider == "anthropic":
+        return None
+    if profile.provider != "litellm" or gateway is None:
+        raise ConfigError(f"{profile.name}: configure LiteLLM before selecting it")
+    return gateway
+
+
+def validate_providers(profiles: dict[str, Profile], gateway: Gateway | None, token: str) -> None:
+    for profile in profiles.values():
+        if gateway_for(profile, gateway):
+            gateway.targets(profile)
+        elif not token:
+            raise ConfigError(f"{profile.name}: CLAUDE_CODE_OAUTH_TOKEN isn't set")

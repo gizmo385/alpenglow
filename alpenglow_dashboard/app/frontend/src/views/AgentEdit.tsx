@@ -67,7 +67,7 @@ function withTool(g: BrokerGrant, b: CatalogueBroker, tool: string, state: ToolS
 function countChanges(a: AgentSpec, b: AgentSpec): number {
   const sym = (x: string[], y: string[]) => x.filter((v) => !y.includes(v)).length + y.filter((v) => !x.includes(v)).length;
   let n = 0;
-  for (const k of ["description", "model", "manual", "sessions", "directApply", "repo", "routing", "prompt"] as const) {
+  for (const k of ["description", "provider", "model", "backgroundModel", "manual", "sessions", "directApply", "repo", "routing", "prompt"] as const) {
     if (!same(a[k], b[k])) n++;
   }
   n += sym(a.models, b.models) + sym(a.tools, b.tools) + sym(a.egress, b.egress);
@@ -254,8 +254,22 @@ function Check({ checked, onChange, children, disabled, title }: {
 
 function GeneralTab({ def, spec, update }: { def: AgentDefinition; spec: AgentSpec; update: (f: (s: AgentSpec) => AgentSpec) => void }) {
   const o = def.spec;
-  const models = def.catalogue.models;
-  const extra = spec.models.filter((m) => !models.includes(m));
+  const gateway = spec.provider === "litellm";
+  const available = def.catalogue.litellmModels ?? [];
+  const choices = gateway ? available : def.catalogue.models;
+  // Keep saved selections visible and removable if the catalogue changes.
+  const models = [...new Set([...choices, ...spec.models, spec.model, spec.backgroundModel]
+    .filter((m): m is string => !!m))];
+  const label = (m: string) => gateway && !available.includes(m) ? `${m} (unavailable)` : m;
+  function selectProvider(provider: AgentSpec["provider"]) {
+    update((s) => {
+      if (provider === o.provider) {
+        return { ...s, provider, model: o.model, models: o.models, backgroundModel: o.backgroundModel };
+      }
+      return { ...s, provider, model: null, models: provider === "anthropic" ? def.catalogue.models : [],
+        backgroundModel: null };
+    });
+  }
   const repo = spec.repo ?? { name: "", ref: "", paths: [] };
   const setRepo = (r: Partial<typeof repo>) =>
     update((s) => {
@@ -273,19 +287,45 @@ function GeneralTab({ def, spec, update }: { def: AgentDefinition; spec: AgentSp
           <textarea className={cx("input", styles.textarea)} rows={3} value={spec.description}
             onChange={(e) => update((s) => ({ ...s, description: e.target.value }))} />
         </Field>
-        <Field label="Default model" changed={spec.model !== o.model}>
-          <select className={cx("input", styles.select)} value={spec.model ?? ""}
-            onChange={(e) => update((s) => ({ ...s, model: e.target.value || null }))}>
-            <option value="">Claude Code default (Sonnet)</option>
-            {[...models, ...extra].map((m) => <option key={m} value={m}>{m}</option>)}
+        <Field label="Model provider" changed={spec.provider !== o.provider}>
+          <select aria-label="Model provider" className={cx("input", styles.select)} value={spec.provider}
+            onChange={(e) => selectProvider(e.target.value === "litellm" ? "litellm" : "anthropic")}>
+            <option value="anthropic">Anthropic (Claude subscription)</option>
+            <option value="litellm" disabled={!available.length}>LiteLLM</option>
           </select>
         </Field>
+        {def.catalogue.litellmError && <p className={styles.muted}>{def.catalogue.litellmError}</p>}
+        {spec.provider !== o.provider && (
+          <p className={styles.muted}>
+            New jobs send prompts and tool results to {gateway ? "LiteLLM" : "Anthropic"}.
+            {spec.sessions && " Start a new conversation after switching providers."}
+          </p>
+        )}
+        <Field label="Default model" changed={spec.model !== o.model}>
+          <select aria-label="Default model" className={cx("input", styles.select)} value={spec.model ?? ""}
+            onChange={(e) => {
+              const model = e.target.value || null;
+              update((s) => ({ ...s, model, backgroundModel: gateway ? s.backgroundModel ?? model : null }));
+            }}>
+            <option value="" disabled={gateway}>{gateway ? "Choose a model" : "Claude Code default (Sonnet)"}</option>
+            {models.map((m) => <option key={m} value={m} disabled={gateway && !available.includes(m)}>{label(m)}</option>)}
+          </select>
+        </Field>
+        {gateway && (
+          <Field label="Background model" changed={spec.backgroundModel !== o.backgroundModel}>
+            <select aria-label="Background model" className={cx("input", styles.select)} value={spec.backgroundModel ?? ""}
+              onChange={(e) => update((s) => ({ ...s, backgroundModel: e.target.value }))}>
+              <option value="" disabled>Choose a model for background calls</option>
+              {models.map((m) => <option key={m} value={m} disabled={!available.includes(m)}>{label(m)}</option>)}
+            </select>
+          </Field>
+        )}
         <Field label="Models people can pick" changed={!same([...spec.models].sort(), [...o.models].sort())}>
           <div className={styles.checks}>
-            {[...models, ...extra].map((m) => (
+            {models.map((m) => (
               <Check key={m} checked={spec.models.includes(m)}
-                onChange={(v) => update((s) => ({ ...s, models: [...models, ...extra].filter((x) => (x === m ? v : s.models.includes(x))) }))}>
-                {m}
+                onChange={(v) => update((s) => ({ ...s, models: models.filter((x) => (x === m ? v : s.models.includes(x))) }))}>
+                {label(m)}
               </Check>
             ))}
           </div>

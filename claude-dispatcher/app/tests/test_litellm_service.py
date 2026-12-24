@@ -6,7 +6,7 @@ from pathlib import Path
 import yaml
 
 from dispatcher.config import load
-from dispatcher.gateway import Gateway
+from dispatcher.gateway import Gateway, gateway_for
 
 ROOT = Path(__file__).resolve().parents[3]
 SERVICE = ROOT / "litellm"
@@ -19,7 +19,10 @@ class LiteLLMServiceTests(unittest.TestCase):
         self.assertFalse(any(line.startswith("MODEL_GATEWAY_") for line in lines))
         defaults = dict(line[1:].split("=", 1) for line in lines if line.startswith("#MODEL_GATEWAY_"))
         gateway = Gateway.from_env({**defaults, "MODEL_GATEWAY_KEY": "unused"})
-        gateway.validate_models(load(DISPATCHER / "agents").profiles)
+        for profile in load(DISPATCHER / "agents").profiles.values():
+            self.assertEqual(profile.provider, "anthropic")
+            self.assertIsNone(gateway_for(profile, gateway))
+            self.assertTrue(gateway.targets(profile))
         self.assertEqual(gateway.models, dict.fromkeys(("opus", "sonnet", "haiku"), "chatgpt/gpt-6.2-sol"))
         service = yaml.safe_load((SERVICE / "compose.yaml").read_text())["services"]["litellm"]
         self.assertEqual(service["environment"]["PROXY_BASE_URL"], gateway.url)
@@ -36,6 +39,9 @@ class LiteLLMServiceTests(unittest.TestCase):
             "MODEL_GATEWAY_URL": "https://ai.acbc.house", "MODEL_GATEWAY_KEY": "unused",
             "MODEL_GATEWAY_MODELS": "opus=chatgpt/gpt-6.2-sol,sonnet=chatgpt/gpt-6.1-terra,haiku=qwen3:4b",
         })
-        gateway.validate_models(load(DISPATCHER / "agents").profiles)
+        for profile in load(DISPATCHER / "agents").profiles.values():
+            self.assertEqual(profile.provider, "anthropic")
+            self.assertIsNone(gateway_for(profile, gateway))
+            self.assertTrue(gateway.targets(profile))
         self.assertEqual(gateway.job_env()["ANTHROPIC_MODEL"], "chatgpt/gpt-6.1-terra")
         self.assertEqual(gateway.job_env()["ANTHROPIC_DEFAULT_HAIKU_MODEL"], "qwen3:4b")

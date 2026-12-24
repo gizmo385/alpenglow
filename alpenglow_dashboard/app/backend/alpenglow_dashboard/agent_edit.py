@@ -117,6 +117,8 @@ def spec_from(agent_yaml: str, prompt: str) -> dict:
         brokers = {}
     return {
         "description": str(raw.get("description") or ""),
+        "provider": raw.get("provider", "anthropic"),
+        "backgroundModel": raw.get("background_model"),
         "model": raw.get("model"),
         "models": [str(m) for m in raw.get("models") or []],
         "tools": [str(t) for t in raw["tools"]] if "tools" in raw else ["Read", "Grep", "Glob", "WebSearch"],
@@ -221,6 +223,12 @@ def render(agent_yaml: str, spec: dict) -> str:
     _set(doc, "description", spec.get("description") or "")
     tools = list(spec.get("tools") or [])
     _set(doc, "tools", tools)
+    provider = spec.get("provider", doc.get("provider", "anthropic"))
+    if provider == "litellm" and (not spec.get("model") or not spec.get("backgroundModel")):
+        raise EditError(422, "Choose a LiteLLM default model and background model.")
+    if provider != doc.get("provider", "anthropic"):
+        _set(doc, "provider", None if provider == "anthropic" else provider)
+    _set(doc, "background_model", spec.get("backgroundModel") or None)
     _set(doc, "models", list(spec.get("models") or []) or None)
     _set(doc, "model", spec.get("model") or None)
     _set(doc, "egress", list(spec.get("egress") or []) if (spec.get("egress") or "egress" in doc) else None)

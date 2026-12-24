@@ -277,7 +277,9 @@ function RunDialog({
                 and {agent.limits.maxTurns} turns, using {agent.tools.join(", ")}
               </li>
               <li>
-                <GlobeIcon size={13} /> Reach {sites.length ? sites.join(", ") : "only the Claude API"}
+                <GlobeIcon size={13} /> Use {agent.model ?? "the default model"} through{" "}
+                {agent.provider === "litellm" ? "LiteLLM" : "Anthropic"}
+                {sites.length > 0 && ` and reach ${sites.join(", ")}`}
               </li>
             </ul>
             <div className={styles.scopeFoot}>

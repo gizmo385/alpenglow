@@ -30,7 +30,7 @@ from .cards import (
     verdict_color,
 )
 from .config import Config, Profile, allows_model
-from .gateway import Gateway
+from .gateway import Gateway, gateway_for, validate_providers
 from .images import Images
 from .github_app import GitHubApp, GitHubError
 from .holds import KIND as SITE_KIND
@@ -171,8 +171,7 @@ class Dispatcher:
         sessions: SessionFiles | None = None,
         github: GitHubApp | None = None,
     ):
-        if runner.gateway is not None:
-            runner.gateway.validate_models(cfg.profiles)
+        validate_providers(cfg.profiles, runner.gateway, runner.token)
         self.cfg = cfg
         self.vikunja = vikunja
         self.runner = runner
@@ -242,7 +241,9 @@ class Dispatcher:
             sess = None
             if session_id is not None and self.sessions is not None:
                 sess = self.store.get_session(session_id)
-                state = self.sessions.load(session_id) if sess and sess.claude_session else None
+                if not sess or sess.provider != profile.provider:
+                    return JobResult("The provider changed. Start a new conversation.", is_error=True)
+                state = self.sessions.load(session_id) if sess.claude_session else None
                 approved = (tuple(site["host"] for site in self.store.session_sites(session_id))
                             if profile.approvals else ())
                 denied = (tuple(site["host"] for site in self.store.session_blocked_sites(session_id))
@@ -311,7 +312,7 @@ class Dispatcher:
                 files = snapshot.tar
                 prompt = repos.prompt_note(snapshot, profile.repo) + "\n\n" + prompt
             holds = None
-            gateway = self.runner.gateway
+            gateway = gateway_for(profile, self.runner.gateway)
             if gateway and gateway.spend_key:
                 self.store.mark_cost_pending(run_id, gateway.url)
             if profile.approvals and session_id is not None:
@@ -329,7 +330,7 @@ class Dispatcher:
                 self.store.set_blocked(run_id, result.blocked)
             if io is not None and session_id is not None:
                 result = self._keep_session(session_id, run_id, result)
-            if self.runner.gateway is not None:
+            if gateway is not None:
                 # Claude Code priced the gateway's models as Claude: drop
                 # that, and read what they cost from the gateway instead.
                 result = dataclasses.replace(result, cost_usd=None, cost_basis=result.cost_basis or "unknown")
@@ -470,8 +471,7 @@ class Dispatcher:
         """Use ``cfg`` (agents/ read again) from the next run on. Runs going
         now keep the profile they started with. Returns the agents whose
         settings changed."""
-        if self.runner.gateway is not None:
-            self.runner.gateway.validate_models(cfg.profiles)
+        validate_providers(cfg.profiles, self.runner.gateway, self.runner.token)
         changed = [n for n in sorted(set(cfg.profiles) | set(self.cfg.profiles))
                    if cfg.profiles.get(n) != self.cfg.profiles.get(n)]
         for name, p in cfg.profiles.items():
@@ -554,7 +554,8 @@ class Dispatcher:
             return 422, f"{profile.name} can't have sites approved", None
         if not SITE.fullmatch(host):
             return 422, "not a host name", None
-        return 200, "", profile
+        # An active hold belongs to the original provider's isolated proxy.
+        return 200, "", dataclasses.replace(profile, provider=sess.provider)
 
     def _answered_sites(self, session_id: str) -> list[dict]:
         """A session's approved and kept-blocked sites, as permission requests."""
@@ -718,6 +719,8 @@ class Dispatcher:
             sess = self.store.get_session(session_id)
             if sess is None or sess.profile != profile.name:
                 return None, 404, f"there's no {name} session {session_id!r}"
+            if sess.provider != profile.provider:
+                return None, 409, "The agent changed providers. Start a new conversation."
             if model is None and sess.model and not allows_model(profile, sess.model):
                 return None, 422, f"{name} no longer allows {sess.model}: choose another model"
         if profile.sessions and self.sessions is None:
@@ -733,7 +736,7 @@ class Dispatcher:
         who = (requested_by or None) and requested_by[:200]
         if profile.sessions and session_id is None:
             session_id = new_run_id()
-            self.store.create_session(Session(id=session_id, profile=profile.name, requested_by=who,
+            self.store.create_session(Session(id=session_id, profile=profile.name, requested_by=who, provider=profile.provider,
                                               created_at=now(), updated_at=now(), model=model))
             self.sessions.prune()
         elif session_id is not None:
@@ -758,8 +761,8 @@ class Dispatcher:
             return None, 409, "the last message in this session is still being answered"
         return run, 202, f"accepted as run {run.id}"
 
-    async def handle_manual(self, run: Run, request: str) -> None:
-        profile = self.cfg.profiles[run.profile]
+    async def handle_manual(self, run: Run, request: str, profile: Profile | None = None) -> None:
+        profile = profile or self.cfg.profiles[run.profile]
         if run.model:
             profile = dataclasses.replace(profile, model=run.model)
         finished = False
@@ -868,6 +871,8 @@ def agent_json(profile: Profile, registry_names: tuple[str, ...] | None = None) 
         "description": profile.description,
         "tools": list(profile.allowed_tools),
         "egress": list(profile.all_egress),
+        "provider": profile.provider,
+        "background_model": profile.background_model,
         "model": profile.model,
         "models": list(profile.models),
         "runtime": profile.runtime,
@@ -971,9 +976,9 @@ def create_app(
             # (gateway.py), with its key in place of the Claude token.
             gateway = Gateway.from_env()
             if gateway is not None:
-                log.info("model API: the gateway at %s", gateway.url)
+                log.info("LiteLLM available to opted-in agents at %s", gateway.url)
             runner = Runner(
-                gateway.key if gateway else os.environ["CLAUDE_CODE_OAUTH_TOKEN"],
+                os.environ.get("CLAUDE_CODE_OAUTH_TOKEN", "").strip(),
                 images,
                 gateway=gateway,
                 client=client,
@@ -1137,13 +1142,29 @@ def create_app(
     @app.get("/agents/catalogue")
     async def agent_catalogue(request: Request) -> dict:
         d = check_dashboard_auth(request)
-        return editing.catalogue(d.cfg.registry)
+        catalogue = editing.catalogue(d.cfg.registry)
+        catalogue["litellmModels"] = []
+        if d.runner.gateway:
+            try:
+                catalogue["litellmModels"] = await d.runner.gateway.available_models()
+                if not catalogue["litellmModels"]:
+                    catalogue["litellmError"] = "No models available to the LiteLLM virtual key."
+            except config_mod.ConfigError as err:
+                catalogue["litellmError"] = str(err)
+        else:
+            catalogue["litellmError"] = "Configure the gateway URL and virtual key to enable LiteLLM."
+        return catalogue
 
     async def validate_edit(d: Dispatcher, name: str, files: dict) -> tuple[Profile | None, str | None]:
         profile, why = await asyncio.to_thread(editing.validate, agents_path(), name, files)
-        if profile and d.runner.gateway:
+        if profile:
             try:
-                d.runner.gateway.validate_models({name: profile})
+                gateway = d.runner.gateway
+                validate_providers({name: profile}, gateway, d.runner.token)
+                if gateway and profile.provider == "litellm":
+                    missing = gateway.targets(profile).difference(await gateway.available_models())
+                    if missing:
+                        return None, "Unavailable LiteLLM models: " + ", ".join(sorted(missing))
             except config_mod.ConfigError as err:
                 return None, str(err)
         return profile, why
@@ -1278,7 +1299,7 @@ def create_app(
         log.info("manual run of %s by %s: %s", body["agent"], requested_by, why)
         if run is None:
             raise HTTPException(status_code=code, detail=why)
-        task = asyncio.create_task(d.handle_manual(run, body["request"].strip()))
+        task = asyncio.create_task(d.handle_manual(run, body["request"].strip(), d.cfg.profiles[run.profile]))
         state["tasks"].add(task)
         task.add_done_callback(state["tasks"].discard)
         return {"id": run.id}
@@ -1317,7 +1338,7 @@ def create_app(
                  body["allowed_by"], why)
         if run is None:
             raise HTTPException(status_code=code, detail=why)
-        task = asyncio.create_task(d.handle_manual(run, text))
+        task = asyncio.create_task(d.handle_manual(run, text, d.cfg.profiles[run.profile]))
         state["tasks"].add(task)
         task.add_done_callback(state["tasks"].discard)
         return {"id": run.id, "session": run.session_id}
@@ -1461,7 +1482,7 @@ def create_app(
             reply = k.continue_reply(subject)
             run, code, why = d.accept_manual(sess.profile, reply, by, session_id)
             if run is not None:
-                task = asyncio.create_task(d.handle_manual(run, reply))
+                task = asyncio.create_task(d.handle_manual(run, reply, d.cfg.profiles[run.profile]))
                 state["tasks"].add(task)
                 task.add_done_callback(state["tasks"].discard)
                 out["run"] = run.id

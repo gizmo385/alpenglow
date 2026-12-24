@@ -543,7 +543,12 @@ function SessionThread({
         </ol>
         {latest && <HeldRequests run={latest} session={session} steps={latest.id === run.id ? steps : null} onChange={refresh} />}
         <Sites session={session} busy={busy} onChange={refresh} onContinue={(id, host) => sent(id, `${host} is allowed now. Carry on from where you stopped.`)} />
-        {agent?.sessions && <ReplyBox agent={agent} sessionId={session.session.id} busy={busy} onSent={sent} />}
+        {agent?.sessions && ((session.session.provider ?? "anthropic") !== (agent.provider ?? "anthropic") ? (
+          <p className={views.placeholder}>
+            The agent changed providers. <Link to={`/agents?run=${agent.name}`}>Start a new conversation</Link>
+            {" "}to keep this history with the original provider.
+          </p>
+        ) : <ReplyBox agent={agent} sessionId={session.session.id} busy={busy} onSent={sent} />)}
         <div ref={endRef} />
       </Card>
       {(changes || turnDiffs.length > 0 || since) && (
@@ -1680,7 +1685,7 @@ export function AgentRun() {
                   {agent.limits.maxTurns} turns
                 </dd>
                 <dt>Model</dt>
-                <dd>{agent.model ?? "Claude Code's default"}</dd>
+                <dd>{agent.provider === "litellm" ? "LiteLLM" : "Anthropic"} · {agent.model ?? "Default"}</dd>
                 <dt>Tools</dt>
                 <dd>{agent.tools.join(", ")}</dd>
                 <dt>Image</dt>
@@ -1695,7 +1700,7 @@ export function AgentRun() {
             <Card className={styles.sideCard}>
               <div className="card-kicker">Can reach</div>
               <div className={styles.netRow}>
-                <GlobeIcon size={13} /> api.anthropic.com
+                <GlobeIcon size={13} /> {agent.provider === "litellm" ? "LiteLLM" : "api.anthropic.com"}
               </div>
               {sites.map((h) => (
                 <div key={h} className={styles.netRow}>

@@ -835,6 +835,7 @@ class FakeVikunja:
 
 
 class FakeRunner:
+    token = "direct"
     gateway = None  # the model API straight to Anthropic
 
     def __init__(self, result=JobResult("Looks safe.", False, 2, 0.05)):
@@ -2250,3 +2251,23 @@ def test_the_session_wrapper_tags_what_was_applied(tmp_path):
     out = subprocess.run(["sh", "-c", script, "claude"], input=b"hello", capture_output=True,
                          check=True, env={**env, "INPUT_BYTES": "0", "STATE_BYTES": "0"})
     assert "later.md" in split_unapplied(out.stdout.decode())
+
+
+def test_sessions_keep_their_provider_across_reload(tmp_path):
+    from dispatcher.gateway import Gateway
+    from dispatcher.sessions import SessionFiles
+
+    d, _, runner = make(manual=True, sessions=True)
+    d.sessions = SessionFiles(tmp_path / "sessions", keep_days=14)
+    runner.gateway = Gateway("https://example.org", "virtual")
+    original = d.cfg
+    direct, _, _ = d.accept_manual("test", "direct", "user")
+    assert d.store.get_session(direct.session_id).provider == "anthropic"
+    changed = dataclasses.replace(original.profiles["test"], provider="litellm",
+                                  model="chatgpt/gpt", background_model="qwen3:4b")
+    d.reload(Config({"test": changed}))
+    assert d.accept_manual("test", "continue", "user", direct.session_id)[1] == 409
+    other, _, _ = d.accept_manual("test", "gateway", "user")
+    assert d.store.get_session(other.session_id).provider == "litellm"
+    d.reload(original)
+    assert d.accept_manual("test", "continue", "user", other.session_id)[1] == 409

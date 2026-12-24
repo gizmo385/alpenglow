@@ -104,6 +104,7 @@ ALTER TABLE sessions ADD COLUMN IF NOT EXISTS pr_mark BOOLEAN NOT NULL DEFAULT F
 -- (NULL: the agent's own).
 ALTER TABLE runs ADD COLUMN IF NOT EXISTS model TEXT;
 ALTER TABLE sessions ADD COLUMN IF NOT EXISTS model TEXT;
+ALTER TABLE sessions ADD COLUMN IF NOT EXISTS provider TEXT NOT NULL DEFAULT 'anthropic';
 -- Sites someone approved on a run's page, for that conversation only.
 CREATE TABLE IF NOT EXISTS session_sites (
     session_id  TEXT NOT NULL REFERENCES sessions (id) ON DELETE CASCADE,
@@ -332,6 +333,7 @@ class Session:
     applied_by: str | None = None
     applied_at: dt.datetime | None = None
     history_done: bool = True
+    provider: str = "anthropic"
 
     def to_json(self) -> dict:
         d = {k: _iso(v) for k, v in asdict(self).items()}
