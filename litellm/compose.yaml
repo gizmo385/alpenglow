@@ -8,7 +8,7 @@ services:
     environment:
       DATABASE_URL: postgresql://litellm:${POSTGRES_PASSWORD}@postgres.postgres:5432/litellm
       STORE_MODEL_IN_DB: "True"
-      PROXY_BASE_URL: https://litellm.acbc.house
+      PROXY_BASE_URL: https://ai.acbc.house
       GENERIC_AUTHORIZATION_ENDPOINT: https://sso.acbc.house/realms/acbc.house/protocol/openid-connect/auth
       GENERIC_TOKEN_ENDPOINT: https://sso.acbc.house/realms/acbc.house/protocol/openid-connect/token
       GENERIC_USERINFO_ENDPOINT: https://sso.acbc.house/realms/acbc.house/protocol/openid-connect/userinfo
@@ -21,7 +21,7 @@ services:
       - ai
     labels:
       caddy: "*.acbc.house"
-      caddy.@litellm.host: "litellm.acbc.house"
+      caddy.@litellm.host: "ai.acbc.house"
       caddy.reverse_proxy: "@litellm {{upstreams http 4000}}"
 
 networks:
