@@ -6,7 +6,7 @@ description: Assesses one image upgrade, or answers an upgrade question. Read-on
 tools: [WebSearch, WebFetch, Read, Grep, Glob]
 # Models a person may pick for a run or a conversation (Run modal, /agents
 # model in a thread). Unset model: Claude Code\'s default, Sonnet.
-models: [sonnet, opus, haiku]
+models: [chatgpt/gpt-6.1-terra, chatgpt/gpt-6.2-sol]
 egress:
   - github.com              # release notes, changelogs, issues
   - githubusercontent.com
@@ -61,3 +61,6 @@ routing:
     - what breaks if we move jellyfin to 10.11?
     - should we take the new home assistant release?
     - anything to watch out for upgrading postgres from 16 to 17?
+provider: litellm
+background_model: chatgpt/gpt-6.2-sol
+model: chatgpt/gpt-6.2-sol
