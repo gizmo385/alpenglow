@@ -25,3 +25,27 @@ jobs:
         run: egress-gateway/egress check
       - name: Only opted-in containers require firewall readiness
         run: sh egress-gateway/test/startup.sh
+      - name: Check service account and mount permissions
+        timeout-minutes: 5
+        working-directory: egress-gateway
+        run: |
+          printf 'OTHER=value\nEGRESS_UID=1000\nEGRESS_GID=1000\n' > .env
+          ./setup-account.sh
+          cp .env "$RUNNER_TEMP/egress-env"
+          ./setup-account.sh
+          cmp .env "$RUNNER_TEMP/egress-env"
+          grep -qx OTHER=value .env
+          ./egress apply
+          docker compose build
+          docker compose run --rm --no-deps --entrypoint node egress-gateway -e '
+            const fs = require("fs"), assert = require("assert/strict");
+            assert.equal(process.getuid(), Number(process.argv[1]));
+            assert.equal(process.getgid(), Number(process.argv[2]));
+            JSON.parse(fs.readFileSync(process.env.CONFIG_FILE));
+            assert.throws(() => fs.writeFileSync("/policy/test", ""), (e) => ["EROFS","EACCES"].includes(e.code));
+            assert(!fs.existsSync("/state/firewall.conf"));
+            const file = process.env.SEEN_FILE;
+            fs.writeFileSync(file + ".tmp", JSON.stringify({demo: {}}), {mode: 0o640});
+            fs.renameSync(file + ".tmp", file);
+          ' "$(id -u egress-gateway)" "$(id -g egress-gateway)"
+          ./egress seen | grep -F 'demo: 0 sites'

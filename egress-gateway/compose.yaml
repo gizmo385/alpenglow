@@ -8,19 +8,29 @@ services:
     container_name: egress-gateway
     restart: unless-stopped
     network_mode: host
-    # Owns state/ (seen.json). Defaults to the usual first user.
-    user: "${EGRESS_UID:-1000}:${EGRESS_GID:-1000}"
+    # Set by setup-account.sh on this host.
+    user: "${EGRESS_UID:?run ./setup-account.sh}:${EGRESS_GID:?run ./setup-account.sh}"
     read_only: true
     cap_drop: [ALL]
     security_opt: ["no-new-privileges:true"]
     environment:
-      CONFIG_FILE: /state/gateway.json
-      SEEN_FILE: /state/seen.json
+      CONFIG_FILE: /policy/gateway.json
+      SEEN_FILE: /history/seen.json
       TLS_PORT: "15443"
       HTTP_PORT: "15080"
     volumes:
-      # gateway.json comes from `egress apply`; the gateway writes seen.json.
-      - ./state:/state
+      # Directory mounts preserve atomic replacement and policy hot reload.
+      - type: bind
+        source: ./state/policy
+        target: /policy
+        read_only: true
+        bind:
+          create_host_path: false
+      - type: bind
+        source: ./state/history
+        target: /history
+        bind:
+          create_host_path: false
     mem_limit: 256m
     logging:
       options:

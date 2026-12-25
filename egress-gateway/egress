@@ -304,6 +304,7 @@ def firewall_config(data) -> str:
 def write(path: Path, text: str) -> None:
     tmp = path.with_suffix(path.suffix + ".tmp")
     tmp.write_text(text)
+    tmp.chmod(0o640)
     tmp.replace(path)
 
 
@@ -315,19 +316,19 @@ def cmd_apply(args) -> int:
             print(p, file=sys.stderr)
         print("nothing written", file=sys.stderr)
         return 1
-    STATE.mkdir(exist_ok=True)
+    (STATE / "policy").mkdir(parents=True, exist_ok=True)
     old = (STATE / "firewall.conf").read_text() if (STATE / "firewall.conf").exists() else ""
-    write(STATE / "gateway.json", json.dumps(gateway_config(data), indent=1) + "\n")
+    write(STATE / "policy" / "gateway.json", json.dumps(gateway_config(data), indent=1) + "\n")
     new = firewall_config(data)
     write(STATE / "firewall.conf", new)
-    print(f"wrote state/gateway.json: the gateway picks it up by itself ({len(data['services'])} services)")
+    print(f"wrote state/policy/gateway.json: the gateway picks it up by itself ({len(data['services'])} services)")
     if new != old:
         print("the firewall rules changed; load them with:\n  sudo egress-gateway/firewall/install.sh")
     return 0
 
 
 def cmd_seen(args) -> int:
-    path = STATE / "seen.json"
+    path = STATE / "history" / "seen.json"
     seen = json.loads(path.read_text()) if path.exists() else {}
     names = [args.service] if args.service else sorted(seen)
     if not names:

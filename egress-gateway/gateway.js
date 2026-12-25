@@ -36,8 +36,8 @@ const dns = require("node:dns").promises;
 const fs = require("node:fs");
 const net = require("node:net");
 
-const CONFIG_FILE = process.env.CONFIG_FILE || "/state/gateway.json";
-const SEEN_FILE = process.env.SEEN_FILE || "/state/seen.json";
+const CONFIG_FILE = process.env.CONFIG_FILE || "/policy/gateway.json";
+const SEEN_FILE = process.env.SEEN_FILE || "/history/seen.json";
 const TLS_PORT = Number(process.env.TLS_PORT || 15443);
 const HTTP_PORT = Number(process.env.HTTP_PORT || 15080);
 // How long a client has to send its first bytes, and how many we read for them.
@@ -265,6 +265,7 @@ function flushSeen() {
   if (!seenDirty) return;
   try {
     fs.writeFileSync(SEEN_FILE + ".tmp", JSON.stringify(seen));
+    fs.chmodSync(SEEN_FILE + ".tmp", 0o640);
     fs.renameSync(SEEN_FILE + ".tmp", SEEN_FILE);
     seenDirty = false;
   } catch (err) {

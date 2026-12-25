@@ -119,19 +119,21 @@ def test_add_then_apply_writes_both_state_files(repo, capsys):
     assert "create_host_path: false" in snippet
     write(repo / "freshrss" / "compose.yaml", GOOD_COMPOSE.replace("172.31.2.0", "172.31.1.0"))
     assert egress.main(["apply"]) == 0
+    assert not (egress.STATE / "history").exists()
+    assert not (egress.STATE / "policy" / "firewall.conf").exists()
     assert (egress.STATE / "firewall.conf").read_text().splitlines()[1:] == ["BLOCK=172.31.0.0/16", "172.31.1.0/24 listed"]
-    assert '"mode": "listed"' in (egress.STATE / "gateway.json").read_text()
+    assert '"mode": "listed"' in (egress.STATE / "policy" / "gateway.json").read_text()
 
 
 def test_apply_writes_nothing_when_check_fails(repo):
     write(egress.CONFIG, config("  freshrss:\n    mode: watch\n    subnet: 172.31.2.0/24\n"))
     assert egress.main(["apply"]) == 1
-    assert not (egress.STATE / "gateway.json").exists()
+    assert not (egress.STATE / "policy" / "gateway.json").exists()
 
 
 def test_seen_add_puts_watched_sites_on_the_list(repo):
     write(egress.CONFIG, config("  freshrss:\n    mode: watch\n    subnet: 172.31.2.0/24\n    sites: [github.com]\n"))
-    write(egress.STATE / "seen.json", '{"freshrss": {"github.com": {"count": 3, "last": "2026-12-21T08:00:00Z"},'
+    write(egress.STATE / "history" / "seen.json", '{"freshrss": {"github.com": {"count": 3, "last": "2026-12-21T08:00:00Z"},'
           ' "feeds.example.org": {"count": 1, "last": "2026-12-21T08:00:00Z"}}}')
     assert egress.main(["seen", "freshrss", "--add"]) == 0
     sites = egress.load()["services"]["freshrss"]["sites"]
