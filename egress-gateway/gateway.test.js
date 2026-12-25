@@ -230,3 +230,36 @@ test("a config that doesn't load keeps the last good one", () => {
   fs.utimesSync(process.env.CONFIG_FILE, t, t);
   assert.strictEqual(gw.currentConfig()[0].name, "a");
 });
+
+test("watch history evicts least recently used pairs and preserves the CLI format", () => {
+  const history = gw.watchHistory({
+    a: { "one.org": { count: 4, last: "2026-03-01" }, "old.org": { count: 1, last: "2026-01-01" } },
+    b: { "two.org": { count: 1, last: "2026-02-01" } },
+  }, 2);
+  assert.ok(history.trimmed);
+  assert.ok(!history.toJSON().a["old.org"]);
+  history.record("b", "TWO.org.");
+  history.record("c", "three.org");
+  const saved = JSON.parse(JSON.stringify(history));
+  assert.deepEqual(Object.keys(saved), ["b", "c"]);
+  assert.equal(saved.b["two.org"].count, 2);
+  assert.equal(saved.c["three.org"].count, 1);
+});
+
+test("a refused upstream logs one decision with a reason", async (t) => {
+  writeConfig({ local: { subnet: "127.0.0.0/8", mode: "watch" } });
+  const up = await upstream();
+  await new Promise((resolve) => up.srv.close(resolve));
+  const g = await gateway(up);
+  const logs = [];
+  t.mock.method(console, "log", (line) => logs.push(JSON.parse(line)));
+  try {
+    await exchange(g.http.address().port, "GET / HTTP/1.1\r\nHost: example.org\r\n\r\n");
+    const decisions = logs.filter((line) => line.host === "example.org");
+    assert.equal(decisions.length, 1);
+    assert.equal(decisions[0].verdict, "deny");
+    assert.match(decisions[0].why, /connect: ECONNREFUSED/);
+  } finally {
+    g.close();
+  }
+});

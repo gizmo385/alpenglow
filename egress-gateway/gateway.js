@@ -218,27 +218,55 @@ function log(record) {
   console.log(JSON.stringify({ time: new Date().toISOString(), ...record }));
 }
 
-// service → host → {count, last}; flushed to SEEN_FILE for `egress seen`.
-let seen = {};
-try {
-  seen = JSON.parse(fs.readFileSync(SEEN_FILE, "utf8"));
-} catch {
-  seen = {};
+// Keep the most recently used (service, host) pairs across all services.
+// Restore recency from timestamps while preserving the CLI's on-disk format.
+function watchHistory(saved, limit = 10000) {
+  const entries = new Map();
+  function put(service, host, info) {
+    const key = service + "/" + host;
+    entries.delete(key);
+    entries.set(key, { service, host, info });
+    if (entries.size > limit) entries.delete(entries.keys().next().value);
+  }
+  const rows = Object.entries(saved).flatMap(([service, hosts]) =>
+    Object.entries(hosts).map(([host, info]) => ({ service, host, info })));
+  rows.sort((a, b) => a.info.last.localeCompare(b.info.last));
+  for (const { service, host, info } of rows) put(service, host, info);
+  return {
+    trimmed: rows.length > limit,
+    record(service, host) {
+      host = bare(host);
+      const count = entries.get(service + "/" + host)?.info.count || 0;
+      put(service, host, { count: count + 1, last: new Date().toISOString() });
+    },
+    toJSON() {
+      const result = Object.create(null);
+      for (const { service, host, info } of entries.values()) {
+        (result[service] ||= Object.create(null))[host] = info;
+      }
+      return result;
+    },
+  };
 }
-let seenDirty = false;
+
+let seen;
+try {
+  seen = watchHistory(JSON.parse(fs.readFileSync(SEEN_FILE, "utf8")));
+} catch (err) {
+  if (err.code !== "ENOENT") log({ verdict: "config", why: "reading history: " + err.message });
+  seen = watchHistory({});
+}
+let seenDirty = seen.trimmed;
 function remember(service, host) {
-  const hosts = (seen[service] ||= {});
-  const entry = (hosts[bare(host)] ||= { count: 0, last: "" });
-  entry.count++;
-  entry.last = new Date().toISOString();
+  seen.record(service, host);
   seenDirty = true;
 }
 function flushSeen() {
   if (!seenDirty) return;
-  seenDirty = false;
   try {
-    fs.writeFileSync(SEEN_FILE + ".tmp", JSON.stringify(seen, null, 1));
+    fs.writeFileSync(SEEN_FILE + ".tmp", JSON.stringify(seen));
     fs.renameSync(SEEN_FILE + ".tmp", SEEN_FILE);
+    seenDirty = false;
   } catch (err) {
     log({ verdict: "config", why: `couldn't write ${SEEN_FILE}: ${err.message}` });
   }
@@ -292,9 +320,11 @@ function handle(client, kind, port, { lookup = dns.lookup, isPrivate = privateAd
     if (isPrivate(address)) return refuse(host, "resolves to a private address " + address);
     if (client.destroyed) return;
 
+    let connected = false;
     const upstream = net.connect({ host: address, port: upstreamPort, timeout: CONNECT_MS });
     upstream.on("timeout", () => upstream.destroy(new Error("connect timed out")));
     upstream.on("connect", () => {
+      connected = true;
       upstream.setTimeout(0);
       client.setTimeout(0);
       log({ ...from, verdict, host, port, address, why });
@@ -305,7 +335,7 @@ function handle(client, kind, port, { lookup = dns.lookup, isPrivate = privateAd
       client.resume();
     });
     upstream.on("error", (err) => {
-      if (!upstream.connecting) return client.destroy();
+      if (connected) return client.destroy();
       refuse(host, "connect: " + (err.code || err.message));
     });
     client.on("close", () => upstream.destroy());
@@ -337,4 +367,4 @@ if (require.main === module) {
   }
 }
 
-module.exports = { currentConfig, privateAddress, parseCidr, loadConfig, serviceFor, listed, decide, sniFrom, hostFrom, validName, servers };
+module.exports = { watchHistory, currentConfig, privateAddress, parseCidr, loadConfig, serviceFor, listed, decide, sniFrom, hostFrom, validName, servers };

@@ -88,6 +88,9 @@ def validate(data) -> list[str]:
         except ValueError:
             problems.append(f"{where}.subnet: {svc.get('subnet')!r} isn't an IPv4 subnet")
             continue
+        # Match gateway.js parseCidr, including its numeric prefix syntax.
+        if not 8 <= subnet.prefixlen <= 30 or str(subnet) != str(svc["subnet"]):
+            problems.append(f"{where}.subnet: use IPv4 CIDR notation with prefix /8 through /30")
         if not subnet.subnet_of(block):
             problems.append(f"{where}.subnet: {subnet} isn't inside the block {block}")
         for other, owner in seen.items():

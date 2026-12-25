@@ -122,3 +122,23 @@ def test_seen_add_puts_watched_sites_on_the_list(repo):
     assert egress.main(["seen", "freshrss", "--add"]) == 0
     sites = egress.load()["services"]["freshrss"]["sites"]
     assert list(sites) == ["github.com", "feeds.example.org"]
+
+
+@pytest.mark.parametrize("subnet, valid", [
+    ("10.0.0.0/8", True), ("10.0.0.0/30", True),
+    ("10.0.0.0/31", False), ("10.0.0.0/32", False),
+    ("10.0.0.0/255.255.255.0", False),
+])
+def test_gateway_subnet_contract(subnet, valid):
+    data = {"block": "10.0.0.0/8", "services": {"app": {"mode": "watch", "subnet": subnet}}}
+    problems = egress.validate(data)
+    if not valid:
+        assert any("prefix" in p for p in problems)
+        return
+    assert not problems
+    import json
+    import subprocess
+    subprocess.run(
+        ["node", "-e", "require('./gateway.js').loadConfig(require('fs').readFileSync(0, 'utf8'))"],
+        cwd=HERE, input=json.dumps(egress.gateway_config(data)), text=True, check=True,
+    )

@@ -59,9 +59,14 @@ docker compose -f freshrss/compose.yaml up -d # joins the new network
 ```
 
 New services start in `watch` mode. After a few days of normal use,
-`egress-gateway/egress seen freshrss` shows every site it used, and
+`egress-gateway/egress seen freshrss` shows recent successful web connections by site, and
 `egress seen freshrss --add` puts them on its list. Then set `mode: listed`
 and run `apply` and `install.sh` again.
+
+The gateway retains the 10,000 most recently used service and hostname pairs
+across all services. It saves changes every five seconds and on clean shutdown.
+Eviction resets that pair's count. Review the proposed sites before switching
+modes, especially for services that contact many different feeds.
 
 `apply` writes `state/gateway.json`, which the gateway re-reads by itself,
 so a change to a service's `sites` needs nothing more. A new service or a
@@ -76,10 +81,15 @@ To undo:
 
 - **One service:** remove its network lines from its compose file and its
   entry from `egress.yaml`, then run `apply` and `install.sh`.
-- **Everything:** `sudo systemctl stop egress-firewall` removes every rule.
-  Opted-in services then go straight to the internet through their egress
-  network, like any other Docker network. `disable --now` keeps the rules
-  off after a reboot.
+- **Everything:** run the following in order. Disable the Docker dependency
+  before stopping the unit so Docker stays running. Stopping the unit alone
+  leaves the rules installed. The last command restores direct internet access.
+
+```sh
+sudo systemctl disable egress-firewall
+sudo systemctl stop egress-firewall
+sudo /usr/local/sbin/egress-firewall stop
+```
 
 ## Setup
 
@@ -94,15 +104,39 @@ Once, in this order:
    1000 and writes `state/seen.json`; set `EGRESS_UID`/`EGRESS_GID` in
    `egress-gateway/.env` if the checkout belongs to another user.
 3. **The firewall:** `sudo egress-gateway/firewall/install.sh`. It installs
-   `egress-firewall.service`, which runs after Docker and restarts with it.
+   `egress-firewall.service`, which runs before Docker on boot and on Docker
+   restarts. **If the firewall fails to start, the whole Docker daemon cannot
+   start**, including services outside the gateway. Fix the config and run
+   `install.sh`, then start Docker. For emergency removal use the steps above.
 4. **Try it with the test container** (next section) before opting in a
    real service.
 
-Requirements: Docker Engine 28 or later (for `gw_priority`), and Docker's
-iptables firewall backend, which provides the `DOCKER-USER` chain. The
-`start` command refuses to run without that chain.
+Use Docker Engine 28 or later (for `gw_priority`) with Docker's iptables
+backend, `iptables-restore`, and `flock`. Use the host's existing iptables
+selection. No native nftables service or change to UFW is needed.
+
+On a cold start the script creates DOCKER-USER if necessary. It preserves
+other rules in that chain and in the shared INPUT, FORWARD and PREROUTING
+chains. EGRESS-IN admits the egress block to TCP 15080 and 15443 and drops
+other sources on those ports before UFW. Reserve those two ports for the
+gateway. After any external firewall reset, reload with
+`sudo systemctl reload egress-firewall` and verify the hooks.
+
+Updates use `systemctl reload` on an active unit. Both tables are checked
+first. Each table commits separately with `iptables-restore --noflush`.
+If the filter commit fails, the script restores the previous egress NAT
+rules and the installer restores the previous configuration. A hard
+interruption between commits can leave mixed versions. Re-run the installer
+after an interrupted update.
 
 ## Testing
+
+Run `sudo unshare -n sh egress-gateway/firewall/test.sh` on Linux for
+isolated checks of cold start, repeated updates, rollback and removal.
+On a test host, verify `systemctl show docker -p Requires -p After` includes
+`egress-firewall.service` in both lists. Repeat the traffic checks below
+after a reboot, a Docker restart and a UFW reload. Confirm startup ordering
+with `journalctl -b -u egress-firewall -u docker`.
 
 `test/compose.yaml` is a curl container that's the only thing on
 `egress-egress-test`, which is already listed in `egress.yaml` in watch
@@ -127,7 +161,7 @@ sudo journalctl -k -g egress-drop | tail -1                               # the 
 
 `docker compose -f egress-gateway/test/compose.yaml down` removes it.
 
-## What's been tested
+## Original traffic tests (before the firewall reload changes)
 
 This was run against Docker Engine 29.9.3 with its iptables backend. A
 network namespace on the host stood in for the internet: a TEST-NET address
@@ -175,5 +209,4 @@ machine), and the real FreshRSS.
 - **IPv4 only.** Egress networks must not enable IPv6, and `egress check`
   enforces that.
 - **The gateway is a single point.** If it's down, opted-in services in
-  `watch` or `listed` mode can't reach the web. `systemctl stop
-  egress-firewall` sends them direct again.
+  `watch` or `listed` mode can't reach the web. Use the removal steps above for direct access.

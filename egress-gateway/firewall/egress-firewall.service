@@ -1,14 +1,16 @@
 [Unit]
-Description=Egress gateway firewall rules (alpenglow egress-gateway/README.md)
-# DOCKER-USER exists once Docker has started; restarting Docker restarts this.
-After=docker.service
+Description=Egress gateway firewall rules
+After=ufw.service netfilter-persistent.service
+Before=docker.service
 PartOf=docker.service
 
 [Service]
 Type=oneshot
 RemainAfterExit=yes
 ExecStart=/usr/local/sbin/egress-firewall start
-ExecStop=/usr/local/sbin/egress-firewall stop
+ExecReload=/usr/local/sbin/egress-firewall start
+# Leave the rules in place across Docker and unit restarts.
+# Explicit removal is documented in egress-gateway/README.md.
 
 [Install]
-WantedBy=docker.service
+RequiredBy=docker.service

@@ -46,49 +46,95 @@ stop() {
   unhook filter INPUT EGRESS-IN
 }
 
+# Restore only our chains. Never flush a shared table, DOCKER-USER or UFW.
+ipt() { iptables -w 10 "$@"; }
+restore() { iptables-restore --wait 10 --noflush "$@"; }
+
+hook() {
+  if ! ipt -t "$1" -C "$2" -j "$3" 2>/dev/null; then
+    echo "-I $2 1 -j $3"
+  fi
+}
+
 start() {
-  [ -r "$CONF" ] || { echo "egress-firewall: no $CONF; run egress apply, then install.sh" >&2; exit 1; }
-  iptables -n -L DOCKER-USER >/dev/null 2>&1 || {
-    echo "egress-firewall: no DOCKER-USER chain; is Docker running with its iptables backend?" >&2; exit 1; }
-  block=$(sed -n 's/^BLOCK=//p' "$CONF")
-  [ -n "$block" ] || { echo "egress-firewall: no BLOCK= in $CONF" >&2; exit 1; }
-  stop
+  tmp=$(mktemp -d)
+  trap 'rm -rf "$tmp"' EXIT
+  # Work from a single snapshot. Only numeric addresses enter restore input.
+  cp "$CONF" "$tmp/config"
+  block=$(sed -n 's/^BLOCK=//p' "$tmp/config")
+  cidr='^[0-9]+[.][0-9]+[.][0-9]+[.][0-9]+/[0-9]+$'
+  awk -v cidr="$cidr" '
+    /^BLOCK=/ { if (substr($0, 7) !~ cidr) exit 1; blocks++; next }
+    /^[[:space:]]*(#|$)/ { next }
+    NF != 2 || $1 !~ cidr || $2 !~ /^(watch|listed|none)$/ { exit 1 }
+    { print $1, $2 }
+    END { if (blocks != 1) exit 1 }
+  ' "$tmp/config" > "$tmp/services"
 
-  iptables -t nat -N EGRESS-NAT
-  iptables -t nat -A EGRESS-NAT -d "$PRIVATE" -j RETURN
-  iptables -N EGRESS-FWD
-  # Replies on connections that were let in or out already.
-  iptables -A EGRESS-FWD -m conntrack --ctstate ESTABLISHED,RELATED -j RETURN
-  iptables -A EGRESS-FWD -d "$PRIVATE" -j RETURN
-
-  grep -v '^[[:space:]]*\(#\|$\|BLOCK=\)' "$CONF" | while read -r subnet mode; do
-    case "$mode" in
-      watch|listed)
-        iptables -t nat -A EGRESS-NAT -s "$subnet" -p tcp --dport 443 -j REDIRECT --to-ports "$TLS_PORT"
-        iptables -t nat -A EGRESS-NAT -s "$subnet" -p tcp --dport 80 -j REDIRECT --to-ports "$HTTP_PORT"
-        ;;
-      none) ;;
-      *) echo "egress-firewall: $subnet: unknown mode $mode" >&2; exit 1 ;;
-    esac
-    if [ "$mode" = watch ]; then
-      iptables -A EGRESS-FWD -s "$subnet" -m limit --limit 10/min -j LOG --log-prefix "egress-watch "
-    else
-      iptables -A EGRESS-FWD -s "$subnet" -m limit --limit 10/min -j LOG --log-prefix "egress-drop "
-      iptables -A EGRESS-FWD -s "$subnet" -j DROP
+  # Legacy iptables commits per table. Keep an inverse for the first commit.
+  ipt -t nat -S > "$tmp/current"
+  {
+    echo '*nat'
+    if grep -qx -- '-N EGRESS-NAT' "$tmp/current"; then
+      echo '-F EGRESS-NAT'
+      sed -n '/^-A EGRESS-NAT /p' "$tmp/current"
     fi
-  done
+    if ! grep -qx -- '-A PREROUTING -j EGRESS-NAT' "$tmp/current"; then
+      echo '-D PREROUTING -j EGRESS-NAT'
+    fi
+    if ! grep -qx -- '-N EGRESS-NAT' "$tmp/current"; then
+      echo '-F EGRESS-NAT'
+      echo '-X EGRESS-NAT'
+    fi
+    echo COMMIT
+  } > "$tmp/undo"
+  {
+    echo '*nat'
+    echo ':EGRESS-NAT - [0:0]'
+    echo "-A EGRESS-NAT -d $PRIVATE -j RETURN"
+    while read -r subnet mode; do
+      [ "$mode" != none ] || continue
+      echo "-A EGRESS-NAT -s $subnet -p tcp --dport 443 -j REDIRECT --to-ports $TLS_PORT"
+      echo "-A EGRESS-NAT -s $subnet -p tcp --dport 80 -j REDIRECT --to-ports $HTTP_PORT"
+    done < "$tmp/services"
+    hook nat PREROUTING EGRESS-NAT
+    echo COMMIT
+  } > "$tmp/nat"
+  {
+    echo '*filter'
+    echo ':EGRESS-FWD - [0:0]'
+    echo ':EGRESS-IN - [0:0]'
+    # Bootstrap Docker's user chain on cold boot, before containers start.
+    if ! ipt -S DOCKER-USER >/dev/null 2>&1; then echo '-N DOCKER-USER'; fi
+    echo '-A EGRESS-FWD -m conntrack --ctstate ESTABLISHED,RELATED -j RETURN'
+    echo "-A EGRESS-FWD -d $PRIVATE -j RETURN"
+    while read -r subnet mode; do
+      action=drop
+      if [ "$mode" = watch ]; then action=watch; fi
+      echo "-A EGRESS-FWD -s $subnet -m limit --limit 10/min -j LOG --log-prefix \"egress-$action \""
+      if [ "$action" = drop ]; then echo "-A EGRESS-FWD -s $subnet -j DROP"; fi
+    done < "$tmp/services"
+    ports="-p tcp -m multiport --dports $HTTP_PORT,$TLS_PORT"
+    echo "-A EGRESS-IN -s $block $ports -j ACCEPT"
+    echo "-A EGRESS-IN $ports -j DROP"
+    hook filter DOCKER-USER EGRESS-FWD
+    hook filter FORWARD DOCKER-USER
+    hook filter INPUT EGRESS-IN
+    echo COMMIT
+  } > "$tmp/filter"
 
-  iptables -N EGRESS-IN
-  iptables -A EGRESS-IN -s "$block" -p tcp -m multiport --dports "$HTTP_PORT,$TLS_PORT" -j ACCEPT
-  iptables -A EGRESS-IN -p tcp -m multiport --dports "$HTTP_PORT,$TLS_PORT" -j DROP
-
-  iptables -t nat -I PREROUTING -j EGRESS-NAT
-  iptables -I DOCKER-USER -j EGRESS-FWD
-  iptables -I INPUT -j EGRESS-IN
+  restore --test < "$tmp/nat"
+  restore --test < "$tmp/filter"
+  [ "$1" != check ] || return 0
+  restore < "$tmp/nat"
+  if ! restore < "$tmp/filter"; then
+    restore < "$tmp/undo" || echo 'CRITICAL: egress NAT rollback failed' >&2
+    exit 1
+  fi
 }
 
 case "${1:-start}" in
-  start) start ;;
+  start|check) start "${1:-start}" ;;
   stop) stop ;;
-  *) echo "usage: $0 start|stop" >&2; exit 2 ;;
+  *) echo "usage: $0 start|check|stop" >&2; exit 2 ;;
 esac
