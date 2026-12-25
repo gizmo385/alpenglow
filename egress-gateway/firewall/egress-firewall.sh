@@ -1,31 +1,7 @@
 #!/bin/sh
-# Sends opted-in services' internet traffic through the egress gateway
-# (../README.md). Each service listed in egress.yaml has a subnet of its own,
-# which is its default route, so everything it sends to the internet comes
-# from that subnet. For those subnets, and nothing else:
-#
-#   nat PREROUTING  -> EGRESS-NAT   TCP 443 and 80 to a public address are
-#                                   redirected to the gateway on this host
-#                                   (modes watch and listed)
-#   DOCKER-USER     -> EGRESS-FWD   anything else to a public address is
-#                                   logged, and dropped (modes listed, none)
-#                                   or let through (mode watch)
-#   INPUT           -> EGRESS-IN    the gateway's ports take connections from
-#                                   the egress block only
-#
-# A container's packets are routed through the host, not sent by a process
-# on it, so unlike proving/firewall/proving-firewall.sh (which matches the
-# rootless daemon's user in OUTPUT) these rules match on source subnets.
-# Private destinations (other containers, Caddy, Postgres, Pi-hole, the LAN)
-# are never touched: a service's traffic to them doesn't use the default
-# route anyway, and the rules RETURN for them first.
-#
-#   egress-firewall start   add the rules from CONF (safe to run again)
-#   egress-firewall stop    take every rule out: opted-in services go
-#                           straight to the internet again
-#
-# CONF is written by `egress-gateway/egress apply` and installed by
-# install.sh, which also copies this script to /usr/local/sbin.
+# One reserved block, installed before Docker. Unknown public web sources
+# are refused by the gateway. Other public traffic is dropped in every mode.
+# Private destinations and connections initiated from outside stay direct.
 set -eu
 
 CONF=${EGRESS_FIREWALL_CONF:-/etc/egress-firewall.conf}
@@ -66,10 +42,9 @@ start() {
   awk -v cidr="$cidr" '
     /^BLOCK=/ { if (substr($0, 7) !~ cidr) exit 1; blocks++; next }
     /^[[:space:]]*(#|$)/ { next }
-    NF != 2 || $1 !~ cidr || $2 !~ /^(watch|listed|none)$/ { exit 1 }
-    { print $1, $2 }
+    { exit 1 }
     END { if (blocks != 1) exit 1 }
-  ' "$tmp/config" > "$tmp/services"
+  ' "$tmp/config"
 
   # Legacy iptables commits per table. Keep an inverse for the first commit.
   ipt -t nat -S > "$tmp/current"
@@ -92,11 +67,8 @@ start() {
     echo '*nat'
     echo ':EGRESS-NAT - [0:0]'
     echo "-A EGRESS-NAT -d $PRIVATE -j RETURN"
-    while read -r subnet mode; do
-      [ "$mode" != none ] || continue
-      echo "-A EGRESS-NAT -s $subnet -p tcp --dport 443 -j REDIRECT --to-ports $TLS_PORT"
-      echo "-A EGRESS-NAT -s $subnet -p tcp --dport 80 -j REDIRECT --to-ports $HTTP_PORT"
-    done < "$tmp/services"
+    echo "-A EGRESS-NAT -s $block -p tcp --dport 443 -j REDIRECT --to-ports $TLS_PORT"
+    echo "-A EGRESS-NAT -s $block -p tcp --dport 80 -j REDIRECT --to-ports $HTTP_PORT"
     hook nat PREROUTING EGRESS-NAT
     echo COMMIT
   } > "$tmp/nat"
@@ -108,12 +80,8 @@ start() {
     if ! ipt -S DOCKER-USER >/dev/null 2>&1; then echo '-N DOCKER-USER'; fi
     echo '-A EGRESS-FWD -m conntrack --ctstate ESTABLISHED,RELATED -j RETURN'
     echo "-A EGRESS-FWD -d $PRIVATE -j RETURN"
-    while read -r subnet mode; do
-      action=drop
-      if [ "$mode" = watch ]; then action=watch; fi
-      echo "-A EGRESS-FWD -s $subnet -m limit --limit 10/min -j LOG --log-prefix \"egress-$action \""
-      if [ "$action" = drop ]; then echo "-A EGRESS-FWD -s $subnet -j DROP"; fi
-    done < "$tmp/services"
+    echo "-A EGRESS-FWD -s $block -m limit --limit 10/min -j LOG --log-prefix \"egress-drop \""
+    echo "-A EGRESS-FWD -s $block -j DROP"
     ports="-p tcp -m multiport --dports $HTTP_PORT,$TLS_PORT"
     echo "-A EGRESS-IN -s $block $ports -j ACCEPT"
     echo "-A EGRESS-IN $ports -j DROP"
@@ -138,10 +106,11 @@ start() {
 
   # Compose requires the matching file to exist before starting a container.
   # Publish only after both commits. Existing bind mounts survive unlink.
-  rm -f "$ready"/*.ready
-  while read -r subnet mode; do
-    : > "$ready/${subnet%/*}-${subnet#*/}.ready"
-  done < "$tmp/services"
+  marker="$ready/block-${block%/*}-${block#*/}.ready"
+  : > "$marker"
+  for old in "$ready"/*.ready; do
+    if [ "$old" != "$marker" ]; then rm -f "$old"; fi
+  done
 }
 
 case "${1:-start}" in

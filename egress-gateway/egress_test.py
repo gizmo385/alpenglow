@@ -3,11 +3,17 @@
 import importlib.machinery
 import importlib.util
 import ipaddress
+import json
+import sys
 from pathlib import Path
 
 import pytest
 
 HERE = Path(__file__).resolve().parent
+sys.path.insert(0, str(HERE))
+import network_check
+import smoke
+
 loader = importlib.machinery.SourceFileLoader("egress_cli", str(HERE / "egress"))
 spec = importlib.util.spec_from_loader("egress_cli", loader)
 egress = importlib.util.module_from_spec(spec)
@@ -35,7 +41,7 @@ services:
     image: freshrss/freshrss:1.31.0
     volumes:
       - type: bind
-        source: /run/egress-firewall/172.31.2.0-24.ready
+        source: /run/egress-firewall/block-172.31.0.0-16.ready
         target: /run/egress-firewall.ready
         read_only: true
         bind:
@@ -88,7 +94,7 @@ def test_check_passes_a_matching_compose_file(repo):
 @pytest.mark.parametrize("change, expected", [
     (("create_host_path: false", "create_host_path: true"), "readiness bind"),
     (("read_only: true", "read_only: false"), "readiness bind"),
-    (("172.31.2.0-24.ready", "172.31.3.0-24.ready"), "readiness bind"),
+    (("block-172.31.0.0-16.ready", "172.31.3.0-24.ready"), "readiness bind"),
     (("type: bind", "type: volume"), "readiness bind"),
     (("gw_priority: 10", "gw_priority: 0"), "needs the highest gw_priority"),
     (("caddy: {}", "caddy: {gw_priority: 20}"), "needs the highest gw_priority"),
@@ -115,13 +121,13 @@ def test_add_then_apply_writes_both_state_files(repo, capsys):
     assert text.startswith("# kept") and "freshrss:" in text and "172.31.1.0/24" in text
     snippet = capsys.readouterr().out
     assert "egress-freshrss" in snippet
-    assert "/run/egress-firewall/172.31.1.0-24.ready" in snippet
+    assert "/run/egress-firewall/block-172.31.0.0-16.ready" in snippet
     assert "create_host_path: false" in snippet
     write(repo / "freshrss" / "compose.yaml", GOOD_COMPOSE.replace("172.31.2.0", "172.31.1.0"))
     assert egress.main(["apply"]) == 0
     assert not (egress.STATE / "history").exists()
     assert not (egress.STATE / "policy" / "firewall.conf").exists()
-    assert (egress.STATE / "firewall.conf").read_text().splitlines()[1:] == ["BLOCK=172.31.0.0/16", "172.31.1.0/24 listed"]
+    assert (egress.STATE / "firewall.conf").read_text().splitlines()[1:] == ["BLOCK=172.31.0.0/16"]
     assert '"mode": "listed"' in (egress.STATE / "policy" / "gateway.json").read_text()
 
 
@@ -158,3 +164,113 @@ def test_gateway_subnet_contract(subnet, valid):
         ["node", "-e", "require('./gateway.js').loadConfig(require('fs').readFileSync(0, 'utf8'))"],
         cwd=HERE, input=json.dumps(egress.gateway_config(data)), text=True, check=True,
     )
+
+
+def test_static_block_and_overlap_check():
+    data = egress.yaml().load(config("  app: {mode: watch, subnet: 172.31.1.0/24}\n"))
+    static = egress.firewall_config(data)
+    for mode in egress.MODES:
+        data["services"]["app"]["mode"] = mode
+        assert static == egress.firewall_config(data)
+    assert static == egress.firewall_config({"block": data["block"], "services": {}})
+    name = "egress-app"
+    bridge = {"Name": name, "Driver": "bridge", "Labels": {"com.docker.compose.network": name},
+              "IPAM": {"Config": [{"Subnet": "172.31.1.0/24"}]}}
+
+    def errors(net, pool="10.0.0.0/8"):
+        return network_check.conflicts(data["block"], data["services"], [net], [{"Base": pool}])
+
+    assert not errors(bridge)
+    assert errors(bridge, "172.28.0.0/14")
+    assert errors(dict(bridge, Labels={}))
+    assert errors(dict(bridge, Name="unrelated"))
+    for cidr in ("172.31.98.0/24", "172.30.0.0/15", "172.31.1.32/28"):
+        assert errors(dict(bridge, Name="foreign", IPAM={"Config": [{"Subnet": cidr}]}))
+    assert not errors(dict(bridge, Name="foreign", IPAM={"Config": [{"Subnet": "10.0.2.0/24"}]}))
+
+
+def test_docker_inventory_failure_stops_check(monkeypatch):
+    monkeypatch.setattr(network_check, "docker", lambda *args: "")
+    with pytest.raises(ValueError, match="no networks"):
+        network_check.inspect("172.31.0.0/16", {})
+
+
+def test_policy_operations_preserve_firewall_and_scope(repo):
+    write(egress.CONFIG, config("  freshrss: {mode: watch, subnet: 172.31.2.0/24}\n"))
+    write(repo / "freshrss" / "compose.yaml", GOOD_COMPOSE)
+    assert egress.main(["apply"]) == 0
+    firewall = egress.STATE / "firewall.conf"
+    stamp = firewall.stat().st_mtime_ns
+
+    def call(op, **kw):
+        return egress.control({"op": op, "service": "freshrss", **kw}, {"freshrss"})
+
+    with pytest.raises(egress.Problem, match="unavailable"):
+        egress.control({"op": "get_policy", "service": "freshrss"}, set())
+    assert call("list_services") == ["freshrss"]
+    with pytest.raises(egress.Problem):
+        call("add_site", site="192.168.0.1")
+    with pytest.raises(egress.Problem):
+        call("set_mode", mode="open")
+    call("add_site", site="EXAMPLE.com")
+    call("set_mode", mode="listed")
+    assert call("get_policy") == {"mode": "listed", "sites": ["example.com"], "subnet": "172.31.2.0/24"}
+    assert call("seen")["total"] == 0
+    call("remove_site", site="example.com")
+    assert call("get_policy")["sites"] == []
+    assert firewall.stat().st_mtime_ns == stamp
+    with egress.exclusive(), pytest.raises(egress.Problem, match="in progress"):
+        call("set_mode", mode="none")
+    write(egress.CONFIG, egress.CONFIG.read_text().replace("listed", "none"))
+    with pytest.raises(egress.Problem, match="differs"):
+        call("set_mode", mode="watch")
+
+
+def test_test_policy_is_restored_even_on_interrupt(tmp_path):
+    path = tmp_path / "gateway.json"
+    old = {"services": {"egress-test": {"mode": "none", "sites": []}, "other": {"mode": "listed"}}}
+    path.write_text(json.dumps(old))
+    with pytest.raises(KeyboardInterrupt):
+        with smoke.temporary_modes(path, egress.write, True) as (_, switch):
+            switch("watch")
+            changed = json.loads(path.read_text())["services"]
+            assert changed["egress-test"]["mode"] == "watch"
+            assert changed["other"] == old["services"]["other"]
+            raise KeyboardInterrupt
+    assert path.read_text() == json.dumps(old)
+
+
+def test_live_suite_requires_actual_policy_denials(tmp_path, monkeypatch):
+    from types import SimpleNamespace
+
+    path, history = tmp_path / "gateway.json", tmp_path / "seen.json"
+    original = json.dumps({"services": {"egress-test": {"subnet": "172.31.1.0/24", "mode": "none", "sites": []}}})
+    path.write_text(original)
+    decisions = []
+    drop_logs = False
+
+    def fake(cmd, **kwargs):
+        assert cmd[0] == "docker"
+        if cmd[1] == "network":
+            return SimpleNamespace(stdout=json.dumps([{"Containers": {"id": {
+                "Name": "egress-test", "IPv4Address": "172.31.1.2/24"}}}]))
+        if cmd[1] == "logs":
+            return SimpleNamespace(stdout="" if drop_logs else json.dumps(decisions[-1]))
+        assert cmd[1:4] == ["exec", "egress-test", "curl"]
+        mode = json.loads(path.read_text())["services"]["egress-test"]["mode"]
+        scheme, host = cmd[-1].split("://")
+        deny = mode == "none" or (mode == "listed" and host == "github.com")
+        decisions.append({"service": "egress-test", "host": host, "kind": "tls" if scheme == "https" else "http",
+                          "verdict": "deny" if deny else "watch" if mode == "watch" else "allow",
+                          "why": "mode none" if mode == "none" else "not on the list"})
+        if mode == "watch":
+            history.write_text('{"egress-test":{"example.com":{"count":1}}}')
+        return SimpleNamespace(returncode=1 if deny else 0)
+
+    monkeypatch.setattr(smoke.subprocess, "run", fake)
+    smoke.run(path, history, egress.write, True, False)
+    assert len(decisions) == 12
+    assert path.read_text() == original
+    drop_logs = True
+    with pytest.raises(RuntimeError, match="expected deny"):
+        smoke.run(path, history, egress.write, False, False)

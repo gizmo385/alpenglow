@@ -11,7 +11,7 @@ services:
     entrypoint: ["sleep", "infinity"]
     volumes:
       - type: bind
-        source: /run/egress-firewall/172.31.1.0-24.ready
+        source: /run/egress-firewall/block-172.31.0.0-16.ready
         target: /run/egress-firewall.ready
         read_only: true
         bind:

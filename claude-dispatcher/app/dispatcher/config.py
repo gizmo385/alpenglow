@@ -104,6 +104,13 @@ class SignozGrant:
 
 
 @dataclass(frozen=True)
+class EgressGrant:
+    allow: tuple[str, ...] = ()
+    services: tuple[str, ...] = ()
+    approve: tuple[str, ...] = ()
+
+
+@dataclass(frozen=True)
 class DockerGrant:
     """Look at containers through the Docker broker: list, inspect without
     the environment, and logs."""
@@ -452,6 +459,11 @@ def _brokers(raw, registry: Registry | None = None) -> Brokers:
             grants[name] = SignozGrant(
                 allow=allow, services=services, metrics=metrics,
                 max_hours=_int(g.get("max_hours", 24), "brokers.signoz.max_hours", 1, 24 * 14), approve=approve)
+        elif name == "egress":
+            services = _tuple(g.get("services"))
+            if not services or any(not re.fullmatch(r"[a-z0-9][a-z0-9_-]*", n) for n in services):
+                raise ValueError("brokers.egress.services: name each permitted service explicitly")
+            grants[name] = EgressGrant(allow=allow, services=services, approve=approve)
         elif name == "docker":
             containers = _tuple(g.get("containers"))
             if not containers:

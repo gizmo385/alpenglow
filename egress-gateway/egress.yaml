@@ -1,10 +1,10 @@
 # Services whose internet traffic goes through the egress gateway (README.md).
-# A service that isn't listed here is untouched.
+# Reserve the whole block. Unlisted sources inside it are denied public access.
 #
-#   mode: watch    everything allowed; the sites it uses are recorded
+#   mode: watch    named HTTP/HTTPS allowed; the sites it uses are recorded
 #                  (`egress seen NAME`), to build its list from
 #   mode: listed   only `sites` (a site also allows its subdomains)
-#   mode: none     no internet at all
+#   mode: none     deny public web too
 #
 # Add a service with `egress-gateway/egress add NAME`, which picks its subnet
 # and prints the lines for its compose file. After any change here, run

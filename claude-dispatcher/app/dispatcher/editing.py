@@ -72,6 +72,8 @@ def permissions(profile: Profile) -> list[dict]:
         grant = getattr(b, name)
         for tool in grant.allow:
             out.append({"key": f"{name}.{tool}", "value": "Ask each time" if b.needs_approval(name, tool) else "Allowed"})
+        if name == "egress":
+            out.append({"key": "egress services", "value": ", ".join(grant.services)})
         if name == "docker":
             out.append({"key": "docker containers", "value": ", ".join(grant.containers)})
         if name == "signoz":

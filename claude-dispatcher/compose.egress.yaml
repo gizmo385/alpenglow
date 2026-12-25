@@ -1,0 +1,10 @@
+# Optional. Mount only the socket directory into the trusted broker.
+services:
+  brokers:
+    volumes:
+      - type: bind
+        source: ../egress-gateway/state/control
+        target: /run/egress-control
+        read_only: true
+        bind:
+          create_host_path: false

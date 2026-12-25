@@ -7,20 +7,29 @@
 
     egress-gateway/egress add SERVICE [--mode watch|listed|none]
         give SERVICE a subnet in egress.yaml and print the compose lines to add
-    egress-gateway/egress check
+    egress-gateway/egress test [--current|--all] [--sudo-docker]
+        check the disposable service against the live gateway
+    egress-gateway/egress serve --service NAME [--service NAME ...]
+        start the optional local policy socket for the dispatcher
+    egress-gateway/egress check [--docker]
         egress.yaml is valid and every service's compose file matches it
     egress-gateway/egress apply
         check, then write state/ for the gateway and the firewall
     egress-gateway/egress seen [SERVICE] [--add]
         the sites a service in watch mode has used; --add puts them on its list
 
-`apply` doesn't need root. Loading the firewall rules does: it prints the
+`apply` doesn't need root. Installing the block the first time does: it prints the
 command (`sudo egress-gateway/firewall/install.sh`).
 """
 
 from __future__ import annotations
 
 import argparse
+import fcntl
+import io
+import os
+import socketserver
+import contextlib
 import ipaddress
 import json
 import re
@@ -73,7 +82,7 @@ def validate(data) -> list[str]:
         block = ipaddress.IPv4Network(str(data.get("block", "")))
     except ValueError:
         return [f"block: {data.get('block')!r} isn't an IPv4 subnet"]
-    if not block.is_private:
+    if not any(block.subnet_of(ipaddress.IPv4Network(c)) for c in ("10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16")):
         problems.append(f"block: {block} isn't a private range")
     seen: dict[ipaddress.IPv4Network, str] = {}
     for name, svc in (data.get("services") or {}).items():
@@ -132,11 +141,11 @@ def find_service(name: str):
     return None, None
 
 
-def marker_path(subnet) -> str:
-    return f"/run/egress-firewall/{str(subnet).replace('/', '-')}.ready"
+def marker_path(block) -> str:
+    return f"/run/egress-firewall/block-{str(block).replace('/', '-')}.ready"
 
 
-def compose_problems(name: str, svc) -> list[str]:
+def compose_problems(name: str, svc, block) -> list[str]:
     """What's missing from `name`'s compose file for its egress network."""
     path, data = find_service(name)
     if path is None:
@@ -147,7 +156,7 @@ def compose_problems(name: str, svc) -> list[str]:
     problems = []
     if service.get("network_mode"):
         return [f"{rel}: {name} uses network_mode, so it can't go through the gateway"]
-    marker = marker_path(svc["subnet"])
+    marker = marker_path(block)
     gates = [
         v for v in service.get("volumes") or []
         if isinstance(v, dict) and v.get("target") == "/run/egress-firewall.ready"
@@ -192,7 +201,7 @@ def check(data) -> list[str]:
     if problems:
         return problems
     for name, svc in data["services"].items():
-        problems += compose_problems(name, svc)
+        problems += compose_problems(name, svc, data["block"])
     return problems
 
 
@@ -265,13 +274,20 @@ def cmd_add(args) -> int:
     data["services"][args.service] = entry
     yaml().dump(data, CONFIG)
     print(f"{args.service}: {subnet}, mode {args.mode}\n")
-    print(SNIPPET.format(name=args.service, net=network(args.service), subnet=subnet, marker=marker_path(subnet)))
+    print(SNIPPET.format(name=args.service, net=network(args.service), subnet=subnet, marker=marker_path(data["block"])))
     print("Then: egress-gateway/egress apply")
     return 0
 
 
 def cmd_check(args) -> int:
-    problems = check(load())
+    data = load()
+    problems = check(data)
+    if args.docker and not problems:
+        import network_check
+        try:
+            network_check.inspect(data["block"], data["services"])
+        except (ValueError, KeyError, OSError, subprocess.SubprocessError) as err:
+            raise Problem(f"Docker preflight failed: {err}") from err
     for p in problems:
         print(p, file=sys.stderr)
     if not problems:
@@ -297,7 +313,6 @@ def firewall_config(data) -> str:
         "# Written by `egress-gateway/egress apply` from egress.yaml. Don't edit.",
         f"BLOCK={data['block']}",
     ]
-    lines += [f"{svc['subnet']} {svc['mode']}" for svc in data["services"].values()]
     return "\n".join(lines) + "\n"
 
 
@@ -317,13 +332,15 @@ def cmd_apply(args) -> int:
         print("nothing written", file=sys.stderr)
         return 1
     (STATE / "policy").mkdir(parents=True, exist_ok=True)
-    old = (STATE / "firewall.conf").read_text() if (STATE / "firewall.conf").exists() else ""
+    installed = Path("/etc/egress-firewall.conf")
+    old = installed.read_text() if installed.exists() else ""
     write(STATE / "policy" / "gateway.json", json.dumps(gateway_config(data), indent=1) + "\n")
     new = firewall_config(data)
-    write(STATE / "firewall.conf", new)
+    if not (STATE / "firewall.conf").exists() or (STATE / "firewall.conf").read_text() != new:
+        write(STATE / "firewall.conf", new)
     print(f"wrote state/policy/gateway.json: the gateway picks it up by itself ({len(data['services'])} services)")
     if new != old:
-        print("the firewall rules changed; load them with:\n  sudo egress-gateway/firewall/install.sh")
+        print("static firewall missing or different; install with:\n  sudo egress-gateway/firewall/install.sh")
     return 0
 
 
@@ -354,6 +371,132 @@ def cmd_seen(args) -> int:
     return 0
 
 
+@contextlib.contextmanager
+def exclusive():
+    STATE.mkdir(exist_ok=True)
+    with (STATE / "policy.lock").open("a") as lock:
+        try:
+            fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except BlockingIOError:
+            raise Problem("another egress operation is in progress") from None
+        yield
+
+
+def live_policy():
+    return STATE / "policy" / "gateway.json"
+
+
+def read_policy():
+    data = load()
+    problems = validate(data)
+    if problems:
+        raise Problem("; ".join(problems))
+    if json.loads(live_policy().read_text()) != gateway_config(data):
+        raise Problem("policy differs from egress.yaml; review and run egress apply")
+    return data
+
+
+def control(request, permitted):
+    """No arbitrary paths, commands, subnet allocation or firewall operations."""
+    op = request["op"]
+    with exclusive():
+        original = CONFIG.read_text()
+        data = read_policy()
+        services = data["services"]
+        if op == "list_services":
+            return sorted(set(services) & permitted)
+        name = request["service"]
+        if name not in permitted or name not in services:
+            raise Problem("service unavailable")
+        svc = services[name]
+        if op == "get_policy":
+            return gateway_config(data)["services"][name]
+        if op == "seen":
+            path = STATE / "history" / "seen.json"
+            hosts = json.loads(path.read_text()).get(name, {}) if path.exists() else {}
+            latest = sorted(hosts.items(), key=lambda item: item[1]["last"], reverse=True)
+            return {"total": len(hosts), "recent": dict(latest[:100])}
+        if op == "set_mode":
+            if request["mode"] not in MODES:
+                raise Problem("unknown mode")
+            svc["mode"] = request["mode"]
+        elif op in ("add_site", "remove_site"):
+            host = request["site"].lower().removesuffix(".")
+            if len(host) > 253 or not SITE.fullmatch(host) or is_address(host):
+                raise Problem("expected a bare host name")
+            sites = svc.setdefault("sites", [])
+            matches = [site for site in sites if str(site).lower().rstrip(".") == host]
+            if op == "add_site" and not matches:
+                sites.append(host)
+            if op == "remove_site":
+                for site in matches:
+                    sites.remove(site)
+        else:
+            raise Problem("unsupported operation")
+
+        # A YAML alias must never extend one approval to a second service.
+        old = json.loads(live_policy().read_text())
+        new = gateway_config(data)
+        for key, entry in new["services"].items():
+            if key != name and old["services"][key] != entry:
+                raise Problem("operation would affect another service")
+        if problems := check(data):
+            raise Problem("; ".join(problems))
+        output = io.StringIO()
+        yaml().dump(data, output)
+        if CONFIG.read_text() != original:
+            raise Problem("configuration changed; retry")
+        write(CONFIG, output.getvalue())
+        try:
+            write(live_policy(), json.dumps(new, indent=1) + "\n")
+        except OSError:
+            write(CONFIG, original)
+            raise
+        return {"updated": name, "operation": op}
+
+
+def cmd_serve(args):
+    directory = STATE / "control"
+    # Setgid directory prepared by the operator for the brokers' group.
+    if os.getuid() == 0:
+        raise Problem("run egress serve as the checkout owner, without sudo")
+    if directory.stat().st_mode & 0o2777 != 0o2750 or directory.stat().st_uid != os.getuid():
+        raise Problem("control directory must be owned by this user with mode 2750")
+    path = directory / "policy.sock"
+    permitted = set(args.service)
+
+    class Handler(socketserver.StreamRequestHandler):
+        def handle(self):
+            self.connection.settimeout(5)
+            try:
+                request = json.loads(self.rfile.readline(4096))
+                response = {"result": control(request, permitted)}
+            except Problem as err:
+                response = {"error": str(err)}
+            except (OSError, ValueError, KeyError, TypeError, AttributeError):
+                response = {"error": "request failed; check policy and service configuration"}
+            self.wfile.write(json.dumps(response).encode() + b"\n")
+
+    with (directory / "server.lock").open("a") as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        path.unlink(missing_ok=True)
+        with socketserver.UnixStreamServer(str(path), Handler) as server:
+            path.chmod(0o660)
+            server.serve_forever()
+
+
+def cmd_test(args):
+    import smoke
+    data = read_policy()
+    if "egress-test" not in data["services"]:
+        raise Problem("egress-test is not configured")
+    try:
+        smoke.run(live_policy(), STATE / "history" / "seen.json", write, args.all, args.sudo_docker)
+    except (RuntimeError, subprocess.SubprocessError) as err:
+        raise Problem(str(err)) from err
+    return 0
+
+
 def main(argv=None) -> int:
     parser = argparse.ArgumentParser(prog="egress", description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     sub = parser.add_subparsers(dest="cmd", required=True)
@@ -361,16 +504,30 @@ def main(argv=None) -> int:
     add.add_argument("service")
     add.add_argument("--mode", choices=MODES, default="watch")
     add.set_defaults(fn=cmd_add)
-    sub.add_parser("check", help="egress.yaml and the compose files agree").set_defaults(fn=cmd_check)
+    verify = sub.add_parser("check", help="egress.yaml and the compose files agree")
+    verify.add_argument("--docker", action="store_true", help="also check live Docker networks and pools")
+    verify.set_defaults(fn=cmd_check)
     sub.add_parser("apply", help="check, then write state/ for the gateway and firewall").set_defaults(fn=cmd_apply)
     seen = sub.add_parser("seen", help="sites used by a service in watch mode")
     seen.add_argument("service", nargs="?")
     seen.add_argument("--add", action="store_true", help="put them on the service's sites")
     seen.set_defaults(fn=cmd_seen)
+    serve = sub.add_parser("serve", help="offer scoped policy operations on the local broker socket")
+    serve.add_argument("--service", action="append", required=True, help="permitted service (repeatable)")
+    serve.set_defaults(fn=cmd_serve)
+    test = sub.add_parser("test", help="live smoke test using only egress-test")
+    modes = test.add_mutually_exclusive_group()
+    modes.add_argument("--current", action="store_true", help="check current mode (default)")
+    modes.add_argument("--all", action="store_true", help="temporarily exercise watch, listed and none")
+    test.add_argument("--sudo-docker", action="store_true", help="use sudo for Docker commands only")
+    test.set_defaults(fn=cmd_test)
     args = parser.parse_args(argv)
     try:
-        return args.fn(args)
-    except Problem as err:
+        if args.cmd in ("serve", "check"):
+            return args.fn(args)
+        with exclusive():
+            return args.fn(args)
+    except (Problem, OSError, ValueError) as err:
         print(f"egress: {err}", file=sys.stderr)
         return 1
 

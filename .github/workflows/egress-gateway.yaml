@@ -23,6 +23,8 @@ jobs:
         run: uv run --with pytest --with 'ruamel.yaml>=0.18' pytest -q egress-gateway/egress_test.py
       - name: egress.yaml matches the compose files
         run: egress-gateway/egress check
+      - name: Static firewall and rollback in an isolated network namespace
+        run: sudo unshare -n sh egress-gateway/firewall/test.sh
       - name: Only opted-in containers require firewall readiness
         run: sh egress-gateway/test/startup.sh
       - name: Check service account and mount permissions

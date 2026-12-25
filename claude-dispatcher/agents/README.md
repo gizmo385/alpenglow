@@ -350,3 +350,12 @@ which will come with the GitHub broker.
 
 If the download fails, the run fails with the reason rather than running
 without the repo.
+
+## Egress gateway broker
+
+The optional [egress broker](../../egress-gateway/README.md#optional-dispatcher-broker)
+manages web policy for services on the main Docker daemon. This is separate
+from the agent's own `egress:` destinations. Grants require exact service
+names. The gateway listener must independently include those names.
+`get_policy` and `seen` are sensitive. Every site or mode change waits for
+a person's approval in a session. No profile gets these tools by default.
