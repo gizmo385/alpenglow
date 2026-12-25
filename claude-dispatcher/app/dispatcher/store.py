@@ -23,6 +23,8 @@ import psycopg
 from psycopg.rows import dict_row
 from psycopg.types.json import Jsonb
 
+from .gateway import GatewayUsage
+
 log = logging.getLogger("dispatcher.store")
 
 RESULT_MAX_CHARS = 20_000
@@ -61,6 +63,13 @@ CREATE TABLE IF NOT EXISTS run_steps (
 );
 -- The repo snapshot a run read, as owner/name@commit (repos.py).
 ALTER TABLE runs ADD COLUMN IF NOT EXISTS repo TEXT;
+ALTER TABLE runs ADD COLUMN IF NOT EXISTS total_tokens BIGINT;
+ALTER TABLE runs ADD COLUMN IF NOT EXISTS cost_basis TEXT;
+-- A gateway run stays pending while cost_due_at is set, even with a partial total.
+ALTER TABLE runs ADD COLUMN IF NOT EXISTS gateway_url TEXT;
+ALTER TABLE runs ADD COLUMN IF NOT EXISTS cost_due_at TIMESTAMPTZ;
+CREATE INDEX IF NOT EXISTS runs_cost_due ON runs (gateway_url, cost_due_at)
+    WHERE cost_due_at IS NOT NULL;
 -- Sessions: runs of an agent with `sessions: true` that continue one
 -- conversation. The workspace and transcript between runs are a file in
 -- SESSIONS_PATH; this keeps what's needed to resume.
@@ -95,6 +104,7 @@ ALTER TABLE sessions ADD COLUMN IF NOT EXISTS pr_mark BOOLEAN NOT NULL DEFAULT F
 -- (NULL: the agent's own).
 ALTER TABLE runs ADD COLUMN IF NOT EXISTS model TEXT;
 ALTER TABLE sessions ADD COLUMN IF NOT EXISTS model TEXT;
+ALTER TABLE sessions ADD COLUMN IF NOT EXISTS provider TEXT NOT NULL DEFAULT 'anthropic';
 -- Sites someone approved on a run's page, for that conversation only.
 CREATE TABLE IF NOT EXISTS session_sites (
     session_id  TEXT NOT NULL REFERENCES sessions (id) ON DELETE CASCADE,
@@ -253,7 +263,7 @@ MAX_STEPS = 400
 COLUMNS = (
     "id", "profile", "trigger", "task_id", "title", "requested_by", "status", "created_at",
     "started_at", "finished_at", "turns", "cost_usd", "verdict", "result", "repo", "session_id", "request",
-    "changes", "blocked", "holds", "model", "unapplied", "turn_changes", "since_pr",
+    "changes", "blocked", "holds", "model", "unapplied", "turn_changes", "since_pr", "cost_basis", "total_tokens",
 )
 CHANGES_MAX_CHARS = 1_000_000
 
@@ -292,6 +302,8 @@ class Run:
     unapplied: str | None = None
     turn_changes: str | None = None
     since_pr: str | None = None
+    cost_basis: str | None = None
+    total_tokens: int | None = None
 
     def to_json(self, with_result: bool = True) -> dict:
         d = {k: _iso(v) for k, v in asdict(self).items()}
@@ -321,6 +333,7 @@ class Session:
     applied_by: str | None = None
     applied_at: dt.datetime | None = None
     history_done: bool = True
+    provider: str = "anthropic"
 
     def to_json(self) -> dict:
         d = {k: _iso(v) for k, v in asdict(self).items()}
@@ -351,6 +364,19 @@ EVENT_KINDS = ("pr-opened", "pr-updated", "pr-merged", "pr-closed", "applied")
 
 def _run(row: dict) -> Run:
     return Run(**{k: row[k] for k in COLUMNS})
+
+
+@dataclass(frozen=True)
+class CostCheck:
+    id: str
+    started_at: dt.datetime
+    finished_at: dt.datetime | None
+    cost_usd: float | None
+    scanned_at: dt.datetime
+
+
+# Restart the post-run window even if a provisional lookup is in flight.
+_FIRST_COST_CHECK = "cost_due_at = CASE WHEN cost_due_at IS NOT NULL THEN now() + interval '20 seconds' END, "
 
 
 class Store:
@@ -384,6 +410,7 @@ class Store:
         """Mark runs left queued or running by a previous process as failed."""
         return self._execute(
             "UPDATE runs SET status = 'failed', finished_at = %s, "
+            f"{_FIRST_COST_CHECK}"
             "result = 'The dispatcher restarted before this run finished.' "
             "WHERE status IN ('queued', 'running')",
             (now(),),
@@ -414,11 +441,46 @@ class Store:
         turns: int | None = None,
         cost_usd: float | None = None,
         verdict: str | None = None,
+        cost_basis: str | None = None,
+        total_tokens: int | None = None,
     ) -> None:
+        # Keep any provisional total from the gateway.
         self._execute(
-            "UPDATE runs SET status = %s, finished_at = %s, result = %s, turns = %s, cost_usd = %s, verdict = %s "
+            "UPDATE runs SET status = %s, finished_at = %s, result = %s, turns = %s, "
+            f"{_FIRST_COST_CHECK}"
+            "cost_basis = COALESCE(cost_basis, %s), total_tokens = GREATEST(total_tokens, %s), "
+            "cost_usd = COALESCE(%s, cost_usd), verdict = %s WHERE id = %s",
+            ("failed" if failed else "done", now(), result[:RESULT_MAX_CHARS], turns,
+             cost_basis, total_tokens, cost_usd, verdict, run_id),
+        )
+
+    def mark_cost_pending(self, run_id: str, gateway_url: str) -> None:
+        """Persist the obligation before the runner can make a billable call."""
+        if not self._execute(
+            "UPDATE runs SET gateway_url = %s, cost_due_at = now() + interval '1 minute' "
+            "WHERE id = %s AND status = 'running' AND started_at IS NOT NULL",
+            (gateway_url, run_id),
+        ).rowcount:
+            raise RuntimeError(f"could not register gateway accounting for run {run_id}")
+
+    def due_costs(self, gateway_url: str) -> list[CostCheck]:
+        """Reading a due run leaves it pending until its result is saved."""
+        rows = self._execute(
+            "SELECT id, started_at, finished_at, cost_usd, now() AS scanned_at FROM runs "
+            "WHERE gateway_url = %s AND cost_due_at <= now() ORDER BY cost_due_at",
+            (gateway_url,),
+        )
+        return [CostCheck(**row) for row in rows.fetchall()]
+
+    def record_cost(self, check: CostCheck, usage: GatewayUsage, next_check: dt.datetime | None) -> None:
+        """Save the total and next check together. If the run finished during
+        the lookup, keep the new post-run schedule set by finish()."""
+        self._execute(
+            "UPDATE runs SET cost_usd = COALESCE(%s, cost_usd), "
+            "cost_basis = COALESCE(%s, cost_basis), total_tokens = GREATEST(total_tokens, %s), "
+            "cost_due_at = CASE WHEN finished_at IS NOT DISTINCT FROM %s THEN %s ELSE cost_due_at END "
             "WHERE id = %s",
-            ("failed" if failed else "done", now(), result[:RESULT_MAX_CHARS], turns, cost_usd, verdict, run_id),
+            (usage.cost_usd, usage.cost_basis, usage.total_tokens, check.finished_at, next_check, check.id),
         )
 
     def set_changes(self, run_id: str, changes: str) -> None:
@@ -617,10 +679,12 @@ class Store:
         """Per profile since ``since``: runs, failed runs and their cost."""
         rows = self._execute(
             "SELECT profile, COUNT(*) AS runs, COUNT(*) FILTER (WHERE status = 'failed') AS failed, "
-            "COALESCE(SUM(cost_usd), 0) AS cost_usd FROM runs WHERE created_at >= %s GROUP BY profile",
+            "SUM(cost_usd) FILTER (WHERE gateway_url IS NULL) AS estimate_usd, "
+            "SUM(cost_usd) FILTER (WHERE gateway_url IS NOT NULL) AS cost_usd "
+            "FROM runs WHERE created_at >= %s GROUP BY profile",
             (since,),
         ).fetchall()
-        return {r["profile"]: {"runs": r["runs"], "failed": r["failed"], "cost_usd": float(r["cost_usd"])} for r in rows}
+        return {r.pop("profile"): r for r in rows}
 
     def active(self) -> dict[str, int]:
         """How many runs are queued and running now."""

@@ -81,7 +81,8 @@ sudo docker compose up -d --build
 `.env` needs:
 - `JOBS_UID` / `JOBS_GID`, as `setup-job-daemon.sh` printed them (or from `id claude-jobs`).
 - `CLAUDE_CODE_OAUTH_TOKEN` from `claude setup-token`, run anywhere you're
-  signed in to Claude.
+  signed in to Claude. (Or, for another provider's models, the
+  `MODEL_GATEWAY_*` settings instead: see [Other providers](#other-providers).)
 - `PGPASSWORD`: the password `create_service_db.sh` printed.
 - `WEBHOOK_SECRET`: any random string, e.g. `openssl rand -hex 32`.
 - `RUNS_API_TOKEN` (optional): turns on the read-only runs API for the
@@ -448,6 +449,114 @@ conversation the choice carries on to later turns until someone picks
 another (`/agents model` in its Discord thread). Switching mid-conversation
 works, but the prompt cache is per model, so the first turn after a switch
 re-reads the whole conversation at full price.
+
+### Other providers
+
+Jobs always run Claude Code, but its model calls can go to another
+provider's models, such as OpenAI's, through a [LiteLLM](https://docs.litellm.ai/docs/tutorials/claude_non_anthropic_models)
+proxy that turns Anthropic's Messages API into theirs
+([`app/dispatcher/gateway.py`](app/dispatcher/gateway.py)). In `.env`:
+
+```sh
+MODEL_GATEWAY_URL=https://ai.acbc.house
+MODEL_GATEWAY_KEY=sk-...          # restricted LiteLLM virtual key
+MODEL_GATEWAY_SPEND_KEY=sk-...    # optional separate key with spend-log read access
+```
+
+Keep `CLAUDE_CODE_OAUTH_TOKEN` for direct Anthropic jobs. Recreate the
+dispatcher once after changing its environment. **Every agent defaults to
+Anthropic**, even with a gateway configured. The [LiteLLM service](../litellm/README.md)
+stores UI-managed models in Postgres. Check that your account permits the
+intended automation and never use the master key for model calls.
+
+1. Open **Agents → Edit → General** for a single agent and select **LiteLLM**.
+2. Choose a default model, for example `chatgpt/gpt-6.2-sol`. The background
+   model initially follows that selection and can be changed independently.
+   Select any other models people may choose. The dispatcher lists models
+   from `/v1/models` with the virtual key and checks availability on preview
+   and save. An unavailable catalogue leaves the Anthropic editor usable.
+3. Review the diff and save to the server. This reloads the agent settings.
+   Jobs already accepted keep their provider. Start a new conversation after
+   a switch. Earlier sessions cannot be resumed through another provider.
+   To switch back, select **Anthropic**, review and save again.
+
+The editor writes `provider: litellm`, `model`, `models` and `background_model`
+to that agent's `agent.yaml`. Only the selected provider's credential goes
+to its egress proxy. Jobs receive a run token. The proxy and internal job
+network are separate for each agent and provider.
+
+Explicit gateway model IDs need no alias mappings. For hand-written YAML
+that uses Claude Code aliases, set `MODEL_GATEWAY_MODELS` as in
+[.env.example](.env.example). Startup and reload check mappings locally
+for each LiteLLM agent, including Sonnet for an omitted default and Haiku
+when there is no explicit background model. Opusplan uses both Opus and
+Sonnet. Direct Anthropic agents ignore these mappings.
+
+Before enabling the gateway for normal jobs, run a controlled smoke test
+with a real provider from the server's rootless job network. Check that the
+egress proxy can reach LiteLLM, a tool call and a background call work, and
+the dispatcher can read spend logs for that exact run. Compare the stored
+total with LiteLLM after the last poll. Keep other agents on Anthropic until
+these checks pass. A desktop CLI test alone skips the job proxy and
+dispatcher accounting. Check the exact session ID, token totals and cost
+basis in the run detail, including after restarting the dispatcher.
+
+Before switching a model to `chatgpt/gpt-6.1-terra` or `qwen3:4b`, repeat the test for that model.
+Verify `/v1/messages`, streaming tool input, a tool result and a read-only
+Claude Code run with the intended permissions. Test WebSearch separately
+if the agent needs it.
+
+What carries over unchanged: tool calls (LiteLLM turns the provider's back
+into `tool_use` blocks, so tools, brokers, approvals and the run's steps
+work), the sandbox and its egress rules, sessions, limits and routing.
+
+Behind a gateway, jobs run with Claude Code's tool search off
+(`ENABLE_TOOL_SEARCH=false`). Claude Code normally holds back MCP tools (every
+broker) and WebSearch until the model looks them up, which relies on an
+Anthropic-only API feature. LiteLLM drops held-back tools when it translates
+for another provider, so without this an agent would never see its brokers.
+The cost is a longer prompt on every call, since every allowed tool's
+description is sent up front.
+
+WebSearch depends on the provider and gateway configuration. The shared
+service does not configure a separate search engine.
+
+### Usage and cost
+
+The run details show tokens independently of cost. Claude Code reports
+input, output, cache reads and cache writes. The dispatcher keeps the
+larger of the CLI total and complete gateway snapshots to avoid counting
+the same calls twice or losing usage when spend logs are delayed.
+
+- Direct Claude subscription runs keep Claude Code's API-equivalent estimate.
+- ChatGPT subscription and local Ollama calls have no per-call dollar amount,
+  even if the gateway reports a synthetic price. Other positive spend is
+  reported as API cost according to LiteLLM, which may differ from invoices.
+  Missing prices and unrecognized zeroes stay unknown. Mixed runs show only
+  the known API portion.
+- Claude Code's estimate is unreliable
+  behind a gateway and isn't used. The egress proxy tags each model call
+  with the run (`x-litellm-session-id: alpenglow-run-<run id>`, plus an
+  `agent:<name>` tag; any `x-litellm-*` header from the job is dropped), and
+  once a run ends the dispatcher adds up what LiteLLM's spend logs say its
+  calls cost. With spend logging enabled, the dispatcher records the run
+  in Postgres before launch. A single dispatcher checks for due runs at
+  startup and waits ten seconds between sweeps. Running jobs get provisional totals, then successful
+  and failed jobs are checked about 20 seconds, 1 minute, 3 minutes and
+  8 minutes after finishing. If no matching rows appear, checks continue every
+  five minutes for up to an hour. Logs arriving later can be missed.
+  A failed lookup or write leaves the check pending for the same gateway URL.
+  After a restart the dispatcher picks up those checks from Postgres.
+  Cost isn't in the card's footer. Without `MODEL_GATEWAY_SPEND_KEY` or a
+  database behind LiteLLM, the dispatcher only has CLI usage and model names.
+  Claude Code's own cost metrics in SigNoz are wrong the same way.
+
+### Other limitations
+
+- **Thinking** from the provider's models doesn't come back as thinking
+  blocks, so the run's steps show tool calls and text only.
+- How well an agent does depends on the model: Claude Code's prompts and
+  tools are written for Claude.
 
 ## Routing
 

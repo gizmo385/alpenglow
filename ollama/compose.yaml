@@ -22,13 +22,14 @@ services:
     image: ollama/ollama:0.40.25@sha256:d77166071334b4e4f1047054cbf9492e444b2d34dcd4b4dea571ef3aeeed896d
     volumes:
       - ollama_data:/root/.ollama
+      - ./models.txt:/models.txt:ro
     networks:
       - ai
     depends_on:
       - ollama
     environment:
       - OLLAMA_HOST=http://ollama:11434
-    entrypoint: ["/bin/sh", "-c", "until ollama list; do sleep 2; done && for m in qwen2.5:1.5b qwen3:4b; do ollama pull $$m; done"]
+    entrypoint: ["/bin/sh", "-c", "until ollama list; do sleep 2; done && grep -E '^[^#[:space:]]' /models.txt | while read -r m; do ollama pull \"$$m\"; done"]
     restart: no
 
 volumes:

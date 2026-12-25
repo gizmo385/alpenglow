@@ -7,7 +7,8 @@
 
 Writes two files into docs/:
   home_server.svg  the static image embedded in the README
-  index.html       the same drawing with filters and hover tracing (GitHub Pages)
+  index.html       the GitHub Pages site: this drawing with filters and hover tracing, plus
+                   tabs that load traffic.svg, networks.svg and agents.svg and walk through them
 
 Run it after adding or changing a service:
 
@@ -20,21 +21,23 @@ Where each part of the drawing comes from:
   no web UI        no Caddy labels at all
   columns          `category` in alpenglow_dashboard/metadata.yaml
   display names    `name` in metadata.yaml, else the title-cased directory
-  shared services  a directory that defines a network others join (or joins one
+  connections      a directory that defines a network others join (or joins one
                    named after itself, like postgres), or that shares a socket
-                   under /run with its users (beszel's docker-proxy socket),
-                   and that some other service actually uses. `shared: false`
-                   in metadata.yaml keeps one as a card (its users show on hover)
+                   under /run with its users (beszel's docker-proxy socket)
+  shared services  the CORE_SERVICES below get the bottom row and the lines down
+                   to it; a connection to any other service shows on hover
   Keycloak SSO     an oauth2-proxy container, or `sso: true` in metadata.yaml
   SigNoz users     an OTLP endpoint at signoz-alloy, a prometheus.io/scrape label,
                    the host's `otel` network, or `telemetry: true` in metadata.yaml
   /data paths      bind mounts under /data, plus HOST_DATA below
-  backup service   whichever service mounts all of /data (Kopia)
+  backup service   services that mount all of /data (Kopia, FUTO Backups); OFFSITE_BACKUP
+                   below is the one drawn between the pool and the offsite target
 
 Anything that isn't in the repo (disks, household devices, the offsite target)
 lives in the HOST section below.
 """
 import re
+from html import escape
 from contextlib import contextmanager
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -52,16 +55,20 @@ DEVICE_BACKUPS = {"Windows": "/data/windows", "MacOS": "/data/timemachine"}
 PHONE_BACKUP = ("iPhone", "MacOS")
 OTHER_DEVICES = ["TV", "Photo Frame", "Speakers", "Cameras", "Zigbee / Z-Wave"]  # LAN only
 OFFSITE = "Wasabi Offsite"
-HOST_LOGIN = "PAM OIDC"
-NETWORK_OWNERS = {"otel": "signoz"}
-PRIVATE_NETWORKS = {"agents-bot"}  # a service's private side door, not a shared service
-TELEMETRY_HOST = "signoz-alloy"  # an OTLP endpoint pointing here means the service reports to SigNoz  # external networks created on the host  # host accounts provisioned from Keycloak
+OFFSITE_BACKUP = "kopia"  # of the services that mount all of /data, the one that ships it offsite
+HOST_LOGIN = "PAM OIDC"  # host accounts provisioned from Keycloak
+NETWORK_OWNERS = {"otel": "signoz"}  # external networks created on the host
+TELEMETRY_HOST = "signoz-alloy"  # an OTLP endpoint pointing here means the service reports to SigNoz
 
 # ── How the repo is laid out ──────────────────────────────────────────────
 INGRESS = "caddy"  # drawn as the Caddy box; its network is ingress, not a shared service
 DNS = "pihole"
 SSO_PROVIDER = "keycloak"
-COLUMNS = [{"Media", "Home"}, {"Productivity"}, {"Infrastructure", "Monitoring"}]
+# The foundations many services build on. Only these sit in the bottom row; anything else
+# that others reach (Vikunja, Mosquitto, Uptime Kuma, ...) stays a card, linked on hover.
+BOUNCER = "crowdsec"  # Caddy's crowdsec bouncer checks every request against it (caddy/conf/Caddyfile)
+CORE_SERVICES = ["postgres", "redis", "keycloak", "ollama", "litellm", "signoz", "docker-proxy"]
+COLUMNS = [{"Media", "Home"}, {"Productivity"}, {"Infrastructure"}, {"Monitoring"}]
 DEFAULT_CATEGORY = "Infrastructure"  # the dashboard's fallback too
 
 # ── Style ─────────────────────────────────────────────────────────────────
@@ -76,6 +83,7 @@ PROVIDER_STYLE = {  # line colour and filter label per shared service
     "redis": ("#e3c44c", "Redis"),
     "mosquitto": ("#40c4b2", "Mosquitto"),
     "ollama": ("#9fd36a", "Ollama"),
+    "litellm": ("#e07ad6", "LiteLLM (optional)"),
     "docker-proxy": ("#9aa3b5", "Docker API"),
 }
 SPARE_COLORS = ["#6fb7f0", "#e07ad6", "#d9a066", "#7fd1e8"]  # for shared services added later
@@ -99,7 +107,6 @@ class Service:
     mounts: set[str]
     sso: bool
     telemetry: bool = False
-    shared: bool = True
     peers: list[str] = field(default_factory=list)
     uses: list[str] = field(default_factory=list)
 
@@ -160,10 +167,10 @@ def load_services():
             net = net or {}
             if net.get("external"):
                 joins.add(net.get("name", key))
-            elif "name" in net and net["name"] not in PRIVATE_NETWORKS:
+            elif "name" in net:
                 defines.add(net["name"])
         services[sid] = Service(sid, m.get("name") or _title(sid), m.get("category") or DEFAULT_CATEGORY,
-                                sites, joins, defines, mounts, bool(m.get("sso")) or oauth2_proxy, telemetry or bool(m.get("telemetry")), m.get("shared", True))
+                                sites, joins, defines, mounts, bool(m.get("sso")) or oauth2_proxy, telemetry or bool(m.get("telemetry")))
     return services
 
 
@@ -175,7 +182,7 @@ def resolve_shared(services):
             provider_of.setdefault(s.id, s.id)
     provider_of.update(NETWORK_OWNERS)
     provider_of.pop(INGRESS, None)
-    providers = set(provider_of.values()) | {SSO_PROVIDER}
+    providers = set(provider_of.values()) | {SSO_PROVIDER, "litellm"}
     sockets = {p: {m for m in services[p].mounts if m.startswith("/run/")} for p in providers}
     for s in services.values():
         uses = {provider_of[n] for n in s.joins if n in provider_of}
@@ -184,16 +191,19 @@ def resolve_shared(services):
             uses.add(SSO_PROVIDER)
         if s.telemetry and "signoz" in providers:
             uses.add("signoz")
+        # The optional gateway is reached over HTTPS across Docker daemons.
+        if s.id == "claude-dispatcher":
+            uses.add("litellm")
         uses.discard(s.id)
         s.uses = sorted(uses)
     # Services that others reach but that aren't foundational stay cards; the link shows on hover
-    peers = {p for p in providers if not services[p].shared}
+    peers = providers - set(CORE_SERVICES)
     for s in services.values():
         for p in peers & set(s.uses):
             s.peers.append(p)
             services[p].peers.append(s.id)
         s.uses = [u for u in s.uses if u not in peers]
-    # A network nobody else joins (one service's own internal network) doesn't make it a shared service
+    # A core service nothing uses yet stays out of the row
     used = {u for s in services.values() for u in s.uses}
     return {p for p in providers - peers if p in used}
 
@@ -229,14 +239,22 @@ def box(x, y, w, h, label, stroke=C["card_line"], size=13, fill=C["card"], dash=
 
 
 @contextmanager
-def el(*tags, svc=None, deps=(), users=(), peers=(), label=None, cls=""):
-    """Wraps what's drawn inside in a tagged group; the interactive page filters on these."""
+def el(*tags, svc=None, deps=(), users=(), peers=(), label=None, cls="", **data):
+    """Wraps what's drawn inside in a tagged group; the interactive page filters on these.
+
+    Extra keywords become data- attributes (on="a b" → data-on="a b"), which the other
+    diagrams' tabs read: `on` lists what the group lights up for, `step`, `caption` and
+    `chip` describe a step of a walkthrough or a filter button."""
     classes = " ".join(["el", cls, *[f"t-{t}" for t in dict.fromkeys(tags)]]).split()
     attrs = f' data-svc="{svc}"' if svc else ""
     attrs += f' data-label="{label}"' if label else ""
     attrs += f' data-deps="{" ".join(deps)}"' if deps else ""
     attrs += f' data-peers="{" ".join(peers)}"' if peers else ""
     attrs += f' data-users="{" ".join(users)}"' if users else ""
+    for k, v in data.items():
+        if v:
+            v = " ".join(v) if isinstance(v, (list, tuple, set)) else str(v)
+            attrs += f' data-{k.replace("_", "-")}="{escape(v, quote=True)}"'
     a(f'<g class="{" ".join(classes)}"{attrs}>')
     yield
     a("</g>")
@@ -265,7 +283,7 @@ def draw(services, providers):
     order = sorted(providers, key=lambda p: (barycenter(p), p))
     rank = {p: i for i, p in enumerate(order)}
     for col in columns:
-        col.sort(key=lambda s: (not s.backs_up_data, s.headless, -len(s.uses),
+        col.sort(key=lambda s: (s.id != OFFSITE_BACKUP, not s.backs_up_data, s.headless, -len(s.uses),
                                 [rank[u] for u in s.uses], s.label.lower()))
 
     def place(channel_widths):
@@ -313,22 +331,31 @@ def draw(services, providers):
                 lanes.setdefault((u, ch), {"provider": u, "channel": ch, "users": []})["users"].append((s, i))
                 stubs.append((s, ci, i, u, ch))
 
-    widths = [max(30, (sum(1 for k in lanes if k[1] == ch) + 1) * LANE_GAP) for ch in range(n_ch)]
+    # Caddy → the bouncer gets its own lane, on the outside of the channel right of the bouncer's card
+    bouncer = (col_of[BOUNCER] + 1, next(i for i, s in enumerate(columns[col_of[BOUNCER]]) if s.id == BOUNCER)) \
+        if INGRESS in services and BOUNCER in col_of else None
+    extra = {bouncer[0]: 1} if bouncer else {}
+    widths = [max(30, (sum(1 for k in lanes if k[1] == ch) + extra.get(ch, 0) + 1) * LANE_GAP) for ch in range(n_ch)]
     ch_x, col_x, docker_r = place(widths)
     docker_r = max(docker_r, DX0 + 20 + row_w)  # the bottom row sets a minimum width
     for ch in range(n_ch):
         here = sorted((k for k in lanes if k[1] == ch), key=lambda k: rank[k[0]])
+        n = len(here) + extra.get(ch, 0)
         for j, k in enumerate(here):
-            lanes[k]["x"] = ch_x[ch] + (j + 1) * widths[ch] / (len(here) + 1)
+            lanes[k]["x"] = ch_x[ch] + (j + 1) * widths[ch] / (n + 1)
+    bouncer_x = ch_x[bouncer[0]] + n_b * widths[bouncer[0]] / (n_b + 1) \
+        if bouncer and (n_b := sum(1 for k in lanes if k[1] == bouncer[0]) + 1) else None
     cx = (DX0 + docker_r) / 2  # Caddy and the ingress line up over the middle
 
     # Card stub y: connections leaving the same side of a card get their own row
     sides = {}
     for s, ci, i, u, ch in stubs:
         sides.setdefault((s.id, ch), []).append(u)
+    if bouncer:
+        sides.setdefault((BOUNCER, bouncer[0]), []).append(INGRESS)
     stub_y = {}
-    for s, ci, i, u, ch in stubs:
-        group = sorted(sides[(s.id, ch)], key=rank.get)
+    for s, ci, i, u, ch in stubs + ([(services[BOUNCER], bouncer[0] - 1, bouncer[1], INGRESS, bouncer[0])] if bouncer else []):
+        group = sorted(sides[(s.id, ch)], key=lambda g: rank.get(g, len(rank)))
         spacing = 10 if len(group) == 2 else 8
         stub_y[(s.id, u)] = Y0 + i * PITCH + CARD_H / 2 + (group.index(u) - (len(group) - 1) / 2) * spacing
     for lane in lanes.values():
@@ -507,6 +534,14 @@ def draw(services, providers):
             path([(sx, caddy_y), (lane["x"], caddy_y)], colour[u])
             dot(lane["x"], caddy_y, colour[u])
 
+    # Caddy asks the bouncer about every request: just above Caddy's other stubs, then down the outside lane
+    if bouncer:
+        y = stub_y[(BOUNCER, INGRESS)]
+        sx = cx + 100 if bouncer_x > cx else cx - 100
+        ex = col_x[bouncer[0] - 1] + CARD_W
+        with el("public", svc=BOUNCER):
+            path([(sx, caddy_y - 10), (bouncer_x, caddy_y - 10), (bouncer_x, y), (ex + 4, y)], C["caddy"], arrow=True)
+
     # Service cards
     backup_svc = None
     for ci, col in enumerate(columns):
@@ -516,7 +551,7 @@ def draw(services, providers):
             with el(*s.uses, *extra, svc=s.id, deps=s.uses, peers=sorted(set(s.peers)), label=s.label, cls="svc"):
                 box(col_x[ci], Y0 + i * PITCH, CARD_W, CARD_H, s.label, stroke, 13.5,
                     dash="4 3" if s.headless else None)
-            if s.backs_up_data:
+            if s.id == OFFSITE_BACKUP:
                 backup_svc = (col_x[ci], Y0 + i * PITCH)
 
     # Shared services

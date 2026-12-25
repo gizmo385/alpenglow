@@ -10,8 +10,8 @@ silently point at a field or metric that doesn't exist.
     ./dashboards.py --check    # only check the queries
 
 SigNoz sits behind a Keycloak login and has no API keys (impersonation, see
-../compose.yaml), so run this from a container on signoz-network, pointed
-straight at SigNoz (see ../README.md). With SigNoz's own login back on, it
+../compose.yaml), so run this with ./run, which points it straight at
+SigNoz's container (see ../README.md). With SigNoz's own login back on, it
 runs from anywhere with a service-account key (Editor role) in ../.api_env
 (SIGNOZ_API_KEY=...). Dashboards edited in the UI are overwritten on the next
 run, so make lasting changes here.
@@ -549,6 +549,13 @@ CONTAINER_RX = "container.network.io.usage.rx_bytes"
 CONTAINER_TX = "container.network.io.usage.tx_bytes"
 CONTAINER_BLOCKIO = "container.blockio.io_service_bytes_recursive"
 BY_CONTAINER = {"by": ["service.name"], "legend": "{{service.name}}", "order_by": "__result", "limit": 10}
+# Per-dataset ZFS I/O from node-exporter, made counters in alloy/config.alloy.
+DATASET_WRITTEN = "node_zfs_zpool_dataset_nwritten_total"
+DATASET_READ = "node_zfs_zpool_dataset_nread_total"
+BY_DATASET = {"by": ["dataset"], "legend": "{{dataset}}", "order_by": "__result", "limit": 10}
+# SMB flows from signoz-obi-network (obi-network/config.yaml). request = the
+# device sending to the server, response = the server sending to the device.
+SMB = "obi.network.flow.bytes"
 # The "tables" Postgres exporter (alloy/postgres-tables.yaml): busy or large tables only.
 TABLE_SEQ_ROWS = "pg_table_seq_tup_read"
 TABLE_IDX_ROWS = "pg_table_idx_tup_fetch"
@@ -661,6 +668,49 @@ containers_section = Section("Containers", [
             Query("D", "metrics", metric(CONTAINER_TX), by=["service.name"], legend="sent"),
         ], column_units={"B": "bytes", "C": "Bps", "D": "Bps"},
             description="Averages over the selected range; memory is the latest value."),
+    ],
+])
+
+# Writes from outside Docker (Samba backups, Kopia, anything on the host) are
+# on the host's disk panels but no container's, so this splits them by where
+# they land (dataset) and, for file shares, by which device sent them.
+storage_section = Section("Disk writes and file shares", [
+    [
+        Panel("Writes by dataset", "timeseries",
+              [Query("A", "metrics", metric(DATASET_WRITTEN), **BY_DATASET)], unit="Bps",
+              description="Top 10. Bytes written into each ZFS dataset's files, whoever wrote them: "
+                          "containers, Samba shares, Kopia. A share's backups show on its dataset "
+                          "(Time Machine's, say). Before compression, so it can exceed what the disks see."),
+        Panel("Space used by dataset", "timeseries",
+              [Query("A", "metrics", metric(FS, "avg", "sum"), ["state = 'used'"], by=["device"],
+                     legend="{{device}}", order_by="__result", limit=10)], unit="bytes",
+              description="Top 10. The slope is the growth; snapshots aren't counted."),
+    ],
+    [
+        Panel("Written and read by dataset", "table", [
+            Query("A", "metrics", counter_total(DATASET_WRITTEN), by=["dataset"], order_by="__result",
+                  limit=15, legend="written"),
+            Query("B", "metrics", counter_total(DATASET_READ), by=["dataset"], legend="read"),
+        ], column_units={"A": "bytes", "B": "bytes"}, height=7,
+            description="Totals over the selected range (reads served from the ZFS cache count too)."),
+        Panel("Sent to the server over SMB, by device", "table",
+              [Query("A", "metrics", counter_total(SMB), ["direction = 'request'"], by=["src.name"],
+                     order_by="__result", limit=15, legend="sent")],
+              column_units={"A": "bytes"}, height=7, empty_ok=True,
+              description="Totals over the selected range: files copied or backed up to a Samba share, "
+                          "per device (by IP address)."),
+    ],
+    [
+        Panel("SMB from devices (uploads)", "timeseries",
+              [Query("A", "metrics", metric(SMB), ["direction = 'request'"], by=["src.name"],
+                     legend="{{src.name}}", order_by="__result", limit=10)],
+              unit="Bps", empty_ok=True,
+              description="Network traffic each device sends to the Samba shares, including protocol overhead."),
+        Panel("SMB to devices (downloads)", "timeseries",
+              [Query("A", "metrics", metric(SMB), ["direction = 'response'"], by=["dst.name"],
+                     legend="{{dst.name}}", order_by="__result", limit=10)],
+              unit="Bps", empty_ok=True,
+              description="Network traffic the Samba shares send to each device (files read, restores)."),
     ],
 ])
 
@@ -865,12 +915,13 @@ logs_section = Section("Logs", [
 infrastructure = Dashboard(
     name="Infrastructure",
     description=(
-        "The host (CPU, memory, disks, network, ZFS, temperatures), each container, DNS (Pi-hole), "
+        "The host (CPU, memory, disks, network, ZFS, temperatures), each container, disk writes by "
+        "dataset and Samba traffic by device, DNS (Pi-hole), "
         "ingress (Caddy), the shared Postgres (down to its busiest tables) and Redis, and logs from "
         "every container and the host journal. Error "
         "logs use the severity Alloy infers from each line."
     ),
-    sections=[host_section, containers_section, dns_section, ingress_section, databases_section, logs_section],
+    sections=[host_section, containers_section, storage_section, dns_section, ingress_section, databases_section, logs_section],
 )
 
 # Root spans the apps' own instrumentation creates around background work (see

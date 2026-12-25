@@ -22,6 +22,7 @@ compose.yaml; OIDC proper is an Enterprise feature). So SigNoz is kept off the
 | `alloy/config.alloy` | Alloy pipelines: container logs, label-based metric scraping, host/Postgres/Redis exporters, OTLP receiver, service naming. |
 | `.alloy_env` | Alloy's secrets (Postgres exporter DSN); see `.alloy_env.example`. |
 | `obi/config.yaml` | OpenTelemetry eBPF Instrumentation: traces for every container, no app changes. |
+| `obi-network/config.yaml` | A second OBI, on the host network, for network flow metrics only: SMB traffic per device. |
 
 Telemetry lives in Docker volumes under `/var/lib/docker` (not snapshotted;
 default retention is 15d logs/traces, 30d metrics, adjustable in Settings).
@@ -84,6 +85,26 @@ the config trims that (2026-09-28):
   published on the docker0 address only (10.0.0.1:4317). node-exporter
   (10.0.0.1:9100, service.name `host`) adds what hostmetrics lacks: ZFS and
   hardware temperatures.
+- **Writes from outside Docker** (Samba backups, Kopia, anything on the
+  host) show on the host's disk panels but on no container's, so the
+  Infrastructure dashboard's "Disk writes and file shares" section splits
+  them two ways:
+  - By dataset: node-exporter's per-dataset ZFS counters
+    (`node_zfs_zpool_dataset_nwritten` / `nread`, bytes written into and
+    read from each dataset's files). node-exporter reports them untyped, so
+    Alloy makes them counters and adds `_total`
+    (`node_zfs_zpool_dataset_nwritten_total`), and drops the datasets of
+    Docker image layers (named by a 64-hex id) if Docker runs on the zfs
+    storage driver.
+  - SMB traffic by device: `signoz-obi-network`, a second OBI on the host
+    network (see `obi-network/config.yaml`), counts the bytes of every
+    connection to port 445 as `obi.network.flow.bytes`, with `direction`
+    (`request` = device to server, `response` = server to device) and
+    `src.name` / `dst.name` (the device's IP address; reverse DNS is off
+    because OBI resolves every flow before filtering, which flooded Pi-hole).
+    It pushes OTLP to Alloy's gRPC port on 10.0.0.1, like host-metrics. Its
+    filter keeps it to SMB; widening it to every flow would be a series per
+    internet client of Caddy.
 - **Postgres and Redis metrics** come from Alloy's built-in exporters
   (service.name `postgres`, `redis`). Postgres uses the read-only
   `alloy_monitor` role (granted `pg_monitor`; DSN in `.alloy_env`).
@@ -174,17 +195,17 @@ data, then creates or updates the dashboards by name.
 SSH logins from outside the LAN/tailnet, unexpected or refused sudo,
 privileged docker runs), notifying the "Discord Alerts" channel.
 
-The Keycloak login blocks scripts at monitoring.acbc.house, so run them from a
-throwaway container on `signoz-network`, straight at SigNoz (stdlib only, no
-key needed):
+The Keycloak login blocks scripts at monitoring.acbc.house, so run them with
+`dashboards/run`, which points them straight at SigNoz's container over
+`signoz-network` (by its bridge IP, from the host) and runs them with the
+host's `python3` (stdlib only, no key needed, no image to pull):
 
 ```sh
-alias signoz-script='sudo docker run --rm --network signoz-network -e SIGNOZ_URL=http://signoz-signoz-0:8080 -v /services/signoz/dashboards:/dashboards:ro -w /dashboards python:3.13-alpine python'
-
-signoz-script dashboards.py            # check + publish
-signoz-script dashboards.py --check    # check only
-signoz-script alerts.py                # check + publish
-signoz-script alerts.py --check        # check only
+cd /services/signoz/dashboards
+./run                      # dashboards: check + publish
+./run --check              # dashboards: check only
+./run alerts.py            # alert rules: check + publish
+./run alerts.py --check    # alert rules: check only
 ```
 
 If SigNoz's own login is turned back on, they run from the host again

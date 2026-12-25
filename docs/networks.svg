@@ -2,88 +2,161 @@
 <rect width="1700" height="1050" fill="#131116"/>
 <rect x="20" y="20" width="1660" height="1010" rx="14" fill="none" stroke="#5b9be0" stroke-width="1.5"/>
 <text x="40" y="1010" font-size="30" fill="#5b9be0" text-anchor="start" font-weight="400">Alpenglow Server</text>
+<g class="el zone" data-on="caddy">
 <path d="M40,126 Q40,110 56,110 L832,110 Q848,110 848,126 L848,544 Q848,560 864,560 L1012,560 Q1028,560 1028,544 L1028,126 Q1028,110 1044,110 L1444,110 Q1460,110 1460,126 L1460,904 Q1460,920 1444,920 L56,920 Q40,920 40,904 Z" fill="#cfd6de" fill-opacity="0.06"/>
 <path d="M40,126 Q40,110 56,110 L832,110 Q848,110 848,126 L848,544 Q848,560 864,560 L1012,560 Q1028,560 1028,544 L1028,126 Q1028,110 1044,110 L1444,110 Q1460,110 1460,126 L1460,904 Q1460,920 1444,920 L56,920 Q40,920 40,904 Z" fill="none" stroke="#cfd6de" stroke-width="2.6"/>
+</g>
+<g class="el zone" data-on="otel">
 <rect x="80" y="40" width="360" height="280" rx="14" fill="#6fb7f0" fill-opacity="0.07"/>
+</g>
+<g class="el zone" data-on="postgres">
 <rect x="300" y="250" width="760" height="510" rx="14" fill="#a68cf2" fill-opacity="0.07"/>
+</g>
+<g class="el zone" data-on="redis">
 <rect x="100" y="370" width="590" height="260" rx="14" fill="#e3c44c" fill-opacity="0.07"/>
+</g>
+<g class="el zone" data-on="ai">
 <rect x="520" y="430" width="680" height="200" rx="14" fill="#9fd36a" fill-opacity="0.07"/>
+</g>
+<g class="el zone" data-on="docker-proxy">
 <rect x="560" y="150" width="700" height="340" rx="14" fill="#9aa3b5" fill-opacity="0.07"/>
+</g>
+<g class="el zone" data-on="mosquitto">
 <rect x="1320" y="670" width="320" height="140" rx="14" fill="#40c4b2" fill-opacity="0.07"/>
+</g>
+<g class="el zone" data-on="otel">
 <rect x="80" y="40" width="360" height="280" rx="14" fill="none" stroke="#6fb7f0" stroke-width="1.8"/>
+</g>
+<g class="el zone" data-on="postgres">
 <rect x="300" y="250" width="760" height="510" rx="14" fill="none" stroke="#a68cf2" stroke-width="1.8"/>
+</g>
+<g class="el zone" data-on="redis">
 <rect x="100" y="370" width="590" height="260" rx="14" fill="none" stroke="#e3c44c" stroke-width="1.8"/>
+</g>
+<g class="el zone" data-on="ai">
 <rect x="520" y="430" width="680" height="200" rx="14" fill="none" stroke="#9fd36a" stroke-width="1.8"/>
+</g>
+<g class="el zone" data-on="docker-proxy">
 <rect x="560" y="150" width="700" height="340" rx="14" fill="none" stroke="#9aa3b5" stroke-width="1.8"/>
+</g>
+<g class="el zone" data-on="mosquitto">
 <rect x="1320" y="670" width="320" height="140" rx="14" fill="none" stroke="#40c4b2" stroke-width="1.8"/>
+</g>
+<g class="el link" data-on="claude-brokers-keycloak claude-brokers-*" data-chip="claude-brokers-*" data-chip-label="claude-brokers-*" data-chip-color="#e07ad6">
 <path d="M558,342 L862,342 L862,378 L878,378" fill="none" stroke="#131116" stroke-width="6" stroke-linejoin="round"/>
 <path d="M558,342 L862,342 L862,378 L878,378" fill="none" stroke="#e07ad6" stroke-width="2" stroke-linejoin="round"/>
+</g>
+<g class="el link" data-on="signoz-network" data-chip="signoz-network" data-chip-label="signoz-network" data-chip-color="#6fb7f0">
 <path d="M682,390 L878,390" fill="none" stroke="#131116" stroke-width="6" stroke-linejoin="round"/>
 <path d="M682,390 L878,390" fill="none" stroke="#6fb7f0" stroke-width="2" stroke-linejoin="round"/>
+</g>
+<g class="el link" data-on="claude-brokers-dashboard claude-brokers-*">
 <path d="M960,368 L960,230 L1140,230 L1140,248" fill="none" stroke="#131116" stroke-width="6" stroke-linejoin="round"/>
 <path d="M960,368 L960,230 L1140,230 L1140,248" fill="none" stroke="#e07ad6" stroke-width="2" stroke-linejoin="round"/>
+</g>
+<g class="el link" data-on="claude-brokers-dispatcher claude-brokers-*">
 <path d="M920,400 L920,508" fill="none" stroke="#131116" stroke-width="6" stroke-linejoin="round"/>
 <path d="M920,400 L920,508" fill="none" stroke="#e07ad6" stroke-width="2" stroke-linejoin="round"/>
+</g>
+<g class="el link" data-on="proving-api" data-chip="proving-api" data-chip-label="proving-api" data-chip-color="#e08a45">
 <path d="M998,376 L1280,376 L1280,328 L1488,328" fill="none" stroke="#131116" stroke-width="6" stroke-linejoin="round"/>
 <path d="M998,376 L1280,376 L1280,328 L1488,328" fill="none" stroke="#e08a45" stroke-width="2" stroke-linejoin="round"/>
+</g>
+<g class="el link" data-on="claude-brokers-crowdsec claude-brokers-*">
 <path d="M998,388 L1298,388" fill="none" stroke="#131116" stroke-width="6" stroke-linejoin="round"/>
 <path d="M998,388 L1298,388" fill="none" stroke="#e07ad6" stroke-width="2" stroke-linejoin="round"/>
+</g>
+<g class="el link" data-on="claude-brokers-uptime claude-brokers-*">
 <path d="M1288,388 L1288,438 L1298,438" fill="none" stroke="#131116" stroke-width="6" stroke-linejoin="round"/>
 <path d="M1288,388 L1288,438 L1298,438" fill="none" stroke="#e07ad6" stroke-width="2" stroke-linejoin="round"/>
+</g>
+<g class="el link" data-on="board" data-chip="board" data-chip-label="board" data-chip-color="#d9a066">
 <path d="M910,678 L910,540" fill="none" stroke="#131116" stroke-width="6" stroke-linejoin="round"/>
 <path d="M910,678 L910,540" fill="none" stroke="#d9a066" stroke-width="2" stroke-linejoin="round"/>
 <path d="M998,516 L1044,516 L1044,258 L1088,258" fill="none" stroke="#131116" stroke-width="6" stroke-linejoin="round"/>
 <path d="M998,516 L1044,516 L1044,258 L1088,258" fill="none" stroke="#d9a066" stroke-width="2" stroke-linejoin="round"/>
+</g>
+<g class="el link" data-on="agents-bot" data-chip="agents-bot" data-chip-label="agents-bot" data-chip-color="#7fd1e8">
 <path d="M998,528 L1058,528 L1058,270 L1088,270" fill="none" stroke="#131116" stroke-width="6" stroke-linejoin="round"/>
 <path d="M998,528 L1058,528 L1058,270 L1088,270" fill="none" stroke="#7fd1e8" stroke-width="2" stroke-linejoin="round"/>
+</g>
+<g class="el" data-on="signoz-network">
 <text x="780" y="384" font-size="12" fill="#6fb7f0" text-anchor="middle" font-weight="600" stroke="#131116" stroke-width="4" stroke-linejoin="round" paint-order="stroke">signoz-network</text>
+</g>
+<g class="el" data-on="proving-api">
 <text x="1220" y="370" font-size="12" fill="#e08a45" text-anchor="middle" font-weight="600" stroke="#131116" stroke-width="4" stroke-linejoin="round" paint-order="stroke">proving-api</text>
+</g>
+<g class="el" data-on="board">
 <text x="918" y="615" font-size="12" fill="#d9a066" text-anchor="start" font-weight="600" stroke="#131116" stroke-width="4" stroke-linejoin="round" paint-order="stroke">board</text>
+</g>
+<g class="el" data-on="agents-bot">
 <text x="1066" y="318" font-size="12" fill="#7fd1e8" text-anchor="start" font-weight="600" stroke="#131116" stroke-width="4" stroke-linejoin="round" paint-order="stroke">agents-bot</text>
+</g>
+<g class="el" data-on="claude-brokers-*">
 <text x="712" y="336" font-size="12" fill="#e07ad6" text-anchor="middle" font-weight="600" stroke="#131116" stroke-width="4" stroke-linejoin="round" paint-order="stroke">claude-brokers-*</text>
+</g>
+<g class="el badge" data-on="caddy" data-chip="caddy" data-chip-label="caddy" data-chip-color="#cfd6de" data-owner="Caddy">
 <rect x="1330" y="906" width="114" height="28" rx="14" fill="#131116" stroke="#cfd6de" stroke-width="1.6"/>
 <text x="1387" y="925" font-size="13" fill="#cfd6de" text-anchor="middle" font-weight="700">caddy <tspan fill="#c3bdca" font-weight="400">· Caddy</tspan></text>
+</g>
+<g class="el badge" data-on="otel" data-chip="otel" data-chip-label="otel" data-chip-color="#6fb7f0" data-owner="SigNoz">
 <rect x="310" y="26" width="114" height="28" rx="14" fill="#131116" stroke="#6fb7f0" stroke-width="1.6"/>
 <text x="367" y="45" font-size="13" fill="#6fb7f0" text-anchor="middle" font-weight="700">otel <tspan fill="#c3bdca" font-weight="400">· SigNoz</tspan></text>
+</g>
+<g class="el badge" data-on="postgres" data-chip="postgres" data-chip-label="postgres" data-chip-color="#a68cf2" data-owner="Postgres">
 <rect x="885.6" y="746" width="158.4" height="28" rx="14" fill="#131116" stroke="#a68cf2" stroke-width="1.6"/>
 <text x="964.8" y="765" font-size="13" fill="#a68cf2" text-anchor="middle" font-weight="700">postgres <tspan fill="#c3bdca" font-weight="400">· Postgres</tspan></text>
+</g>
+<g class="el badge" data-on="redis" data-chip="redis" data-chip-label="redis" data-chip-color="#e3c44c" data-owner="Redis">
 <rect x="116" y="356" width="114" height="28" rx="14" fill="#131116" stroke="#e3c44c" stroke-width="1.6"/>
 <text x="173" y="375" font-size="13" fill="#e3c44c" text-anchor="middle" font-weight="700">redis <tspan fill="#c3bdca" font-weight="400">· Redis</tspan></text>
+</g>
+<g class="el badge" data-on="ai" data-chip="ai" data-chip-label="ai" data-chip-color="#9fd36a" data-owner="Ollama">
 <rect x="1084.8" y="416" width="99.2" height="28" rx="14" fill="#131116" stroke="#9fd36a" stroke-width="1.6"/>
 <text x="1134.4" y="435" font-size="13" fill="#9fd36a" text-anchor="middle" font-weight="700">ai <tspan fill="#c3bdca" font-weight="400">· Ollama</tspan></text>
+</g>
+<g class="el badge" data-on="docker-proxy" data-chip="docker-proxy" data-chip-label="docker-proxy" data-chip-color="#9aa3b5" data-owner="Docker Proxy">
 <rect x="1026.4" y="136" width="217.6" height="28" rx="14" fill="#131116" stroke="#9aa3b5" stroke-width="1.6"/>
 <text x="1135.2" y="155" font-size="13" fill="#9aa3b5" text-anchor="middle" font-weight="700">docker-proxy <tspan fill="#c3bdca" font-weight="400">· Docker Proxy</tspan></text>
+</g>
+<g class="el badge" data-on="mosquitto" data-chip="mosquitto" data-chip-label="mosquitto" data-chip-color="#40c4b2" data-owner="Mosquitto">
 <rect x="1450.8" y="656" width="173.2" height="28" rx="14" fill="#131116" stroke="#40c4b2" stroke-width="1.6"/>
 <text x="1537.4" y="675" font-size="13" fill="#40c4b2" text-anchor="middle" font-weight="700">mosquitto <tspan fill="#c3bdca" font-weight="400">· Mosquitto</tspan></text>
+</g>
 <style>.card{cursor:default}.card:hover rect{stroke:#e9e6ee;stroke-width:2}</style>
-<g class="card"><title>Servo
+<g class="el card" data-label="Servo" data-on="otel" data-nets="otel servo_bot_default">
+<title>Servo
 • otel
 • servo_bot_default</title>
 <rect x="110" y="64" width="116" height="28" rx="5" fill="#1a1f26" stroke="#4a5563" stroke-width="1.4"/>
 <text x="168" y="82.68" font-size="13" fill="#e9e6ee" text-anchor="middle" font-weight="500">Servo</text>
 </g>
-<g class="card"><title>Pi-hole
+<g class="el card" data-label="Pi-hole" data-on="caddy otel" data-nets="caddy otel pihole_pihole">
+<title>Pi-hole
 • caddy
 • otel
 • pihole_pihole</title>
 <rect x="110" y="180" width="116" height="28" rx="5" fill="#1a1f26" stroke="#4a5563" stroke-width="1.4"/>
 <text x="168" y="198.68" font-size="13" fill="#e9e6ee" text-anchor="middle" font-weight="500">Pi-hole</text>
 </g>
-<g class="card"><title>YouTube RSS
+<g class="el card" data-label="YouTube RSS" data-on="caddy otel postgres" data-nets="caddy otel postgres">
+<title>YouTube RSS
 • caddy
 • otel
 • postgres</title>
 <rect x="312" y="275" width="116" height="28" rx="5" fill="#1a1f26" stroke="#4a5563" stroke-width="1.4"/>
 <text x="370" y="293.68" font-size="13" fill="#e9e6ee" text-anchor="middle" font-weight="500">YouTube RSS</text>
 </g>
-<g class="card"><title>Copyparty
+<g class="el card" data-label="Copyparty" data-on="caddy redis" data-nets="caddy copyparty_backend redis">
+<title>Copyparty
 • caddy
 • copyparty_backend
 • redis</title>
 <rect x="140" y="490" width="116" height="28" rx="5" fill="#1a1f26" stroke="#4a5563" stroke-width="1.4"/>
 <text x="198" y="508.68" font-size="13" fill="#e9e6ee" text-anchor="middle" font-weight="500">Copyparty</text>
 </g>
-<g class="card"><title>Dawarich
+<g class="el card" data-label="Dawarich" data-on="caddy postgres redis" data-nets="caddy dawarich_dawarich postgres redis">
+<title>Dawarich
 • caddy
 • dawarich_dawarich
 • postgres
@@ -91,7 +164,8 @@
 <rect x="320" y="400" width="116" height="28" rx="5" fill="#1a1f26" stroke="#4a5563" stroke-width="1.4"/>
 <text x="378" y="418.68" font-size="13" fill="#e9e6ee" text-anchor="middle" font-weight="500">Dawarich</text>
 </g>
-<g class="card"><title>Immich
+<g class="el card" data-label="Immich" data-on="caddy postgres redis" data-nets="caddy immich_default postgres redis">
+<title>Immich
 • caddy
 • immich_default
 • postgres
@@ -99,21 +173,24 @@
 <rect x="320" y="450" width="116" height="28" rx="5" fill="#1a1f26" stroke="#4a5563" stroke-width="1.4"/>
 <text x="378" y="468.68" font-size="13" fill="#e9e6ee" text-anchor="middle" font-weight="500">Immich</text>
 </g>
-<g class="card"><title>Nextcloud
+<g class="el card" data-label="Nextcloud" data-on="caddy postgres redis" data-nets="caddy postgres redis">
+<title>Nextcloud
 • caddy
 • postgres
 • redis</title>
 <rect x="320" y="500" width="116" height="28" rx="5" fill="#1a1f26" stroke="#4a5563" stroke-width="1.4"/>
 <text x="378" y="518.68" font-size="13" fill="#e9e6ee" text-anchor="middle" font-weight="500">Nextcloud</text>
 </g>
-<g class="card"><title>Keycloak
+<g class="el card" data-label="Keycloak" data-on="caddy claude-brokers-keycloak claude-brokers-* postgres" data-nets="caddy claude-brokers-keycloak postgres">
+<title>Keycloak
 • caddy
 • claude-brokers-keycloak
 • postgres</title>
 <rect x="442" y="328" width="116" height="28" rx="5" fill="#1a1f26" stroke="#4a5563" stroke-width="1.4"/>
 <text x="500" y="346.68" font-size="13" fill="#e9e6ee" text-anchor="middle" font-weight="500">Keycloak</text>
 </g>
-<g class="card"><title>SigNoz
+<g class="el card" data-label="SigNoz" data-on="caddy docker-proxy otel postgres redis signoz-network" data-nets="caddy docker-proxy otel postgres redis signoz-network">
+<title>SigNoz
 • caddy
 • docker-proxy
 • otel
@@ -123,7 +200,8 @@
 <rect x="566" y="372" width="116" height="28" rx="5" fill="#1a1f26" stroke="#4a5563" stroke-width="1.4"/>
 <text x="624" y="390.68" font-size="13" fill="#e9e6ee" text-anchor="middle" font-weight="500">SigNoz</text>
 </g>
-<g class="card"><title>Twenty
+<g class="el card" data-label="Twenty" data-on="caddy ai postgres redis" data-nets="caddy ai postgres redis twenty_default">
+<title>Twenty
 • caddy
 • ai
 • postgres
@@ -132,21 +210,24 @@
 <rect x="540" y="525" width="116" height="28" rx="5" fill="#1a1f26" stroke="#4a5563" stroke-width="1.4"/>
 <text x="598" y="543.68" font-size="13" fill="#e9e6ee" text-anchor="middle" font-weight="500">Twenty</text>
 </g>
-<g class="card"><title>Linkwarden
+<g class="el card" data-label="Linkwarden" data-on="caddy ai postgres" data-nets="caddy ai postgres">
+<title>Linkwarden
 • caddy
 • ai
 • postgres</title>
 <rect x="700" y="510" width="116" height="28" rx="5" fill="#1a1f26" stroke="#4a5563" stroke-width="1.4"/>
 <text x="758" y="528.68" font-size="13" fill="#e9e6ee" text-anchor="middle" font-weight="500">Linkwarden</text>
 </g>
-<g class="card"><title>Tandoor
+<g class="el card" data-label="Tandoor" data-on="caddy ai postgres" data-nets="caddy ai postgres">
+<title>Tandoor
 • caddy
 • ai
 • postgres</title>
 <rect x="700" y="570" width="116" height="28" rx="5" fill="#1a1f26" stroke="#4a5563" stroke-width="1.4"/>
 <text x="758" y="588.68" font-size="13" fill="#e9e6ee" text-anchor="middle" font-weight="500">Tandoor</text>
 </g>
-<g class="card"><title>Brokers
+<g class="el card" data-label="Brokers" data-on="claude-brokers-crowdsec claude-brokers-* claude-brokers-dashboard claude-brokers-dispatcher claude-brokers-keycloak claude-brokers-uptime docker-proxy postgres proving-api signoz-network" data-nets="claude-brokers-crowdsec claude-brokers-dashboard claude-brokers-dispatcher claude-brokers-keycloak claude-brokers-uptime docker-proxy postgres proving-api signoz-network">
+<title>Brokers
 • claude-brokers-crowdsec
 • claude-brokers-dashboard
 • claude-brokers-dispatcher
@@ -159,7 +240,8 @@
 <rect x="880" y="370" width="116" height="28" rx="5" fill="#1a1f26" stroke="#4a5563" stroke-width="1.4"/>
 <text x="938" y="388.68" font-size="13" fill="#e9e6ee" text-anchor="middle" font-weight="500">Brokers</text>
 </g>
-<g class="card"><title>Dispatcher
+<g class="el card" data-label="Dispatcher" data-on="agents-bot ai board claude-brokers-dispatcher claude-brokers-* postgres" data-nets="agents-bot ai board claude-brokers-dispatcher postgres">
+<title>Dispatcher
 • agents-bot
 • ai
 • board
@@ -168,25 +250,29 @@
 <rect x="880" y="510" width="116" height="28" rx="5" fill="#1a1f26" stroke="#4a5563" stroke-width="1.4"/>
 <text x="938" y="528.68" font-size="13" fill="#e9e6ee" text-anchor="middle" font-weight="500">Dispatcher</text>
 </g>
-<g class="card"><title>Caddy
+<g class="el card" data-label="Caddy" data-on="caddy docker-proxy" data-nets="caddy docker-proxy">
+<title>Caddy
 • caddy
 • docker-proxy</title>
 <rect x="580" y="190" width="116" height="28" rx="5" fill="#1a1f26" stroke="#4a5563" stroke-width="1.4"/>
 <text x="638" y="208.68" font-size="13" fill="#e9e6ee" text-anchor="middle" font-weight="500">Caddy</text>
 </g>
-<g class="card"><title>Cve Scanner
+<g class="el card" data-label="Cve Scanner" data-on="caddy docker-proxy" data-nets="caddy docker-proxy">
+<title>Cve Scanner
 • caddy
 • docker-proxy</title>
 <rect x="720" y="190" width="116" height="28" rx="5" fill="#1a1f26" stroke="#4a5563" stroke-width="1.4"/>
 <text x="778" y="208.68" font-size="13" fill="#e9e6ee" text-anchor="middle" font-weight="500">Cve Scanner</text>
 </g>
-<g class="card"><title>Glances
+<g class="el card" data-label="Glances" data-on="caddy docker-proxy" data-nets="caddy docker-proxy">
+<title>Glances
 • caddy
 • docker-proxy</title>
 <rect x="1130" y="170" width="116" height="28" rx="5" fill="#1a1f26" stroke="#4a5563" stroke-width="1.4"/>
 <text x="1188" y="188.68" font-size="13" fill="#e9e6ee" text-anchor="middle" font-weight="500">Glances</text>
 </g>
-<g class="card"><title>Dashboard
+<g class="el card" data-label="Dashboard" data-on="caddy agents-bot board claude-brokers-dashboard claude-brokers-* docker-proxy" data-nets="caddy agents-bot board claude-brokers-dashboard docker-proxy">
+<title>Dashboard
 • caddy
 • agents-bot
 • board
@@ -195,117 +281,146 @@
 <rect x="1090" y="250" width="116" height="28" rx="5" fill="#1a1f26" stroke="#4a5563" stroke-width="1.4"/>
 <text x="1148" y="268.68" font-size="13" fill="#e9e6ee" text-anchor="middle" font-weight="500">Dashboard</text>
 </g>
-<g class="card"><title>Updates Tracker
+<g class="el card" data-label="Updates Tracker" data-on="caddy ai docker-proxy" data-nets="caddy ai docker-proxy">
+<title>Updates Tracker
 • caddy
 • ai
 • docker-proxy</title>
 <rect x="1074" y="448" width="116" height="28" rx="5" fill="#1a1f26" stroke="#4a5563" stroke-width="1.4"/>
 <text x="1132" y="466.68" font-size="13" fill="#e9e6ee" text-anchor="middle" font-weight="500">Updates Tracker</text>
 </g>
-<g class="card"><title>Airtrail
+<g class="el card" data-label="AirTrail" data-on="caddy postgres" data-nets="caddy postgres">
+<title>AirTrail
 • caddy
 • postgres</title>
 <rect x="340" y="680" width="116" height="28" rx="5" fill="#1a1f26" stroke="#4a5563" stroke-width="1.4"/>
-<text x="398" y="698.68" font-size="13" fill="#e9e6ee" text-anchor="middle" font-weight="500">Airtrail</text>
+<text x="398" y="698.68" font-size="13" fill="#e9e6ee" text-anchor="middle" font-weight="500">AirTrail</text>
 </g>
-<g class="card"><title>FreshRSS
+<g class="el card" data-label="FreshRSS" data-on="caddy postgres" data-nets="caddy postgres">
+<title>FreshRSS
 • caddy
 • postgres</title>
 <rect x="500" y="680" width="116" height="28" rx="5" fill="#1a1f26" stroke="#4a5563" stroke-width="1.4"/>
 <text x="558" y="698.68" font-size="13" fill="#e9e6ee" text-anchor="middle" font-weight="500">FreshRSS</text>
 </g>
-<g class="card"><title>Vikunja
+<g class="el card" data-label="LiteLLM" data-on="caddy ai postgres" data-nets="caddy ai postgres">
+<title>LiteLLM
+• caddy
+• ai
+• postgres</title>
+<rect x="700" y="540" width="116" height="28" rx="5" fill="#1a1f26" stroke="#4a5563" stroke-width="1.4"/>
+<text x="758" y="558.68" font-size="13" fill="#e9e6ee" text-anchor="middle" font-weight="500">LiteLLM</text>
+</g>
+<g class="el card" data-label="Vikunja" data-on="caddy board postgres" data-nets="caddy board postgres">
+<title>Vikunja
 • caddy
 • board
 • postgres</title>
 <rect x="852" y="680" width="116" height="28" rx="5" fill="#1a1f26" stroke="#4a5563" stroke-width="1.4"/>
 <text x="910" y="698.68" font-size="13" fill="#e9e6ee" text-anchor="middle" font-weight="500">Vikunja</text>
 </g>
-<g class="card"><title>Home Assistant
+<g class="el card" data-label="Home Assistant" data-on="caddy mosquitto" data-nets="caddy mosquitto">
+<title>Home Assistant
 • caddy
 • mosquitto</title>
 <rect x="1330" y="730" width="116" height="28" rx="5" fill="#1a1f26" stroke="#4a5563" stroke-width="1.4"/>
 <text x="1388" y="748.68" font-size="13" fill="#e9e6ee" text-anchor="middle" font-weight="500">Home Assistant</text>
 </g>
-<g class="card"><title>Amniotic
+<g class="el card" data-label="Amniotic" data-on="mosquitto" data-nets="mosquitto">
+<title>Amniotic
 • mosquitto</title>
 <rect x="1494" y="730" width="116" height="28" rx="5" fill="#1a1f26" stroke="#4a5563" stroke-width="1.4"/>
 <text x="1552" y="748.68" font-size="13" fill="#e9e6ee" text-anchor="middle" font-weight="500">Amniotic</text>
 </g>
-<g class="card"><title>CrowdSec
+<g class="el card" data-label="CrowdSec" data-on="caddy claude-brokers-crowdsec claude-brokers-*" data-nets="caddy claude-brokers-crowdsec">
+<title>CrowdSec
 • caddy
 • claude-brokers-crowdsec</title>
 <rect x="1300" y="374" width="116" height="28" rx="5" fill="#1a1f26" stroke="#4a5563" stroke-width="1.4"/>
 <text x="1358" y="392.68" font-size="13" fill="#e9e6ee" text-anchor="middle" font-weight="500">CrowdSec</text>
 </g>
-<g class="card"><title>Uptime Kuma
+<g class="el card" data-label="Uptime Kuma" data-on="caddy claude-brokers-uptime claude-brokers-*" data-nets="caddy claude-brokers-uptime">
+<title>Uptime Kuma
 • caddy
 • claude-brokers-uptime</title>
 <rect x="1300" y="424" width="116" height="28" rx="5" fill="#1a1f26" stroke="#4a5563" stroke-width="1.4"/>
 <text x="1358" y="442.68" font-size="13" fill="#e9e6ee" text-anchor="middle" font-weight="500">Uptime Kuma</text>
 </g>
-<g class="card"><title>Proving API
+<g class="el card" data-label="Proving API" data-on="proving-api" data-nets="proving-api">
+<title>Proving API
 • proving-api</title>
 <rect x="1490" y="314" width="116" height="28" rx="5" fill="#1a1f26" stroke="#4a5563" stroke-width="1.4"/>
 <text x="1548" y="332.68" font-size="13" fill="#e9e6ee" text-anchor="middle" font-weight="500">Proving API</text>
 </g>
-<g class="card"><title>ddclient
+<g class="el card" data-label="ddclient" data-nets="ddclient_default">
+<title>ddclient
 • ddclient_default</title>
 <rect x="1494" y="540" width="116" height="28" rx="5" fill="#1a1f26" stroke="#4a5563" stroke-width="1.4"/>
 <text x="1552" y="558.68" font-size="13" fill="#e9e6ee" text-anchor="middle" font-weight="500">ddclient</text>
 </g>
-<g class="card"><title>Attic
+<g class="el card" data-label="Attic" data-on="caddy" data-nets="caddy">
+<title>Attic
 • caddy</title>
 <rect x="72" y="860" width="116" height="28" rx="5" fill="#1a1f26" stroke="#4a5563" stroke-width="1.4"/>
 <text x="130" y="878.68" font-size="13" fill="#e9e6ee" text-anchor="middle" font-weight="500">Attic</text>
 </g>
-<g class="card"><title>Audiobookshelf
+<g class="el card" data-label="Audiobookshelf" data-on="caddy" data-nets="caddy">
+<title>Audiobookshelf
 • caddy</title>
 <rect x="196" y="860" width="116" height="28" rx="5" fill="#1a1f26" stroke="#4a5563" stroke-width="1.4"/>
 <text x="254" y="878.68" font-size="13" fill="#e9e6ee" text-anchor="middle" font-weight="500">Audiobookshelf</text>
 </g>
-<g class="card"><title>Beszel
+<g class="el card" data-label="Beszel" data-on="caddy" data-nets="caddy">
+<title>Beszel
 • caddy</title>
 <rect x="320" y="860" width="116" height="28" rx="5" fill="#1a1f26" stroke="#4a5563" stroke-width="1.4"/>
 <text x="378" y="878.68" font-size="13" fill="#e9e6ee" text-anchor="middle" font-weight="500">Beszel</text>
 </g>
-<g class="card"><title>Futo Backups
+<g class="el card" data-label="Futo Backups" data-on="caddy" data-nets="caddy futo-backups_backend">
+<title>Futo Backups
 • caddy
 • futo-backups_backend</title>
 <rect x="444" y="860" width="116" height="28" rx="5" fill="#1a1f26" stroke="#4a5563" stroke-width="1.4"/>
 <text x="502" y="878.68" font-size="13" fill="#e9e6ee" text-anchor="middle" font-weight="500">Futo Backups</text>
 </g>
-<g class="card"><title>ImmichFrame
+<g class="el card" data-label="ImmichFrame" data-on="caddy" data-nets="caddy">
+<title>ImmichFrame
 • caddy</title>
 <rect x="568" y="860" width="116" height="28" rx="5" fill="#1a1f26" stroke="#4a5563" stroke-width="1.4"/>
 <text x="626" y="878.68" font-size="13" fill="#e9e6ee" text-anchor="middle" font-weight="500">ImmichFrame</text>
 </g>
-<g class="card"><title>Jellyfin
+<g class="el card" data-label="Jellyfin" data-on="caddy" data-nets="caddy">
+<title>Jellyfin
 • caddy</title>
 <rect x="692" y="860" width="116" height="28" rx="5" fill="#1a1f26" stroke="#4a5563" stroke-width="1.4"/>
 <text x="750" y="878.68" font-size="13" fill="#e9e6ee" text-anchor="middle" font-weight="500">Jellyfin</text>
 </g>
-<g class="card"><title>Kopia
+<g class="el card" data-label="Kopia" data-on="caddy" data-nets="caddy">
+<title>Kopia
 • caddy</title>
 <rect x="816" y="860" width="116" height="28" rx="5" fill="#1a1f26" stroke="#4a5563" stroke-width="1.4"/>
 <text x="874" y="878.68" font-size="13" fill="#e9e6ee" text-anchor="middle" font-weight="500">Kopia</text>
 </g>
-<g class="card"><title>motionEye
+<g class="el card" data-label="motionEye" data-on="caddy" data-nets="caddy">
+<title>motionEye
 • caddy</title>
 <rect x="940" y="860" width="116" height="28" rx="5" fill="#1a1f26" stroke="#4a5563" stroke-width="1.4"/>
 <text x="998" y="878.68" font-size="13" fill="#e9e6ee" text-anchor="middle" font-weight="500">motionEye</text>
 </g>
-<g class="card"><title>Music Assistant
+<g class="el card" data-label="Music Assistant" data-on="caddy" data-nets="caddy">
+<title>Music Assistant
 • caddy</title>
 <rect x="1064" y="860" width="116" height="28" rx="5" fill="#1a1f26" stroke="#4a5563" stroke-width="1.4"/>
 <text x="1122" y="878.68" font-size="13" fill="#e9e6ee" text-anchor="middle" font-weight="500">Music Assistant</text>
 </g>
-<g class="card"><title>Proving links
+<g class="el card" data-label="Proving links" data-on="caddy" data-nets="caddy">
+<title>Proving links
 • caddy</title>
 <rect x="1188" y="860" width="116" height="28" rx="5" fill="#1a1f26" stroke="#4a5563" stroke-width="1.4"/>
 <text x="1246" y="878.68" font-size="13" fill="#e9e6ee" text-anchor="middle" font-weight="500">Proving links</text>
 </g>
-<g class="card"><title>TREK
+<g class="el card" data-label="TREK" data-on="caddy" data-nets="caddy">
+<title>TREK
 • caddy</title>
 <rect x="1312" y="860" width="116" height="28" rx="5" fill="#1a1f26" stroke="#4a5563" stroke-width="1.4"/>
 <text x="1370" y="878.68" font-size="13" fill="#e9e6ee" text-anchor="middle" font-weight="500">TREK</text>

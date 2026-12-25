@@ -37,7 +37,8 @@ import {
   Trigger,
   Verdict,
   agentTitle,
-  cost,
+  costSummary,
+  runCost,
   duration,
   took,
   tookSecs,
@@ -79,7 +80,7 @@ function RunRow({ run, agent, inner }: { run: AgentRun; agent: AgentInfo | undef
       </td>
       <td className={`${styles.num} ${styles.colExtra}`}>{took(run)}</td>
       <td className={`${styles.num} ${styles.colExtra}`}>{run.turns ?? "—"}</td>
-      <td className={`${styles.num} ${styles.colExtra}`}>{cost(run.costUsd)}</td>
+      <td className={`${styles.num} ${styles.colExtra}`}>{runCost(run)}</td>
       <td className={styles.colResult}>
         {run.status === "failed" ? <span className={styles.errText}>Failed</span> : <Verdict run={run} agent={agent} />}
       </td>
@@ -121,7 +122,9 @@ function ConversationRows({ runs, agent }: { runs: AgentRun[]; agent: AgentInfo 
   const open = () => navigate(`/agents/runs/${latest.id}`);
   const secs = runs.reduce((n, r) => n + (tookSecs(r) ?? 0), 0);
   const turns = runs.reduce((n, r) => n + (r.turns ?? 0), 0);
-  const spent = runs.some((r) => r.costUsd != null) ? runs.reduce((n, r) => n + (r.costUsd ?? 0), 0) : null;
+  const spent = costSummary(runs.map((r) =>
+    r.costBasis === "api" || r.costBasis === "mixed" ? r : { costUsd: null, estimateUsd: r.costUsd },
+  ));
   const replies = runs.length - 1;
   return (
     <>
@@ -172,7 +175,7 @@ function ConversationRows({ runs, agent }: { runs: AgentRun[]; agent: AgentInfo 
         </td>
         <td className={`${styles.num} ${styles.colExtra}`}>{runs.some((r) => r.startedAt) ? duration(secs) : "—"}</td>
         <td className={`${styles.num} ${styles.colExtra}`}>{turns || "—"}</td>
-        <td className={`${styles.num} ${styles.colExtra}`}>{cost(spent)}</td>
+        <td className={`${styles.num} ${styles.colExtra}`}>{spent}</td>
         <td className={styles.colResult}>
           {latest.status === "failed" ? (
             <span className={styles.errText}>Failed</span>
@@ -274,7 +277,9 @@ function RunDialog({
                 and {agent.limits.maxTurns} turns, using {agent.tools.join(", ")}
               </li>
               <li>
-                <GlobeIcon size={13} /> Reach {sites.length ? sites.join(", ") : "only the Claude API"}
+                <GlobeIcon size={13} /> Use {agent.model ?? "the default model"} through{" "}
+                {agent.provider === "litellm" ? "LiteLLM" : "Anthropic"}
+                {sites.length > 0 && ` and reach ${sites.join(", ")}`}
               </li>
             </ul>
             <div className={styles.scopeFoot}>
@@ -333,7 +338,7 @@ export function Agents() {
   const runs = data?.runs ?? [];
   const byName = new Map(agents.map((a) => [a.name, a]));
   const week = agents.reduce((n, a) => n + a.week.runs, 0);
-  const weekCost = agents.reduce((n, a) => n + a.week.costUsd, 0);
+  const weekCost = costSummary(agents.map((a) => a.week));
   const runFor = agents.find((a) => a.name === params.get("run") && a.triggers.manual);
 
   return (
@@ -349,7 +354,7 @@ export function Agents() {
               : `${agents.length} agent${agents.length === 1 ? "" : "s"} · ${data.limits.running} running, ` +
                 `${data.limits.queued} queued · ` +
                 `${data.limits.runsToday} of ${data.limits.jobsPerDay} runs today · ${week} this week · ` +
-                `${cost(weekCost)} API-equivalent`}
+                weekCost}
           </p>
         </div>
         {data && (
@@ -441,7 +446,7 @@ export function Agents() {
         </table>
       </Card>
       <p className={styles.footNote}>
-        Cost is the API-equivalent figure Claude Code reports. Runs use the subscription token, so it isn't billed.
+        API totals include known gateway spend. Estimates show direct Claude usage at API rates. Subscription and local gateway calls have no per-call price.
       </p>
       {runFor && data?.enabled && (
         <RunDialog

@@ -6,7 +6,10 @@ lives in its own directory and is orchestrated with Docker Compose.
 [![Server diagram](./docs/home_server.svg)](https://gizmo385.github.io/alpenglow/)
 
 Click the diagram for an [interactive version](https://gizmo385.github.io/alpenglow/)
-that filters by shared service and traces each service's connections.
+that filters by shared service and traces each service's connections. Its other
+tabs walk through the [traffic routes](https://gizmo385.github.io/alpenglow/#traffic),
+highlight the [Docker networks](https://gizmo385.github.io/alpenglow/#networks) and
+step through an [agent job](https://gizmo385.github.io/alpenglow/#agents).
 
 ## Repository Structure
 
@@ -40,7 +43,7 @@ labels:
 
 ### Public vs. Tailnet Access
 
-[![How traffic reaches the server](./docs/traffic.svg)](./docs/traffic.svg)
+[![How traffic reaches the server](./docs/traffic.svg)](https://gizmo385.github.io/alpenglow/#traffic)
 
 The diagram is drawn by `uv run docs/diagram/traffic.py`, which reads the
 site lists from the Caddy labels below.
@@ -71,7 +74,7 @@ Three domain patterns are used to further organize services:
 
 ### Shared Networks
 
-[![Which services join each Docker network](./docs/networks.svg)](./docs/networks.svg)
+[![Which services join each Docker network](./docs/networks.svg)](https://gizmo385.github.io/alpenglow/#networks)
 
 Each box is a Docker network, and a service inside a box is on that network.
 Small networks are drawn as lines. Regenerate it with `uv run docs/diagram/networks.py`.

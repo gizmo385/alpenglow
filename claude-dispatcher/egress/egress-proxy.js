@@ -35,6 +35,14 @@
 // is refused. The job can't reach api.anthropic.com any other way: it isn't
 // on the CONNECT allowlist.
 //
+// With MODEL_GATEWAY=litellm, MODEL_UPSTREAM is a LiteLLM proxy that turns
+// those calls into another provider's (app/dispatcher/gateway.py) and
+// MODEL_TOKEN is a LiteLLM key. Each call then carries the run's id as
+// x-litellm-session-id, and the agent's name as a tag, so the dispatcher can
+// read what the run cost from LiteLLM's spend logs. Any x-litellm-* header the
+// job sent is dropped first, whichever the upstream, so a job can't name
+// another run, or ask LiteLLM for anything else.
+//
 // With APPROVED_FILE set (a session agent), it also allows the exact hosts
 // listed in that file, one per line: sites someone approved on a run's page
 // for the conversation that's running now. The dispatcher writes the file
@@ -87,6 +95,9 @@ const MODEL_TOKEN = process.env.MODEL_TOKEN || "";
 const RUN_TOKEN_KEY = process.env.RUN_TOKEN_KEY || "";
 const MODEL_UPSTREAM = new URL(process.env.MODEL_UPSTREAM || "https://api.anthropic.com");
 const MODEL_PREFIX = "/anthropic";
+const MODEL_GATEWAY = process.env.MODEL_GATEWAY || "";
+// gateway.py SESSION_PREFIX: how a run is named in LiteLLM's spend logs.
+const GATEWAY_SESSION_PREFIX = "alpenglow-run-";
 // Headers not passed on to the model API: hop-by-hop ones, Host, and every
 // way of presenting a credential, since we add the real one.
 const MODEL_DROP = new Set([
@@ -406,13 +417,22 @@ function modelPath(req) {
   return path + url.search;
 }
 
-function modelHeaders(incoming) {
+function modelHeaders(incoming, run = "", gateway = MODEL_GATEWAY, profile = PROFILE) {
   const headers = {};
   for (const [name, value] of Object.entries(incoming)) {
-    if (!MODEL_DROP.has(name) && !name.startsWith("x-forwarded")) headers[name] = value;
+    if (!MODEL_DROP.has(name) && !name.startsWith("x-forwarded") && !name.startsWith("x-litellm-")) {
+      headers[name] = value;
+    }
   }
   headers.host = MODEL_UPSTREAM.host;
   headers.authorization = `Bearer ${MODEL_TOKEN}`;
+  if (gateway === "litellm" && run) {
+    // Both, since LiteLLM takes a trace id over a session id, and either
+    // over the session id Claude Code sends.
+    headers["x-litellm-session-id"] = GATEWAY_SESSION_PREFIX + run;
+    headers["x-litellm-trace-id"] = GATEWAY_SESSION_PREFIX + run;
+    if (profile) headers["x-litellm-tags"] = `agent:${profile}`;
+  }
   return headers;
 }
 
@@ -432,7 +452,7 @@ function relayModel(path, req, res) {
       port: MODEL_UPSTREAM.port || undefined,
       path,
       method: req.method,
-      headers: modelHeaders(req.headers),
+      headers: modelHeaders(req.headers, run),
     },
     (up) => {
       const headers = { ...up.headers };

@@ -519,6 +519,8 @@ export interface AgentRun {
   finishedAt: string | null;
   turns: number | null;
   costUsd: number | null;
+  costBasis?: "api" | "estimate" | "subscription" | "local" | "mixed" | "unknown" | null;
+  totalTokens?: number | null;
   verdict: string | null;
   /** The repo snapshot it read, "owner/name@commit". */
   repo?: string | null;
@@ -642,6 +644,7 @@ export interface SessionSince {
 
 export interface AgentSession {
   session: {
+    provider?: "anthropic" | "litellm";
     id: string;
     profile: string;
     requestedBy: string | null;
@@ -753,10 +756,12 @@ export interface RepoPullResult {
 }
 
 export interface AgentInfo {
+  provider?: "anthropic" | "litellm";
+  backgroundModel?: string | null;
   name: string;
   description: string;
   tools: string[];
-  /** Hosts its egress proxy allows, api.anthropic.com included. */
+  /** Hosts its egress proxy allows, including the direct Anthropic API when used. */
   egress: string[];
   model: string | null;
   runtime: string | null;
@@ -797,7 +802,7 @@ export interface AgentInfo {
     };
   };
   /** The last seven days, today included. */
-  week: { runs: number; failed: number; costUsd: number };
+  week: { runs: number; failed: number; costUsd: number | null; estimateUsd?: number | null };
   runsToday: number;
   lastRun: AgentRun | null;
 }
@@ -1004,6 +1009,8 @@ export interface BrokerGrant {
 
 /** The form's values; the backend writes them into agent.yaml. */
 export interface AgentSpec {
+  provider: "anthropic" | "litellm";
+  backgroundModel: string | null;
   description: string;
   model: string | null;
   models: string[];
@@ -1035,6 +1042,8 @@ export interface CatalogueBroker {
 }
 
 export interface AgentCatalogue {
+  litellmModels?: string[];
+  litellmError?: string;
   builtinTools: string[];
   sendingTools: string[];
   models: string[];

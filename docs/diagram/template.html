@@ -3,119 +3,434 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Alpenglow Service Map</title>
+<title>Alpenglow Server Diagrams</title>
 <style>
 :root {
   color-scheme: dark;
-  --bg: #0e0d11; --panel: #131116; --ink: #e9e6ee; --muted: #9a94a3; --line: #34303b;
+  --bg: #0e0d11; --panel: #131116; --ink: #e9e6ee; --muted: #9a94a3; --line: #34303b; --accent: #5b9be0;
 }
 body { margin: 0; background: var(--bg); color: var(--ink); font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Helvetica, Arial, sans-serif; }
 main { max-width: 1640px; margin: 0 auto; padding-block: 22px 40px; padding-inline: 16px; display: grid; gap: 14px; }
+header { display: flex; flex-wrap: wrap; align-items: end; gap: 10px 28px; border-bottom: 1px solid var(--line); }
+h1 { font-size: 20px; font-weight: 600; margin: 0 0 10px; }
+.tabs { display: flex; gap: 2px; overflow-x: auto; scrollbar-width: none; }
+.tab { flex: none; }
+.tab { position: relative; padding: 9px 14px 11px; cursor: pointer; border: 0; background: none; color: var(--muted);
+  font: 500 14px/1 inherit; font-family: inherit; border-radius: 8px 8px 0 0; }
+.tab:hover { color: var(--ink); background: var(--panel); }
+.tab[aria-selected="true"] { color: var(--ink); }
+.tab::after { content: ""; position: absolute; inset: auto 10px -1px; height: 2px; border-radius: 2px; background: var(--accent);
+  transform: scaleX(0); transition: transform .2s ease; }
+.tab[aria-selected="true"]::after { transform: scaleX(1); }
+.tab:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+
+.panel { display: grid; gap: 14px; animation: rise .25s ease; }
+.panel[hidden] { display: none; }
+@keyframes rise { from { opacity: 0; transform: translateY(4px); } }
+.lede { margin: 0; font-size: 14px; color: var(--muted); max-width: 80ch; line-height: 1.45; }
 .bar { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 18px; }
-h1 { font-size: 20px; font-weight: 600; margin: 0; }
 .chips { display: flex; flex-wrap: wrap; gap: 6px; }
 .chip { display: inline-flex; align-items: center; gap: 7px; padding: 6px 11px; border-radius: 999px; cursor: pointer;
   font: 500 13px/1 inherit; font-family: inherit; color: var(--ink); background: var(--panel); border: 1px solid var(--line); }
 .chip::before { content: ""; width: 9px; height: 9px; border-radius: 50%; background: var(--c); }
 .chip .n { color: var(--muted); font-variant-numeric: tabular-nums; }
+.chip .n:empty { display: none; }
 .chip:hover { border-color: var(--c); }
 .chip[aria-pressed="true"] { border-color: var(--c); background: color-mix(in srgb, var(--c) 18%, var(--panel)); }
 .chip:focus-visible { outline: 2px solid var(--c); outline-offset: 2px; }
-.status { font-size: 13px; color: var(--muted); min-height: 1.2em; }
+.player { display: flex; align-items: center; gap: 6px; }
+.player[hidden] { display: none; }
+.btn { display: inline-flex; align-items: center; justify-content: center; gap: 6px; min-width: 32px; height: 30px; padding: 0 10px;
+  border-radius: 8px; cursor: pointer; font: 500 13px/1 inherit; font-family: inherit; color: var(--ink);
+  background: var(--panel); border: 1px solid var(--line); }
+.btn:hover:not(:disabled) { border-color: var(--muted); }
+.btn:disabled { opacity: .4; cursor: default; }
+.btn:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.btn.play { min-width: 78px; }
+.dots { display: flex; gap: 5px; margin-left: 4px; }
+.dot { width: 9px; height: 9px; padding: 0; border-radius: 50%; border: 1px solid var(--muted); background: none; cursor: pointer; }
+.dot[aria-current="step"] { background: var(--c, var(--ink)); border-color: var(--c, var(--ink)); }
+.dot:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.status { font-size: 13px; color: var(--muted); min-height: 1.2em; line-height: 1.4; }
 .status b { color: var(--ink); font-weight: 600; }
+.status .num { display: inline-block; min-width: 18px; height: 18px; margin-right: 6px; border-radius: 50%; text-align: center;
+  font: 700 11px/16px inherit; font-family: inherit; color: var(--c); border: 1px solid var(--c); }
 .frame { overflow-x: auto; border-radius: 12px; }
 .frame svg { display: block; width: 100%; min-width: 1000px; height: auto; }
+.frame .msg { padding: 40px; text-align: center; color: var(--muted); background: var(--panel); border-radius: 12px; }
+.frame .msg a { color: var(--accent); }
 
-.el { transition: opacity .15s ease; }
+.el { transition: opacity .2s ease; }
 svg.dim .el { opacity: .12; }
 svg.dim .el.on { opacity: 1; }
-.svc, .backend { cursor: pointer; outline: none; }
-.svc:focus-visible > rect, .backend:focus-visible > rect { stroke-width: 3; }
-@media (prefers-reduced-motion: reduce) { .el { transition: none; } }
+.svc, .backend, .card, .badge, .zone-hit { cursor: pointer; outline: none; }
+.svc:focus-visible > rect, .backend:focus-visible > rect, .card:focus-visible rect, .badge:focus-visible > rect { stroke-width: 3; }
+.flow path { fill: none; stroke-linecap: round; stroke-dasharray: 0 16; animation: flow .8s linear infinite; pointer-events: none; }
+@keyframes flow { to { stroke-dashoffset: -16; } }
+@media (prefers-reduced-motion: reduce) {
+  .el, .tab::after { transition: none; }
+  .panel { animation: none; }
+  .flow { display: none; }
+}
 </style>
 </head>
 <body>
 <main>
-  <div class="bar">
-    <h1>Alpenglow Service Map</h1>
-    <div class="chips" role="group" aria-label="Highlight">
+  <header>
+    <h1>Alpenglow</h1>
+    <nav class="tabs" role="tablist" aria-label="Diagrams">
+      <button class="tab" role="tab" id="tab-map" aria-controls="map" data-tab="map">Service map</button>
+      <button class="tab" role="tab" id="tab-traffic" aria-controls="traffic" data-tab="traffic">Traffic</button>
+      <button class="tab" role="tab" id="tab-networks" aria-controls="networks" data-tab="networks">Networks</button>
+      <button class="tab" role="tab" id="tab-agents" aria-controls="agents" data-tab="agents">Agent jobs</button>
+    </nav>
+  </header>
+
+  <section class="panel" id="map" role="tabpanel" aria-labelledby="tab-map" hidden>
+    <p class="lede">Every service in the repo, the shared services it leans on, and where backups go.</p>
+    <div class="bar">
+      <div class="chips" role="group" aria-label="Highlight">
 {{CHIPS}}
+      </div>
     </div>
-  </div>
-  <div class="status" id="status" aria-live="polite">Hover or tap a service to trace its connections.</div>
-  <div class="frame">
+    <div class="status" aria-live="polite">Hover or tap a service to trace its connections.</div>
+    <div class="frame">
 {{SVG}}
-  </div>
+    </div>
+  </section>
+
+  <section class="panel" id="traffic" role="tabpanel" aria-labelledby="tab-traffic" hidden data-src="traffic.svg">
+    <p class="lede">How a request reaches a site, from the internet or from a device on the tailnet. Pick a route, then play it or step through it.</p>
+    <div class="bar"><div class="chips" role="group" aria-label="Route"></div><div class="player" hidden></div></div>
+    <div class="status" aria-live="polite">Pick a route to follow a request in.</div>
+    <div class="frame"></div>
+  </section>
+
+  <section class="panel" id="networks" role="tabpanel" aria-labelledby="tab-networks" hidden data-src="networks.svg">
+    <p class="lede">Which Docker networks each service joins. Big shared networks are zones, so a service sits inside every zone it's on; small ones are lines between their members.</p>
+    <div class="bar"><div class="chips" role="group" aria-label="Network"></div></div>
+    <div class="status" aria-live="polite">Hover or tap a service to see its networks, or a network to see who's on it.</div>
+    <div class="frame"></div>
+  </section>
+
+  <section class="panel" id="agents" role="tabpanel" aria-labelledby="tab-agents" hidden data-src="agents.svg">
+    <p class="lede">How a Claude agent job is contained: a rootless Docker daemon, its own internal network, and a way out only through its egress proxy.</p>
+    <div class="bar"><div class="chips" role="group" aria-label="Walkthrough"></div><div class="player" hidden></div></div>
+    <div class="status" aria-live="polite">Play a run to follow it from the trigger to the internet.</div>
+    <div class="frame"></div>
+  </section>
 </main>
 
 <script>
 (() => {
-  const svg = document.querySelector('.frame svg');
-  const els = [...svg.querySelectorAll('.el')];
-  const chips = [...document.querySelectorAll('.chip')];
-  const status = document.getElementById('status');
-  const names = Object.fromEntries(chips.map(c => [c.dataset.f, c.dataset.name]));
-  const hint = status.textContent;
-  let pinned = null;   // { kind: 'filter' | 'svc', value }
+  const NS = 'http://www.w3.org/2000/svg';
+  const motion = !matchMedia('(prefers-reduced-motion: reduce)').matches;
+  const tokens = e => (e.dataset.on || '').split(' ').filter(Boolean);
+  const esc = s => String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 
-  const services = [...svg.querySelectorAll('.svc')];
-  chips.forEach(c => {
-    const n = services.filter(s => s.classList.contains('t-' + c.dataset.f)).length;
-    c.querySelector('.n').textContent = c.dataset.f === 'backup' ? '' : n;
-  });
-
-  function show(sel) {
-    if (!sel) {
-      svg.classList.remove('dim');
-      els.forEach(e => e.classList.remove('on'));
-      status.textContent = hint;
-      return;
+  // Moving dots along the lit lines, in a layer on top that's rebuilt on every change
+  function flow(svg, paths) {
+    svg.querySelector(':scope > g.flow')?.remove();
+    if (!motion || !paths.length) return;
+    const layer = document.createElementNS(NS, 'g');
+    layer.setAttribute('class', 'flow');
+    for (const p of paths) {
+      const stroke = p.getAttribute('stroke');
+      if (!stroke || stroke === '#131116' || stroke === 'none') continue;   // skip the dark outlines under lines
+      const c = document.createElementNS(NS, 'path');
+      c.setAttribute('d', p.getAttribute('d'));
+      c.setAttribute('stroke', '#fff');
+      c.setAttribute('stroke-opacity', '.85');
+      c.setAttribute('stroke-width', String(+(p.getAttribute('stroke-width') || 1.6) + 1.4));
+      layer.appendChild(c);
     }
-    let match;
-    if (sel.kind === 'filter') {
-      match = e => e.classList.contains('t-' + sel.value);
-      const n = services.filter(match).length;
-      status.innerHTML = `<b>${names[sel.value]}</b> · ${n} service${n === 1 ? '' : 's'}`;
-    } else {
-      const node = svg.querySelector(`[data-svc="${CSS.escape(sel.value)}"][data-label]`);
-      const deps = (node?.dataset.deps || '').split(' ').filter(Boolean);
-      const peers = (node?.dataset.peers || '').split(' ').filter(Boolean);
-      const peerLabels = peers.map(p => svg.querySelector(`.svc[data-svc="${CSS.escape(p)}"]`)?.dataset.label || p);
-      match = e => e.dataset.svc ? e.dataset.svc === sel.value || (e.classList.contains('svc') && peers.includes(e.dataset.svc))
-        : (e.dataset.users || '').split(' ').includes(sel.value)
-          || (e.classList.contains('backend') && deps.includes(e.dataset.deps));
-      const label = node?.dataset.label || sel.value;
-      status.innerHTML = `<b>${label}</b> · ${deps.length ? deps.map(d => names[d] || d).join(', ') : 'no shared services'}${peerLabels.length ? ' · talks to ' + peerLabels.join(', ') : ''}`;
-    }
-    svg.classList.add('dim');
-    els.forEach(e => e.classList.toggle('on', match(e)));
+    svg.appendChild(layer);
   }
 
-  function setPinned(sel) {
-    const same = pinned && sel && pinned.kind === sel.kind && pinned.value === sel.value;
-    pinned = same ? null : sel;
-    chips.forEach(c => c.setAttribute('aria-pressed', String(pinned?.kind === 'filter' && pinned.value === c.dataset.f)));
-    show(pinned);
-  }
-
-  chips.forEach(c => c.addEventListener('click', () => setPinned({ kind: 'filter', value: c.dataset.f })));
-
-  const targets = [
-    ...services.map(s => [s, { kind: 'svc', value: s.dataset.svc }]),
-    ...[...svg.querySelectorAll('.backend')].map(b => [b, { kind: 'filter', value: b.dataset.deps }]),
-  ];
-  targets.forEach(([node, sel]) => {
+  // The interactive target pattern every tab shares: hover/focus previews, click/Enter pins
+  function target(node, label, preview, pin, unpreview) {
     node.setAttribute('tabindex', '0');
     node.setAttribute('role', 'button');
-    node.setAttribute('aria-label', sel.kind === 'svc' ? `Trace ${node.dataset.label}` : `Highlight ${names[sel.value]}`);
-    node.addEventListener('mouseenter', () => show(sel));
-    node.addEventListener('mouseleave', () => show(pinned));
-    node.addEventListener('focus', () => show(sel));
-    node.addEventListener('blur', () => show(pinned));
-    node.addEventListener('click', () => setPinned(sel));
-    node.addEventListener('keydown', e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); setPinned(sel); } });
+    node.setAttribute('aria-label', label);
+    node.addEventListener('mouseenter', preview);
+    node.addEventListener('mouseleave', unpreview);
+    node.addEventListener('focus', preview);
+    node.addEventListener('blur', unpreview);
+    node.addEventListener('click', pin);
+    node.addEventListener('keydown', e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); pin(); } });
+  }
+
+  const controllers = {};
+
+  // ── Service map: drawn into the page by generate.py ──────────────────────
+  controllers.map = (panel) => {
+    const svg = panel.querySelector('.frame svg');
+    const els = [...svg.querySelectorAll('.el')];
+    const chips = [...panel.querySelectorAll('.chip')];
+    const status = panel.querySelector('.status');
+    const names = Object.fromEntries(chips.map(c => [c.dataset.f, c.dataset.name]));
+    const hint = status.textContent;
+    let pinned = null;   // { kind: 'filter' | 'svc', value }
+
+    const services = [...svg.querySelectorAll('.svc')];
+    chips.forEach(c => {
+      const n = services.filter(s => s.classList.contains('t-' + c.dataset.f)).length;
+      c.querySelector('.n').textContent = c.dataset.f === 'backup' ? '' : n;
+    });
+
+    function show(sel) {
+      if (!sel) {
+        svg.classList.remove('dim');
+        els.forEach(e => e.classList.remove('on'));
+        status.textContent = hint;
+        flow(svg, []);
+        return;
+      }
+      let match;
+      if (sel.kind === 'filter') {
+        match = e => e.classList.contains('t-' + sel.value);
+        const n = services.filter(match).length;
+        status.innerHTML = `<b>${names[sel.value]}</b> · ${n} service${n === 1 ? '' : 's'}`;
+      } else {
+        const node = svg.querySelector(`[data-svc="${CSS.escape(sel.value)}"][data-label]`);
+        const deps = (node?.dataset.deps || '').split(' ').filter(Boolean);
+        const peers = (node?.dataset.peers || '').split(' ').filter(Boolean);
+        const peerLabels = peers.map(p => svg.querySelector(`.svc[data-svc="${CSS.escape(p)}"]`)?.dataset.label || p);
+        match = e => e.dataset.svc ? e.dataset.svc === sel.value || (e.classList.contains('svc') && peers.includes(e.dataset.svc))
+          : (e.dataset.users || '').split(' ').includes(sel.value)
+            || (e.classList.contains('backend') && deps.includes(e.dataset.deps));
+        const label = node?.dataset.label || sel.value;
+        status.innerHTML = `<b>${label}</b> · ${deps.length ? deps.map(d => names[d] || d).join(', ') : 'no shared services'}${peerLabels.length ? ' · talks to ' + peerLabels.join(', ') : ''}`;
+      }
+      svg.classList.add('dim');
+      els.forEach(e => e.classList.toggle('on', match(e)));
+      flow(svg, els.filter(e => e.classList.contains('on')).flatMap(e => [...e.querySelectorAll('path')]));
+    }
+
+    function setPinned(sel) {
+      const same = pinned && sel && pinned.kind === sel.kind && pinned.value === sel.value;
+      pinned = same ? null : sel;
+      chips.forEach(c => c.setAttribute('aria-pressed', String(pinned?.kind === 'filter' && pinned.value === c.dataset.f)));
+      show(pinned);
+    }
+
+    chips.forEach(c => c.addEventListener('click', () => setPinned({ kind: 'filter', value: c.dataset.f })));
+    services.forEach(s => {
+      const sel = { kind: 'svc', value: s.dataset.svc };
+      target(s, `Trace ${s.dataset.label}`, () => show(sel), () => setPinned(sel), () => show(pinned));
+    });
+    svg.querySelectorAll('.backend').forEach(b => {
+      const sel = { kind: 'filter', value: b.dataset.deps };
+      target(b, `Highlight ${names[sel.value]}`, () => show(sel), () => setPinned(sel), () => show(pinned));
+    });
+    return { reset: () => setPinned(null) };
+  };
+
+  // ── The other diagrams: fetched SVGs whose groups carry data-on / data-step / data-chip ──
+  // data-on    the tokens a group lights up for (a network, or a step such as "public:3")
+  // data-step  marks the group holding a step's lines, with data-caption saying what happens
+  // data-chip  makes a filter button (data-chip-label, data-chip-color)
+  function diagram(panel, svg) {
+    const els = [...svg.querySelectorAll('.el')];
+    const chipBox = panel.querySelector('.chips');
+    const status = panel.querySelector('.status');
+    const player = panel.querySelector('.player');
+    const hint = status.textContent;
+    // Zones' badges first, then the lines, whatever order they're drawn in
+    const chipDefs = [...svg.querySelectorAll('.badge[data-chip]'), ...svg.querySelectorAll('[data-chip]:not(.badge)')].map(e => ({
+      key: e.dataset.chip, label: e.dataset.chipLabel, color: e.dataset.chipColor, owner: e.dataset.owner }));
+    const steps = {};   // route → [{ n, caption, color }]
+    for (const e of svg.querySelectorAll('[data-step]')) {
+      const [route, n] = e.dataset.step.split(':');
+      (steps[route] ||= []).push({ n: +n, caption: e.dataset.caption, el: e });
+    }
+    Object.values(steps).forEach(list => list.sort((a, b) => a.n - b.n));
+    const touring = Object.keys(steps).length > 0;
+    const cards = els.filter(e => e.classList.contains('card'));
+
+    let pinned = null;   // { kind: 'chip', key } | { kind: 'card', el } | { kind: 'step', route, i }
+    let timer = null;
+
+    function light(match, flowMatch = match) {
+      svg.classList.add('dim');
+      els.forEach(e => e.classList.toggle('on', match(e)));
+      flow(svg, els.filter(e => flowMatch(e) && (e.dataset.step || e.classList.contains('link')))
+        .flatMap(e => [...e.querySelectorAll('path')]));
+    }
+
+    function show(sel) {
+      if (!sel) {
+        svg.classList.remove('dim');
+        els.forEach(e => e.classList.remove('on'));
+        flow(svg, []);
+        status.textContent = hint;
+        return;
+      }
+      const chip = sel.kind === 'chip' ? chipDefs.find(c => c.key === sel.key) : null;
+      if (sel.kind === 'chip' && steps[sel.key]) {               // a whole route
+        light(e => tokens(e).some(t => t.startsWith(sel.key + ':')));
+        status.innerHTML = `<b>${esc(chip.label)}</b> · ${steps[sel.key].length} steps. Press Play, or use the arrows to go one step at a time.`;
+      } else if (sel.kind === 'chip') {                           // a network and its members
+        light(e => tokens(e).includes(sel.key));
+        const n = cards.filter(c => tokens(c).includes(sel.key)).length;
+        status.innerHTML = `<b>${esc(chip.label)}</b>${chip.owner ? ' · run by ' + esc(chip.owner) : ''} · ${n} service${n === 1 ? '' : 's'} on it`;
+      } else if (sel.kind === 'card') {                           // one service and the networks it's on
+        const mine = tokens(sel.el);
+        light(e => e === sel.el || (!e.classList.contains('card') && tokens(e).some(t => mine.includes(t))));
+        const nets = (sel.el.dataset.nets || '').split(' ').filter(Boolean);
+        status.innerHTML = `<b>${esc(sel.el.dataset.label)}</b> · ${nets.length ? 'on ' + nets.map(esc).join(', ') : 'on no shared network'}`;
+      } else {                                                    // one step of a route
+        const s = steps[sel.route][sel.i];
+        const tok = `${sel.route}:${s.n}`;
+        light(e => tokens(e).includes(tok));
+        const color = chipDefs.find(c => c.key === sel.route)?.color || '#e9e6ee';
+        status.innerHTML = `<span class="num" style="--c:${color}">${s.n}</span><b>Step ${s.n} of ${steps[sel.route].length}</b> · ${esc(s.caption)}`;
+      }
+    }
+
+    function syncControls() {
+      const route = pinned?.route || (pinned?.kind === 'chip' && steps[pinned.key] ? pinned.key : null);
+      chipBox.querySelectorAll('.chip').forEach(c =>
+        c.setAttribute('aria-pressed', String(pinned?.kind === 'chip' ? pinned.key === c.dataset.f : route === c.dataset.f)));
+      if (!touring) return;
+      const r = route || Object.keys(steps)[0];
+      const i = pinned?.kind === 'step' ? pinned.i : -1;
+      const color = chipDefs.find(c => c.key === r)?.color;
+      player.querySelector('.prev').disabled = i <= 0;
+      player.querySelector('.next').disabled = i >= steps[r].length - 1;
+      const play = player.querySelector('.play');
+      play.textContent = timer ? '❚❚ Pause' : '▶ Play';
+      play.setAttribute('aria-label', timer ? 'Pause' : 'Play');
+      const dots = player.querySelector('.dots');
+      if (dots.dataset.route !== r) {
+        dots.dataset.route = r;
+        dots.innerHTML = steps[r].map((s, k) => `<button class="dot" data-i="${k}" aria-label="Step ${s.n}"></button>`).join('');
+        dots.querySelectorAll('.dot').forEach(d => d.addEventListener('click', () => { stop(); setPinned({ kind: 'step', route: r, i: +d.dataset.i }); }));
+      }
+      dots.style.setProperty('--c', color);
+      dots.querySelectorAll('.dot').forEach((d, k) => k === i ? d.setAttribute('aria-current', 'step') : d.removeAttribute('aria-current'));
+    }
+
+    function setPinned(sel, toggle = false) {
+      const same = toggle && pinned && sel && pinned.kind === sel.kind && pinned.key === sel.key && pinned.el === sel.el;
+      pinned = same ? null : sel;
+      show(pinned);
+      syncControls();
+    }
+
+    // Walkthrough controls
+    const currentRoute = () => pinned?.route || (pinned?.kind === 'chip' && steps[pinned.key] ? pinned.key : Object.keys(steps)[0]);
+    function go(delta) {
+      const r = currentRoute();
+      const i = pinned?.kind === 'step' ? pinned.i + delta : (delta > 0 ? 0 : -1);
+      if (i < 0) return setPinned({ kind: 'chip', key: r });
+      if (i >= steps[r].length) return false;
+      setPinned({ kind: 'step', route: r, i });
+      return true;
+    }
+    function stop() { clearInterval(timer); timer = null; syncControls(); }
+    function play() {
+      if (timer) return stop();
+      const r = currentRoute();
+      if (pinned?.kind !== 'step' || pinned.i >= steps[r].length - 1) setPinned({ kind: 'step', route: r, i: 0 });
+      timer = setInterval(() => {
+        if (!go(1)) { stop(); setPinned({ kind: 'chip', key: currentRoute() }); }
+      }, 2800);
+      syncControls();
+    }
+    if (touring) {
+      player.hidden = false;
+      player.innerHTML = '<button class="btn prev" aria-label="Previous step">◀</button>'
+        + '<button class="btn play">▶ Play</button>'
+        + '<button class="btn next" aria-label="Next step">▶</button><div class="dots" role="group" aria-label="Steps"></div>';
+      player.querySelector('.prev').addEventListener('click', () => { stop(); go(-1); });
+      player.querySelector('.next').addEventListener('click', () => { stop(); go(1); });
+      player.querySelector('.play').addEventListener('click', play);
+    }
+
+    // Chips
+    for (const c of chipDefs) {
+      const b = document.createElement('button');
+      b.className = 'chip';
+      b.dataset.f = c.key;
+      b.style.setProperty('--c', c.color);
+      b.setAttribute('aria-pressed', 'false');
+      const n = steps[c.key] ? '' : cards.filter(e => tokens(e).includes(c.key)).length;
+      b.innerHTML = `${esc(c.label)} <span class="n">${n}</span>`;
+      b.addEventListener('click', () => { stop(); setPinned({ kind: 'chip', key: c.key }, true); });
+      b.addEventListener('mouseenter', () => { if (!timer) show({ kind: 'chip', key: c.key }); });
+      b.addEventListener('mouseleave', () => { if (!timer) show(pinned); });
+      chipBox.appendChild(b);
+    }
+
+    // Services (networks) and network badges are hover targets too
+    cards.forEach(c => target(c, `Show the networks ${c.dataset.label} is on`,
+      () => show({ kind: 'card', el: c }), () => setPinned({ kind: 'card', el: c }, true), () => show(pinned)));
+    svg.querySelectorAll('.badge[data-chip]').forEach(b => target(b, `Show who's on ${b.dataset.chip}`,
+      () => show({ kind: 'chip', key: b.dataset.chip }), () => setPinned({ kind: 'chip', key: b.dataset.chip }, true), () => show(pinned)));
+    // Steps: hover a numbered line to see that step
+    for (const [route, list] of Object.entries(steps)) {
+      list.forEach((s, i) => target(s.el, `Step ${s.n}: ${s.caption}`,
+        () => { if (!timer) show({ kind: 'step', route, i }); },
+        () => { stop(); setPinned({ kind: 'step', route, i }); },
+        () => { if (!timer) show(pinned); }));
+    }
+    panel.addEventListener('keydown', e => {
+      if (!touring || e.target.closest('.chip, .btn')) return;
+      if (e.key === 'ArrowRight') { stop(); go(1); }
+      if (e.key === 'ArrowLeft') { stop(); go(-1); }
+    });
+    if (touring) syncControls();
+    return { reset: () => { stop(); setPinned(null); }, pause: stop };
+  }
+
+  // Fetch a diagram's SVG and put it in the page. Marker ids get a prefix, since the
+  // diagrams all name their arrowheads the same way and a hidden tab's defs don't draw.
+  async function load(panel) {
+    const frame = panel.querySelector('.frame');
+    try {
+      const res = await fetch(panel.dataset.src);
+      if (!res.ok) throw new Error(res.status);
+      const text = (await res.text()).replaceAll('id="ah-', `id="${panel.id}-ah-`).replaceAll('url(#ah-', `url(#${panel.id}-ah-`);
+      frame.innerHTML = text;
+      return diagram(panel, frame.querySelector('svg'));
+    } catch (err) {
+      frame.innerHTML = `<div class="msg">This diagram couldn't be loaded here. <a href="${panel.dataset.src}">Open ${panel.dataset.src}</a></div>`;
+      return null;
+    }
+  }
+
+  // ── Tabs ─────────────────────────────────────────────────────────────────
+  const tabs = [...document.querySelectorAll('.tab')];
+  const loaded = {};
+  async function select(id, focus = false) {
+    if (!tabs.some(t => t.dataset.tab === id)) id = 'map';
+    for (const t of tabs) {
+      const on = t.dataset.tab === id;
+      t.setAttribute('aria-selected', String(on));
+      t.tabIndex = on ? 0 : -1;
+      document.getElementById(t.dataset.tab).hidden = !on;
+      if (!on) loaded[t.dataset.tab]?.then?.(c => c?.pause?.());
+    }
+    if (focus) tabs.find(t => t.dataset.tab === id).focus();
+    if (location.hash.slice(1) !== id) history.replaceState(null, '', id === 'map' ? location.pathname : '#' + id);
+    const panel = document.getElementById(id);
+    loaded[id] ||= id === 'map' ? Promise.resolve(controllers.map(panel)) : load(panel);
+  }
+  tabs.forEach((t, i) => {
+    t.addEventListener('click', () => select(t.dataset.tab));
+    t.addEventListener('keydown', e => {
+      const d = { ArrowRight: 1, ArrowLeft: -1 }[e.key];
+      if (d) select(tabs[(i + d + tabs.length) % tabs.length].dataset.tab, true);
+    });
   });
-  document.addEventListener('keydown', e => { if (e.key === 'Escape') setPinned(null); });
+  window.addEventListener('hashchange', () => select(location.hash.slice(1)));
+  document.addEventListener('keydown', e => {
+    if (e.key !== 'Escape') return;
+    const id = tabs.find(t => t.getAttribute('aria-selected') === 'true').dataset.tab;
+    loaded[id]?.then(c => c?.reset());
+  });
+  select(location.hash.slice(1) || 'map');
 })();
 </script>
 </body>

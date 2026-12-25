@@ -159,3 +159,22 @@ export function duration(secs: number): string {
 export function cost(usd: number | null | undefined): string {
   return usd == null ? "—" : `$${usd.toFixed(2)}`;
 }
+
+export function runCost(run: AgentRun): string {
+  if (run.costUsd == null) {
+    return run.costBasis === "unknown" ? "Cost unknown" : run.costBasis ?? "—";
+  }
+  const label = run.costBasis === "mixed" ? "API portion" : run.costBasis === "api" ? "API" : "estimate";
+  return `${cost(run.costUsd)} ${label}`;
+}
+
+export function costSummary(entries: { costUsd: number | null; estimateUsd?: number | null }[]): string {
+  const parts = [];
+  for (const key of ["costUsd", "estimateUsd"] as const) {
+    if (entries.some((e) => e[key] != null)) {
+      const total = entries.reduce((sum, e) => sum + (e[key] ?? 0), 0);
+      parts.push(`${cost(total)} ${key === "costUsd" ? "API" : "estimate"}`);
+    }
+  }
+  return parts.join(" · ") || "—";
+}

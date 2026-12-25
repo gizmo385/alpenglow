@@ -60,8 +60,16 @@ def draw():
     rect(jx0, 180, jx1 - jx0, box_b - 180, C["docker"], C["docker_fill"], rx=12, dash="8 5")
     text(jx1 - 18, box_b - 10, "Job Docker daemon (rootless, claude-jobs user)", 15, C["muted"], anchor="end")
 
+    # Every part is a tagged group, so the page's Agents tab can walk through one run:
+    # `on` says which steps light it up, a `step` group holds that step's lines.
+    J = lambda *n: [f"run:{i}" for i in n]  # noqa: E731
+    el = g.el
+    with el(chip="run", chip_label="One agent run", chip_color=C["caddy"]):
+        pass
+
     # Outside
-    box(cx - 80, 24, 160, 46, "Internet", C["pub"], 16, C["bg"], color=C["pub"])
+    with el(on=J(5)):
+        box(cx - 80, 24, 160, 46, "Internet", C["pub"], 16, C["bg"], color=C["pub"])
 
     # Main daemon: the dispatcher and its neighbours
     L, R = 64, 252
@@ -70,11 +78,14 @@ def draw():
     names = {"vikunja": "Vikunja", "dashboard": "Dashboard", "discord": "Discord Bot", "postgres": "Postgres",
              "signoz": "SigNoz", "docker-proxy": "Docker Proxy", "dispatcher": "Claude Dispatcher",
              "brokers": "Credential Brokers"}
+    steps = {"vikunja": J(1), "dashboard": J(1), "discord": J(1), "postgres": J(2), "signoz": J(7),
+             "docker-proxy": J(7), "dispatcher": J(1, 2, 3), "brokers": J(6, 7)}
     colours = {"postgres": PG, "signoz": SIGNOZ, "dispatcher": C["caddy"]}
     for key, (x, y) in pos.items():
         col = colours.get(key, C["card_line"])
-        box(x, y, CARD_W, CARD_H, names[key], col, 13, color=colours.get(key, C["ink"]) if key != "dispatcher"
-            else C["ink"], weight=600 if key == "dispatcher" else 500)
+        with el(on=steps[key]):
+            box(x, y, CARD_W, CARD_H, names[key], col, 13, color=colours.get(key, C["ink"]) if key != "dispatcher"
+                else C["ink"], weight=600 if key == "dispatcher" else 500)
 
     def mid_r(k):
         x, y = pos[k]
@@ -84,43 +95,67 @@ def draw():
         x, y = pos[k]
         return x, y + CARD_H / 2
 
+    def run_step(n, caption):
+        return el(on=J(n), step=f"run:{n}", caption=caption)
+
     # Webhooks and the runs API into the dispatcher
     dx, dy = mid_l("dispatcher")
-    path([mid_r("vikunja"), (dx - 24, mid_r("vikunja")[1]), (dx - 24, dy - 8), (dx, dy - 8)], GREY, 1.4, arrow=True)
-    path([mid_r("dashboard"), (dx, dy)], GREY, 1.4, arrow=True)
-    path([mid_r("discord"), (dx - 24, mid_r("discord")[1]), (dx - 24, dy + 8), (dx, dy + 8)], GREY, 1.4, arrow=True)
+    with run_step(1, "A Vikunja card, the dashboard or the Discord bot asks the dispatcher to run an agent. "
+                     "Vikunja's webhooks must carry its signature."):
+        path([mid_r("vikunja"), (dx - 24, mid_r("vikunja")[1]), (dx - 24, dy - 8), (dx, dy - 8)], GREY, 1.4, arrow=True)
+        path([mid_r("dashboard"), (dx, dy)], GREY, 1.4, arrow=True)
+        path([mid_r("discord"), (dx - 24, mid_r("discord")[1]), (dx - 24, dy + 8), (dx, dy + 8)], GREY, 1.4, arrow=True)
     # The run table
     px, py = pos["dispatcher"]
-    path([(px + 40, py + CARD_H), (px + 40, pos["postgres"][1] + CARD_H / 2), mid_r("postgres")], PG, 1.4, arrow=True)
+    with run_step(2, "The dispatcher records the run in Postgres, which is also where the daily and concurrent "
+                     "job limits are counted."):
+        path([(px + 40, py + CARD_H), (px + 40, pos["postgres"][1] + CARD_H / 2), mid_r("postgres")], PG, 1.4, arrow=True)
     bx, by = pos["brokers"]
-    path([mid_l("brokers"), mid_r("signoz")], SIGNOZ, 1.4, arrow=True)
-    path([(bx + 20, by + CARD_H), (bx + 20, pos["docker-proxy"][1] + CARD_H / 2), mid_r("docker-proxy")], GREY, 1.4, arrow=True)
+    with run_step(7, "The brokers hold the access the job can't be trusted with, such as SigNoz and the Docker API. "
+                     "Anything that changes the server waits for a person's yes."):
+        path([mid_l("brokers"), mid_r("signoz")], SIGNOZ, 1.4, arrow=True)
+        path([(bx + 20, by + CARD_H), (bx + 20, pos["docker-proxy"][1] + CARD_H / 2), mid_r("docker-proxy")], GREY, 1.4, arrow=True)
 
     # The dispatcher drives the job daemon through its rootless socket
     sock_y = py + CARD_H / 2
-    path([(px + CARD_W, sock_y), (jx0 - 2, sock_y)], C["caddy"], 1.6, arrow=True)
-    text((px + CARD_W + jx0) / 2, sock_y - 10, "Docker socket", 11, C["muted"])
+    with run_step(3, "It starts the job on a separate rootless Docker daemon. The dispatcher only has that "
+                     "daemon's socket, never the main one."):
+        path([(px + CARD_W, sock_y), (jx0 - 2, sock_y)], C["caddy"], 1.6, arrow=True)
+        text((px + CARD_W + jx0) / 2, sock_y - 10, "Docker socket", 11, C["muted"])
 
     # The one network with a way out
-    rect(jx0 + 16, band_y, jx1 - jx0 - 32, 36, C["pub"], C["card"], rx=6, sw=1.4)
-    text(jx0 + 32, band_y + 23, "claude-egress-out", 13, C["pub"], anchor="start", weight=600)
-    text(jx1 - 32, band_y + 23, "internet access", 12, C["muted"], anchor="end")
-    path([(cx, band_y), (cx, 72)], C["pub"], 1.6, arrow=True)
+    with el(on=J(5)):
+        rect(jx0 + 16, band_y, jx1 - jx0 - 32, 36, C["pub"], C["card"], rx=6, sw=1.4)
+        text(jx0 + 32, band_y + 23, "claude-egress-out", 13, C["pub"], anchor="start", weight=600)
+        text(jx1 - 32, band_y + 23, "internet access", 12, C["muted"], anchor="end")
 
-    # One lane (internal network) per agent
-    for name, x in zip(LANES, lane_x):
+    # One lane (internal network) per agent. The walkthrough follows the first; the others stay dim,
+    # since an agent's job can't reach another agent's network.
+    for i, (name, x) in enumerate(zip(LANES, lane_x)):
+        first = i == 0
         mx = x + lane_w / 2
-        rect(x, lane_y, lane_w, lane_b - lane_y, C["card_line"], "#111d23", rx=10, sw=1.2)
-        text(x + 12, lane_y + 24, name, 13, C["ink"], anchor="start", weight=600)
-        box(x + 16, proxy_y, lane_w - 32, proxy_h, "Egress proxy", C["caddy"], 13, weight=600)
-        path([(mx, proxy_y), (mx, band_y + 38)], C["pub"], 1.6, arrow=True)
-        box(x + 32, job_y, lane_w - 64, job_h, "Job", C["card_line"], 13)
-        path([(mx, job_y), (mx, proxy_y + proxy_h + 2)], C["caddy"], 1.4, arrow=True)
+        with el(on=J(3, 4, 5, 6) if first else ()):
+            rect(x, lane_y, lane_w, lane_b - lane_y, C["card_line"], "#111d23", rx=10, sw=1.2)
+            text(x + 12, lane_y + 24, name, 13, C["ink"], anchor="start", weight=600)
+        with el(on=J(4, 5, 6) if first else ()):
+            box(x + 16, proxy_y, lane_w - 32, proxy_h, "Egress proxy", C["caddy"], 13, weight=600)
+        with (run_step(5, "The proxy lets HTTPS through only to the agent's allowed hosts, over claude-egress-out, "
+                          "and refuses any LAN, loopback or tailnet address.") if first else el()):
+            path([(mx, proxy_y), (mx, band_y + 38)], C["pub"], 1.6, arrow=True)
+            if first:
+                path([(cx, band_y), (cx, 72)], C["pub"], 1.6, arrow=True)
+        with el(on=J(3, 4) if first else ()):
+            box(x + 32, job_y, lane_w - 64, job_h, "Job", C["card_line"], 13)
+        with (run_step(4, "The job sits on its agent's own internal network, with no route out except its "
+                          "egress proxy. Nothing from the host is mounted.") if first else el()):
+            path([(mx, job_y), (mx, proxy_y + proxy_h + 2)], C["caddy"], 1.4, arrow=True)
 
     # The brokers' socket, which the job daemon mounts into the proxies of agents granted brokers
     sy = by + CARD_H / 2
-    path([(jx0 - 2, sy), (bx + CARD_W + 2, sy)], GREY, 1.4, "5 3", arrow=True)
-    text((bx + CARD_W + jx0) / 2, sy - 10, "Unix socket", 11, C["muted"])
+    with run_step(6, "For an agent granted brokers, its proxy calls them over a Unix socket and adds the "
+                     "agent's key itself, so the job never sees it."):
+        path([(jx0 - 2, sy), (bx + CARD_W + 2, sy)], GREY, 1.4, "5 3", arrow=True)
+        text((bx + CARD_W + jx0) / 2, sy - 10, "Unix socket", 11, C["muted"])
 
     # Key, one row under the two daemons
     kx, ky = 64, box_b + 32

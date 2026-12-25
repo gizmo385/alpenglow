@@ -15,7 +15,7 @@ services:
   # back to SigNoz's own login, drop the four SIGNOZ_USER_ROOT/IDENTN entries;
   # users, dashboards and API keys are untouched.
   signoz-signoz-0:
-    image: signoz/signoz:v0.156.0@sha256:4bcaf7af38b3c33b315bc88917988f90b2601f8e49ef1ff8e541f5f1ffc73fb9
+    image: signoz/signoz:v0.157.2@sha256:9317fbd5fbb253dbba1e0d8335132165b4e6c2de9fc475a2820f3d24b4f66077
     container_name: signoz-signoz-0
     restart: unless-stopped
     # Shared Postgres DSN (SIGNOZ_SQLSTORE_POSTGRES_DSN) and the root user.
@@ -100,7 +100,7 @@ services:
 
   # Telemetry storage (see clickhouse/config-0-0.yaml for the CPU trims).
   signoz-telemetrystore-clickhouse-0-0:
-    image: clickhouse/clickhouse-server:26.12.2@sha256:03f7c05aa9016fdb7abd05305a19a7cbd62d63e63d741f1f0f0899c36933b4d1
+    image: clickhouse/clickhouse-server:26.12.5@sha256:30aaf1793584875cc525690af0bb7c8efe96523fc1346e03a29fd9345e1a292d
     container_name: signoz-telemetrystore-clickhouse-0-0
     restart: unless-stopped
     depends_on:
@@ -150,7 +150,7 @@ services:
       - signoz-network
 
   signoz-telemetrykeeper-clickhousekeeper-0:
-    image: clickhouse/clickhouse-keeper:26.12.2@sha256:130ad032db2b83fe85165b2ee8e7c24e3f991cf05308c53e24b14072f677539e
+    image: clickhouse/clickhouse-keeper:26.12.5@sha256:76f301e51c59e3ec8027f876aa0c7c402a0bbd41eae9c3d696fa22988352e96c
     container_name: signoz-telemetrykeeper-clickhousekeeper-0
     restart: unless-stopped
     entrypoint:
@@ -329,6 +329,21 @@ services:
       - /var/run/docker.sock:/var/run/docker.sock:ro
     networks:
       - signoz-network
+
+  # The same OBI image, for network flow metrics only: SMB traffic per device
+  # (see obi-network/config.yaml). Samba runs on the host, so its traffic is
+  # on no container's counters. On the host network to watch the host's own
+  # interfaces; pushes OTLP to Alloy on the docker0 address like host-metrics.
+  obi-network:
+    image: otel/ebpf-instrument:v1.0.1@sha256:a400abf1dabc2edae346adcb607e8e7b0f4f9885158906e27faaa9f33543cafe
+    container_name: signoz-obi-network
+    restart: unless-stopped
+    command:
+      - --config=/config/obi.yaml
+    privileged: true
+    network_mode: host
+    volumes:
+      - ./obi-network/config.yaml:/config/obi.yaml:ro
 
 volumes:
   alloy-data:

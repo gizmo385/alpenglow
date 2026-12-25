@@ -61,6 +61,8 @@ def permissions(profile: Profile) -> list[dict]:
     versions of an agent compare entry by entry; a key missing on one side is
     a permission added or removed."""
     out: list[dict] = []
+    if profile.provider == "litellm":
+        out.append({"key": "model provider", "value": "LiteLLM receives prompts and tool results"})
     for t in profile.allowed_tools:
         out.append({"key": f"tool: {t}", "value": "Allowed"})
     for host in profile.egress:

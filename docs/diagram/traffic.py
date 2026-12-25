@@ -127,52 +127,90 @@ def draw():
     rect(CL + 196, tail_y - 58, SX + 6 - CL - 196, ans_t - tail_y + 94, C["tail"], C["tail_fill"], rx=10, sw=1.4, dash="6 4")
     text(CL + 212, tail_y - 36, "Tailscale", 14, "#b3a89f", anchor="start", weight=600)
 
+    # Every part of the two routes is a tagged group, so the page's Traffic tab can walk
+    # through them: `on` says which steps light it up, a `step` group holds that step's line.
+    P = lambda *n: [f"public:{i}" for i in n]  # noqa: E731
+    T = lambda *n: [f"tailnet:{i}" for i in n]  # noqa: E731
+    el = g.el
+
     # ── Clients ──
-    two_line_box(CL, pub_y - 25, 180, 50, "Public Client", "internet", PUB, PUB, C["bg"])
-    two_line_box(CL, tail_y - 22, 180, 90, "Tailscale Client", "tailnet", TAIL, C["ink"], C["bg"])
+    with el(on=P(1, 2, 3)):
+        two_line_box(CL, pub_y - 25, 180, 50, "Public Client", "internet", PUB, PUB, C["bg"])
+    with el(on=T(1, 2, 3)):
+        two_line_box(CL, tail_y - 22, 180, 90, "Tailscale Client", "tailnet", TAIL, C["ink"], C["bg"])
 
     # ── Outside: Cloudflare holds the public records ──
-    two_line_box(RX, 26, 160, 54, "Cloudflare DNS", "*.acbc.house", PUB, PUB, C["bg"])
+    with el(on=P(1, 2)):
+        two_line_box(RX, 26, 160, 54, "Cloudflare DNS", "*.acbc.house", PUB, PUB, C["bg"])
 
     # ── Network edge and the server ──
-    two_line_box(RX, pub_y - 25, 160, 50, "Router", "port forward", C["card_line"])
-    two_line_box(EX, pub_y - 25, 180, 50, "caddy-edge", f"{EDGE_PORT}, layer4 proxy", PUB, PUB)
-    two_line_box(PH, pi_y, 170, pi_h, "Pi-hole", "→ dnscrypt-proxy", C["card_line"])
+    with el(on=P(3, 4)):
+        two_line_box(RX, pub_y - 25, 160, 50, "Router", "port forward", C["card_line"])
+    with el(on=P(4, 5)):
+        two_line_box(EX, pub_y - 25, 180, 50, "caddy-edge", f"{EDGE_PORT}, layer4 proxy", PUB, PUB)
+    with el(on=T(1, 2)):
+        two_line_box(PH, pi_y, 170, pi_h, "Pi-hole", "→ dnscrypt-proxy", C["card_line"])
 
-    rect(CX0, 166, CX1 - CX0, 336, C["caddy"], C["card"], rx=8, sw=1.4)
-    text((CX0 + CX1) / 2, 190, "Caddy", 16, C["ink"], weight=600)
-    two_line_box(CX0 + 14, pub_y - 26, CX1 - CX0 - 28, 52, ":10443 (Public)", "CrowdSec bouncer", PUB, PUB)
-    two_line_box(CX0 + 14, tail_y - 22, CX1 - CX0 - 28, 70, ":443 (Tailnet)", "no bouncer", TAIL)
+    with el(on=P(5, 6) + T(3, 4)):
+        rect(CX0, 166, CX1 - CX0, 336, C["caddy"], C["card"], rx=8, sw=1.4)
+        text((CX0 + CX1) / 2, 190, "Caddy", 16, C["ink"], weight=600)
+    with el(on=P(5, 6)):
+        two_line_box(CX0 + 14, pub_y - 26, CX1 - CX0 - 28, 52, ":10443 (Public)", "CrowdSec bouncer", PUB, PUB)
+    with el(on=T(3, 4)):
+        two_line_box(CX0 + 14, tail_y - 22, CX1 - CX0 - 28, 70, ":443 (Tailnet)", "no bouncer", TAIL)
 
-    panel(TX, pub_top, TW, "Public sites", "*.acbc.house:10443", public, PUB)
-    panel(TX, tail_top, TW, "Tailnet sites", "*.acbc.house", tailnet, TAIL)
+    with el(on=P(6) + T(4)):
+        panel(TX, pub_top, TW, "Public sites", "*.acbc.house:10443", public, PUB)
+    with el(on=T(4)):
+        panel(TX, tail_top, TW, "Tailnet sites", "*.acbc.house", tailnet, TAIL)
 
     # ── Public route ──
+    def public_step(n, caption):
+        return el(on=P(n), step=f"public:{n}", caption=caption)
+
     q, ans = 46, 62
-    path([(CL + 70, pub_y - 25), (CL + 70, q), (RX - 2, q)], PUB, 1.6, arrow=True)
-    path([(RX, ans), (CL + 110, ans), (CL + 110, pub_y - 29)], PUB, 1.6, arrow=True)
-    step(CL + 100, q - 16, 1, PUB, "DNS query")
-    step(CL + 130, ans + 22, 2, PUB, "Public IP")
-    path([(CL + 180, pub_y), (RX - 2, pub_y)], PUB, 2, arrow=True)
-    step(CL + 220, pub_y - 18, 3, PUB, "HTTPS :443")
-    path([(RX + 160, pub_y), (EX - 2, pub_y)], PUB, 2, arrow=True)
-    step(RX + 172, pub_y - 18, 4, PUB, EDGE_PORT)
-    path([(EX + 180, pub_y), (CX0 + 12, pub_y)], PUB, 2, arrow=True)
-    step(EX + 192, pub_y - 18, 5, PUB, "PROXY protocol → :10443")
-    path([(CX1 - 14, pub_y), (TX - 2, pub_y)], PUB, 2, arrow=True)
-    badge(CX1 + 22, pub_y - 16, 6, PUB)
+    with el(chip="public", chip_label="Public route", chip_color=PUB):
+        pass
+    with public_step(1, "The client asks Cloudflare DNS where the site is."):
+        path([(CL + 70, pub_y - 25), (CL + 70, q), (RX - 2, q)], PUB, 1.6, arrow=True)
+        step(CL + 100, q - 16, 1, PUB, "DNS query")
+    with public_step(2, "Cloudflare answers with the home network's public IP."):
+        path([(RX, ans), (CL + 110, ans), (CL + 110, pub_y - 29)], PUB, 1.6, arrow=True)
+        step(CL + 130, ans + 22, 2, PUB, "Public IP")
+    with public_step(3, "The client connects to the router on HTTPS :443."):
+        path([(CL + 180, pub_y), (RX - 2, pub_y)], PUB, 2, arrow=True)
+        step(CL + 220, pub_y - 18, 3, PUB, "HTTPS :443")
+    with public_step(4, f"The router forwards :443 to caddy-edge on {EDGE_PORT}."):
+        path([(RX + 160, pub_y), (EX - 2, pub_y)], PUB, 2, arrow=True)
+        step(RX + 172, pub_y - 18, 4, PUB, EDGE_PORT)
+    with public_step(5, "caddy-edge passes the connection on to Caddy's :10443 listener with the PROXY protocol, "
+                        "so Caddy sees the client's real address."):
+        path([(EX + 180, pub_y), (CX0 + 12, pub_y)], PUB, 2, arrow=True)
+        step(EX + 192, pub_y - 18, 5, PUB, "PROXY protocol → :10443")
+    with public_step(6, "The CrowdSec bouncer checks the client, then Caddy serves only the public sites."):
+        path([(CX1 - 14, pub_y), (TX - 2, pub_y)], PUB, 2, arrow=True)
+        badge(CX1 + 22, pub_y - 16, 6, PUB)
 
     # ── Tailnet route ──
-    path([(CL + 180, dns_t), (PH + 110, dns_t), (PH + 110, pi_y - 2)], TAIL, 1.6, arrow=True)
-    path([(PH + 50, pi_y), (PH + 50, ans_t), (CL + 182, ans_t)], TAIL, 1.6, arrow=True)
-    step(CL + 270, dns_t + 15, 1, TAIL, "DNS query")
-    step(CL + 270, ans_t + 18, 2, TAIL, f"Tailscale IP ({TAILNET_IP})")
-    path([(CL + 180, tail_y), (CX0 + 12, tail_y)], TAIL, 2, arrow=True)
-    step(CL + 270, tail_y - 18, 3, TAIL, "HTTPS :443")
-    path([(CX1 - 14, tail_y), (TX - 2, tail_y)], TAIL, 2, arrow=True)
-    path([(CX1 - 14, tail_y - 10), (CX1 + 12, tail_y - 10), (CX1 + 12, pub_bot - 14), (TX - 2, pub_bot - 14)],
-         TAIL, 1.6, arrow=True)
-    badge(CX1 + 30, tail_y + 16, 4, TAIL)
+    def tailnet_step(n, caption):
+        return el(on=T(n), step=f"tailnet:{n}", caption=caption)
+
+    with el(chip="tailnet", chip_label="Tailnet route", chip_color=TAIL):
+        pass
+    with tailnet_step(1, "A device on the tailnet asks Pi-hole where the site is."):
+        path([(CL + 180, dns_t), (PH + 110, dns_t), (PH + 110, pi_y - 2)], TAIL, 1.6, arrow=True)
+        step(CL + 270, dns_t + 15, 1, TAIL, "DNS query")
+    with tailnet_step(2, f"Pi-hole answers with the server's Tailscale IP, {TAILNET_IP}."):
+        path([(PH + 50, pi_y), (PH + 50, ans_t), (CL + 182, ans_t)], TAIL, 1.6, arrow=True)
+        step(CL + 270, ans_t + 18, 2, TAIL, f"Tailscale IP ({TAILNET_IP})")
+    with tailnet_step(3, "The client connects through the Tailscale tunnel to Caddy's :443 listener."):
+        path([(CL + 180, tail_y), (CX0 + 12, tail_y)], TAIL, 2, arrow=True)
+        step(CL + 270, tail_y - 18, 3, TAIL, "HTTPS :443")
+    with tailnet_step(4, "With no bouncer in the way, Caddy serves every site: the tailnet ones and the public ones."):
+        path([(CX1 - 14, tail_y), (TX - 2, tail_y)], TAIL, 2, arrow=True)
+        path([(CX1 - 14, tail_y - 10), (CX1 + 12, tail_y - 10), (CX1 + 12, pub_bot - 14), (TX - 2, pub_bot - 14)],
+             TAIL, 1.6, arrow=True)
+        badge(CX1 + 30, tail_y + 16, 4, TAIL)
 
     # ── Key ──
     kx = 40

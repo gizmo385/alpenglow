@@ -158,7 +158,7 @@ def test_sessions_pass_through(client, live):
         one = client.get("/api/agents/runs/5a1b2c3d4e02").json()
     finally:
         os.environ["MOCK_DATA"] = "0"
-    assert [r["id"] for r in one["session"]["runs"]] == ["5a1b2c3d4e01", "5a1b2c3d4e02"]
+    assert [r["id"] for r in one["session"]["runs"]] == ["5a1b2c3d4e01", "5a1b2c3d4e02", "5a1b2c3d4e03", "5a1b2c3d4e04"]
     assert one["run"]["changes"].startswith("diff --git") and one["agent"]["sessions"] is True
 
 
@@ -204,5 +204,7 @@ def test_opening_a_pull_request_passes_through(client, live):
     headers = csrf(client)
     resp = client.post("/api/agents/sessions/5e55a1b2c3d4/pull-request", json={}, headers=headers)
     assert resp.status_code == 200
-    assert live[-1] == ("POST", "/sessions/5e55a1b2c3d4/pull-request", {"requested_by": "dev@localhost"})
+    # Blank title and description: the dispatcher writes them from what was asked.
+    assert live[-1] == ("POST", "/sessions/5e55a1b2c3d4/pull-request",
+                        {"requested_by": "dev@localhost", "title": None, "description": None, "link": None})
     assert client.post("/api/agents/sessions/5e55a1b2c3d4/pull-request", json={}).status_code == 403

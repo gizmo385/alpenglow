@@ -185,3 +185,44 @@ def test_brokers_reload_only_for_the_dispatcher(tmp_path: Path, monkeypatch):
     assert "ops" in st.cfg.profiles
     # The grants a run's token carries follow the new copy.
     assert st.cfg.profiles["ops"].brokers.digest() == config.load(root).profiles["ops"].brokers.digest()
+
+
+def test_provider_catalogue_and_selection_validation(tmp_path, monkeypatch):
+    from dispatcher.gateway import Gateway
+
+    d, root, client = editor_client(tmp_path, monkeypatch)
+    gateway = Gateway("https://example.org", "virtual-key", "spend-key")
+    selected = {"name": "upgrade", "files": {"agent.yaml": (
+        "provider: litellm\nmodel: chatgpt/gpt\nmodels: [other/model]\nbackground_model: qwen3:4b\n"
+        "triggers: {manual: true}\n"
+    )}}
+
+    def validate():
+        return client.post("/agents/validate", headers=AUTH, json=selected).json()
+
+    assert not validate()["ok"]
+    d.runner.gateway = gateway
+    names = ["chatgpt/gpt", "qwen3:4b", "other/model"]
+
+    async def available(self):
+        return names
+
+    monkeypatch.setattr(Gateway, "available_models", available)
+    catalogue = client.get("/agents/catalogue", headers=AUTH)
+    assert catalogue.json()["litellmModels"] == names
+    assert "virtual-key" not in catalogue.text and "spend-key" not in catalogue.text
+    assert validate()["ok"]
+    for model in list(names):
+        names.remove(model)
+        assert model in validate()["error"]
+        names.append(model)
+
+    async def unavailable(self):
+        raise config.ConfigError("Cannot load LiteLLM models")
+
+    monkeypatch.setattr(Gateway, "available_models", unavailable)
+    catalogue = client.get("/agents/catalogue", headers=AUTH).json()
+    assert catalogue["litellmModels"] == [] and catalogue["litellmError"]
+    assert not validate()["ok"]
+    selected["files"] = files_of("upgrade")
+    assert validate()["ok"]

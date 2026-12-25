@@ -1,6 +1,6 @@
 # Per-service metadata overrides, merged into the docker/repo inventory (B1).
 # One entry per service directory in /services. Keys:
-#   category:          Media | Productivity | Home | Infrastructure | Monitoring
+#   category:          Media | Productivity | Home | Infrastructure | Shared Infra | Monitoring
 #   icon:              Phosphor icon name (ph-… regular weight)
 #   description:       one-liner shown on cards and the detail view
 #   primary_container: which container supplies image/version/uptime for
@@ -13,6 +13,8 @@
 #   sso:               true when the app itself logs in through Keycloak (OIDC
 #                      configured in its UI or .env). docs/diagram reads this;
 #                      oauth2-proxy sidecars are detected from compose.yaml.
+#   telemetry:         true when the app sends OTLP to SigNoz from config
+#                      docs/diagram can't see (e.g. its .env)
 
 services:
   alpenglow_dashboard:
@@ -23,6 +25,12 @@ services:
     primary_container: alpenglow_dashboard
     telemetry: true  # OTLP endpoint set in its .env
 
+  airtrail:
+    name: AirTrail
+    category: Productivity
+    icon: ph-airplane-tilt
+    description: Personal flight log with maps and stats.
+
   amniotic:
     category: Home
     icon: ph-speaker-high
@@ -32,6 +40,11 @@ services:
     category: Infrastructure
     icon: ph-package
     description: Self-hosted Nix binary cache server.
+
+  audiobookshelf:
+    category: Media
+    icon: ph-headphones
+    description: Podcast (and audiobook) server.
 
   beszel:
     category: Monitoring
@@ -135,9 +148,15 @@ services:
     icon: ph-bookmark-simple
     description: Bookmark & link archive. Uses Keycloak for authentication.
 
+  litellm:
+    sso: true
+    name: LiteLLM
+    category: Shared Infra
+    icon: ph-brain
+    description: Optional model gateway and spend tracking for the Claude dispatcher.
+
   mosquitto:
     category: Home
-    shared: false  # drawn as a card; its users show on hover
     icon: ph-broadcast
     description: MQTT broker bridging Zigbee/Z-Wave devices to Home Assistant. No web UI.
 
@@ -217,7 +236,6 @@ services:
 
   vikunja:
     sso: true
-    shared: false  # drawn as a card; its users show on hover
     category: Productivity
     icon: ph-kanban
     description: Kanban board at board.acbc.house; cards in mapped projects start sandboxed Claude jobs.

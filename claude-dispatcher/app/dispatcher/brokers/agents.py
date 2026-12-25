@@ -28,12 +28,11 @@ import re
 
 import httpx
 
-from ..config import Profile
+from ..config import MODEL_NAME, Profile
 from . import actions, policy
 
 TIMEOUT = 20
 AGENT = re.compile(r"[a-z0-9][a-z0-9_-]{0,63}")
-MODEL = re.compile(r"[a-z0-9][a-z0-9.\-\[\]]{0,63}")
 # Under actions.ARGS_SHOWN_MAX with the other arguments: a person reads all of it.
 MAX_REQUEST = 900
 
@@ -113,7 +112,7 @@ def tools(Tool, ToolError, connect=dispatcher, profiles=None) -> list:  # the se
         if len(request) > MAX_REQUEST:
             raise ToolError(f"request: at most {MAX_REQUEST} characters, so a person can read all of it")
         model = args.get("model")
-        if model is not None and (not isinstance(model, str) or not MODEL.fullmatch(model)):
+        if model is not None and (not isinstance(model, str) or not MODEL_NAME.fullmatch(model)):
             raise ToolError("model: one of the agent's models, or leave it out")
         try:
             by, run_id = actions.approved()

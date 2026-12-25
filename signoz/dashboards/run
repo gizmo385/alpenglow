@@ -1,0 +1,28 @@
+#!/bin/sh
+# Publishes the SigNoz dashboards (dashboards.py) from the host:
+#
+#   ./run                      # check + publish
+#   ./run --check              # check only
+#   ./run alerts.py [--check]  # the alert rules instead
+#
+# Keycloak blocks scripts at monitoring.acbc.house, so this goes straight to
+# SigNoz's container over its Docker bridge (signoz-network), which the host
+# can reach by IP. Both scripts are stdlib only, so the host's python3 runs
+# them: no image to pull, so it works when the registry or DNS doesn't.
+set -eu
+
+cd "$(dirname "$0")"
+
+ip=$(sudo docker inspect signoz-signoz-0 \
+    -f '{{with index .NetworkSettings.Networks "signoz-network"}}{{.IPAddress}}{{end}}')
+if [ -z "$ip" ]; then
+    echo "signoz-signoz-0 isn't running on signoz-network" >&2
+    exit 1
+fi
+
+case "${1:-}" in
+    *.py) ;;
+    *) set -- dashboards.py "$@" ;;
+esac
+
+SIGNOZ_URL="http://$ip:8080" exec python3 "$@"
