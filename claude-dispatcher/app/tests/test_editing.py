@@ -10,6 +10,7 @@ import httpx
 from fastapi.testclient import TestClient
 
 from dispatcher import config, editing
+from dispatcher.gateway import Gateway
 from dispatcher.main import create_app
 
 from test_dispatcher import SECRET, make
@@ -135,6 +136,8 @@ def test_reload_swaps_the_config_and_tells_the_brokers(tmp_path: Path, monkeypat
         return httpx.Response(200, json={"ok": True})
 
     d, root, client = editor_client(tmp_path, monkeypatch, brokers)
+    # Agents set to LiteLLM need a gateway to load.
+    d.runner.gateway = Gateway("https://example.org", "virtual-key")
     body = client.post("/agents/reload", headers=AUTH).json()
     assert set(d.cfg.profiles) == {"assistant", "ops", "security", "upgrade"}
     assert "assistant" in body["changed"] and body["brokers"]["ok"]
@@ -224,5 +227,6 @@ def test_provider_catalogue_and_selection_validation(tmp_path, monkeypatch):
     catalogue = client.get("/agents/catalogue", headers=AUTH).json()
     assert catalogue["litellmModels"] == [] and catalogue["litellmError"]
     assert not validate()["ok"]
-    selected["files"] = files_of("upgrade")
+    # An agent on Anthropic still saves while LiteLLM is down.
+    selected["files"] = {"agent.yaml": "provider: anthropic\ntriggers: {manual: true}\n"}
     assert validate()["ok"]

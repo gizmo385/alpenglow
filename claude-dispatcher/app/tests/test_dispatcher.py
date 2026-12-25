@@ -247,7 +247,9 @@ def test_repo_agents_load_unchanged():
     tools = ("WebSearch", "WebFetch", "Read", "Grep", "Glob")
     for p in (cfg.profiles["security"], cfg.profiles["upgrade"]):
         assert (p.allowed_tools, p.allowed_users, p.max_turns, p.timeout_minutes) == (tools, users, 30, 20)
-        assert (p.memory, p.cpus, p.runtime, p.model, p.image_dir) == ("2g", 1.0, None, None, None)
+        assert (p.memory, p.cpus, p.runtime, p.image_dir) == ("2g", 1.0, None, None)
+        # Provider and models are switched in the agent editor, so they aren't pinned here.
+        assert p.provider in ("anthropic", "litellm")
         assert (p.working_bucket, p.replied_bucket) == ("Assessing", "Done")
         assert p.instructions.startswith("The card ") and "Verdict:" in p.instructions
         assert p.manual
