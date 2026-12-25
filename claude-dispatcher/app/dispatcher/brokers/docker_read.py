@@ -221,7 +221,8 @@ def tools(Tool, ToolError) -> list:  # noqa: N803 - the server's classes, passed
              "started again, also across reboots if its restart policy is unless-stopped. Waits for a person's "
              "approval.", one, write("Stopped", "stop", {"t": str(STOP_TIMEOUT)}), says("Stop")),
         Tool("restart", f"Restart a container (it gets {STOP_TIMEOUT}s to exit), as it's defined: no new "
-             "image, no compose changes. Waits for a person's approval.", one,
+             "image, no compose changes, no build. To apply those or create a service that doesn't exist yet, "
+             "use the updates broker's `restart`. Waits for a person's approval.", one,
              write("Restarted", "restart", {"t": str(STOP_TIMEOUT)}), says("Restart")),
         Tool("containers", "List the containers this agent may look at: name, image, state and status.",
              {"type": "object", "properties": {}, "additionalProperties": False}, containers),

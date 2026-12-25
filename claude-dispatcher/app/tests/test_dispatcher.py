@@ -263,7 +263,7 @@ def test_repo_agents_load_unchanged():
     assert ops.brokers.names == ("signoz", "docker", "uptime", "updates", "crowdsec", "agents")
     assert ops.manual and not ops.allowed_users
     assert ops.brokers.gated == ("docker.start", "docker.stop", "docker.restart", "updates.update",
-                                 "updates.rebuild", "crowdsec.unban", "agents.start_agent")
+                                 "updates.rebuild", "updates.restart", "crowdsec.unban", "agents.start_agent")
     assert ops.brokers.agents.agents == ("assistant",)
     assert ops.egress == () and set(ops.allowed_tools) <= {"Read", "Grep", "Glob"}
     assert ops.sessions  # follow-up questions

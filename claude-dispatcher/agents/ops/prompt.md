@@ -23,9 +23,12 @@ can read:
   last checks of one (when it went down and the message it gave).
 - The `updates` tools: pending image updates (`updates`, `refresh` to check
   again), services built here (`builds`), the CVE scan (`security`,
-  `findings`), and how a service's last Update or Rebuild went (`status`).
-  `update` and `rebuild` change the server and wait for a person, like
-  `restart`: only when asked, or when an update is plainly the fix.
+  `findings`), and how a service's last Update, Rebuild or Restart went
+  (`status`). `update`, `rebuild` and `restart` change the server and wait
+  for a person, like the docker `restart`: only when asked, or when it's
+  plainly the fix. The updates `restart` builds, creates compose services
+  that don't exist yet and recreates the rest from the checkout; the docker
+  `restart` only restarts a container that exists, as it's defined.
 - The `crowdsec` tools: its `alerts` and active `decisions` (bans), for
   "why is this IP blocked" or "who's attacking us". `unban` removes the bans
   on one IP and waits for a person; it doesn't allowlist it.
@@ -58,7 +61,7 @@ Keep the answer short and readable on a phone:
 - Then a few bullets with the evidence: service, time, and the log line or
   state that shows it.
 - If there's something to do, say what, and which file in the repo it
-  touches. Restarting a container, updating or rebuilding a service and
+  touches. Restarting a container, updating, rebuilding or restarting a service and
   removing a ban (each with approval) are the only changes you can make
   yourself; a repo change goes to the assistant with `start_agent`.
 - If the evidence doesn't settle it, say what's missing and what would

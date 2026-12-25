@@ -126,8 +126,14 @@ def _compose_commands(service_id: str, action: str, services: Sequence[str] = ()
 def _compose_commands_for(service_id: str, action: str, services: Sequence[str] = ()) -> list[list[str]]:
     """The docker-compose argv(s) for an action.
 
-    ``restart|stop|start`` are single commands; ``pull`` is ``pull`` then
-    ``up -d`` to recreate with the freshly pulled image; ``build`` and
+    ``stop`` is a single command. ``restart`` and ``start`` bring the service
+    to what its checkout says: ``up -d --build`` builds whatever is built here
+    (from the cache), pulls an image that isn't here yet, and creates services
+    that don't exist yet, such as one just added or a compose service new to
+    it. ``restart`` adds ``--force-recreate``, so containers whose definition
+    didn't change are restarted too (as fresh containers). Neither pulls a
+    newer image for a tag that's already here: that's Update. ``pull`` is
+    ``pull`` then ``up -d`` to recreate with the freshly pulled image; ``build`` and
     ``build-nocache`` likewise rebuild from the Dockerfile, then recreate. ``services`` limits a
     pull to those compose services (automatic updates pull only the images
     they update, so a sidecar on a moving tag isn't swept along). The
@@ -140,11 +146,11 @@ def _compose_commands_for(service_id: str, action: str, services: Sequence[str] 
         str(inventory.services_root() / service_id),
     ]
     if action == "restart":
-        return [base + ["restart"]]
+        return [base + ["up", "-d", "--build", "--force-recreate"]]
     if action == "stop":
         return [base + ["stop"]]
     if action == "start":
-        return [base + ["up", "-d"]]
+        return [base + ["up", "-d", "--build"]]
     if action == "pull":
         return [base + ["pull", *services], base + ["up", "-d", *services]]
     if action == "build":
@@ -186,7 +192,8 @@ async def _run(cmd: list[str], timeout: float) -> tuple[int, str]:
 
 
 def _timeout(action: str) -> float:
-    return _TIMEOUT_DEFAULT if action in ("restart", "stop", "start") else _TIMEOUT_PULL
+    # Restart and start may build an image or pull one that isn't here yet.
+    return _TIMEOUT_DEFAULT if action == "stop" else _TIMEOUT_PULL
 
 
 # (user, job id) of the background job running in this task, so a
@@ -545,6 +552,13 @@ async def post_action(
             detail=f"action on '{service_id}' requires confirm=true",
         )
 
+    return models.ActionResponse(accepted=True, jobId=await start_action(service_id, action, user))
+
+
+async def start_action(service_id: str, action: str, user: str) -> str:
+    """Register and start one action on a known service, as ``user``; its job
+    id. 409 if one is already in flight. The caller has dealt with
+    GUARDED_SERVICES' confirm (the brokers' route: a person allowed the call)."""
     job_id = await _register(service_id, action, user)
     if job_id is None:
         raise HTTPException(
@@ -556,7 +570,7 @@ async def post_action(
         loop.create_task(_update_job([(service_id, job_id)], user))
     else:
         loop.create_task(_run_job(service_id, action, user, job_id))
-    return models.ActionResponse(accepted=True, jobId=job_id)
+    return job_id
 
 
 async def _register(service_id: str, action: str, user: str) -> str | None:
