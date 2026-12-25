@@ -597,7 +597,8 @@ def test_answering_an_action_from_its_conversation(tmp_path):
 
 def test_the_catalogue_says_what_each_tool_is():
     cat = {b["name"]: b for b in REGISTRY.catalogue()}
-    assert list(cat) == ["signoz", "docker", "proving", "uptime", "keycloak", "updates", "crowdsec", "agents", "egress"]
+    assert list(cat) == ["signoz", "docker", "proving", "uptime", "keycloak", "updates", "crowdsec", "agents", "egress",
+                         "vikunja"]
     assert cat["docker"] == {"name": "docker", "title": "Docker",
                              "description": "Containers: list, inspect, logs, start, stop and restart",
                              "tools": ["containers", "inspect", "logs", "start", "stop", "restart"],

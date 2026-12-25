@@ -33,6 +33,9 @@ services:
       - caddy
       - postgres
       - board
+      # The Claude agents' brokers (claude-dispatcher/compose.yaml) read and,
+      # with a person's approval, change cards over this network.
+      - claude-brokers-vikunja
     labels:
       caddy: "*.acbc.house"
       caddy.@board.host: "board.acbc.house"
@@ -46,3 +49,8 @@ networks:
   # Vikunja and the Claude dispatcher only.
   board:
     name: board
+  # Only Vikunja and the Claude agents' brokers, which join it as external:
+  # created here, so start Vikunja before the dispatcher.
+  claude-brokers-vikunja:
+    name: claude-brokers-vikunja
+    internal: true

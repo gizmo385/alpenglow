@@ -163,6 +163,17 @@ class AgentsGrant:
 
 
 @dataclass(frozen=True)
+class VikunjaGrant:
+    """Read and, with a person's yes, change cards on the board
+    (brokers/vikunja.py), in the projects it names."""
+
+    allow: tuple[str, ...] = ()
+    # Vikunja project ids. No wildcard: each project is a visible choice.
+    projects: tuple[int, ...] = ()
+    approve: tuple[str, ...] = ()
+
+
+@dataclass(frozen=True)
 class Routing:
     """How the router (router.py) tells this agent apart from the others,
     when someone mentions the Discord bot with a question instead of picking
@@ -478,6 +489,12 @@ def _brokers(raw, registry: Registry | None = None) -> Brokers:
             if bad := [t for t in targets if not _AGENT_NAME.fullmatch(t)]:
                 raise ValueError(f"brokers.agents.agents: {', '.join(bad)} isn't an agent's name")
             grants[name] = AgentsGrant(allow=allow, agents=targets, approve=approve)
+        elif name == "vikunja":
+            ids = g.get("projects")
+            if not isinstance(ids, list) or not ids or \
+                    any(not isinstance(i, int) or isinstance(i, bool) or i < 1 for i in ids):
+                raise ValueError("brokers.vikunja.projects: list the Vikunja project ids it may use")
+            grants[name] = VikunjaGrant(allow=allow, projects=tuple(dict.fromkeys(ids)), approve=approve)
         elif name == "proving":
             if approve:
                 raise ValueError("brokers.proving.approve: proving asks a person for links itself; leave it out")

@@ -139,6 +139,9 @@ services:
       # The dispatcher, for start_agent (brokers/agents.py). The key is
       # derived from BROKER_SECRET, which both already hold.
       DISPATCHER_URL: http://claude-dispatcher:8080
+      # Vikunja's API (brokers/vikunja.py), with a token of the broker's own
+      # Vikunja user: VIKUNJA_TOKEN in .brokers_env.
+      VIKUNJA_URL: http://vikunja:3456/api/v1
     volumes:
       - ./agents:/config/agents:ro
       # A folder, not the file: a save replaces the file, which a file mount
@@ -160,6 +163,7 @@ services:
       - claude-brokers-dashboard
       - claude-brokers-crowdsec
       - claude-brokers-dispatcher
+      - claude-brokers-vikunja
 
   # The brokers' way to the proving daemon: the rootless Docker the proving
   # user runs (../proving/README.md), where proving stacks live. It runs as
@@ -278,6 +282,10 @@ networks:
   # Only the brokers and CrowdSec's Local API. ../crowdsec/compose.yaml
   # creates it: start CrowdSec first.
   claude-brokers-crowdsec:
+    external: true
+  # Only the brokers and Vikunja, for its API. ../vikunja/compose.yaml creates
+  # it: start Vikunja first.
+  claude-brokers-vikunja:
     external: true
   # Only the brokers and the dispatcher: the brokers start a run there when
   # a person allows an agent's start_agent call.

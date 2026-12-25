@@ -83,6 +83,8 @@ def permissions(profile: Profile) -> list[dict]:
             out.append({"key": "signoz max hours", "value": str(grant.max_hours)})
         if name == "agents":
             out.append({"key": "agents it may start", "value": ", ".join(grant.agents)})
+        if name == "vikunja":
+            out.append({"key": "vikunja projects", "value": ", ".join(map(str, grant.projects))})
         if name == "proving":
             out.append({"key": "proving stacks", "value": f"{grant.max_stacks} at once, {grant.ttl_days} days"})
     if profile.manual:

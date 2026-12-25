@@ -94,6 +94,10 @@ brokers:                             # credential brokers (../README.md#brokers)
   # crowdsec:                        # alerts and bans; the reads are sensitive
   #   allow: [alerts, decisions, unban]
   #   approve: [unban]               # a write: must be listed
+  # vikunja:                         # cards on the board; the reads are sensitive
+  #   allow: [projects, tasks, task, create_task, update_task, comment, move_task, label]
+  #   projects: [7]                  # required: Vikunja project ids, no wildcard
+  #   approve: [create_task, update_task, comment, move_task, label]  # writes: must be listed
   # agents:                          # start a run of another agent
   #   allow: [agents, start_agent]
   #   agents: [assistant]            # which; each needs triggers.manual
@@ -137,7 +141,7 @@ after changing a block.
 ## Brokers
 
 `brokers:` gives an agent tools for things it can't reach itself: `signoz`,
-`docker`, `uptime`, `keycloak`, `updates`, `crowdsec`, `agents` and `proving`
+`docker`, `uptime`, `keycloak`, `updates`, `crowdsec`, `vikunja`, `agents` and `proving`
 (below). Each grant says three
 things:
 
@@ -151,9 +155,11 @@ things:
   `resume_monitor` and `delete_monitor`; Keycloak has `clients`, `client`
   and `create_client`; updates has `updates`, `refresh`, `builds`,
   `security`, `findings`, `status`, and `update` and `rebuild`; CrowdSec has
-  `alerts`, `decisions` and `unban`; agents has `agents` and `start_agent`. Tools left out aren't listed to the agent, are refused by the
+  `alerts`, `decisions` and `unban`; vikunja has `projects`, `tasks`,
+  `task`, and `create_task`, `update_task`, `comment`, `move_task` and
+  `label`; agents has `agents` and `start_agent`. Tools left out aren't listed to the agent, are refused by the
   broker, and aren't in the job's allowed tools.
-- **on what** (`services` or `containers`, and `metrics` for metric names:
+- **on what** (`services` or `containers`, `projects` for Vikunja, and `metrics` for metric names:
   host, Caddy and Pi-hole metrics have no service, so they're granted by name.
   A metric series labelled with a sensitive service or container is still
   left out unless `services` names it).
@@ -162,7 +168,7 @@ things:
 
 The tools that change something (`docker` start, stop and restart, the
 `uptime` writes, `keycloak` create_client, `updates` update and rebuild,
-`crowdsec` unban and `agents` start_agent) are always actions: every call
+`crowdsec` unban, the `vikunja` writes and `agents` start_agent) are always actions: every call
 waits for a person (below). `agents` also says which agents it may start
 (`agents: [assistant]`), and each must have `triggers.manual`.
 There's no exec, create or remove in the Docker broker. `"*"` covers

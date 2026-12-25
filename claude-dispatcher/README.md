@@ -331,6 +331,30 @@ next pull, so the lasting fix is the `home` allowlist
 both reads are sensitive tools: free only on an agent that sends nothing out
 (`ops`).
 
+### Vikunja
+
+The vikunja broker (`app/dispatcher/brokers/vikunja.py`) gives agents the
+board: `projects`, `tasks` (a project's open or finished cards, or a search)
+and `task` (one card and its last 20 comments) read it, and `create_task`,
+`update_task` (title, description, done, due date, priority), `comment`,
+`move_task` (to a Kanban column) and `label` change it, each as an action.
+There's no delete. A grant names its projects by id
+(`brokers.vikunja.projects`, no wildcard), and every call checks the card's
+project against it; a card in another project looks the same as one that
+isn't there. It reads cards as plain text (never attachments, share links or
+webhooks) and writes them as escaped text, never markup.
+
+Card text is the household's notes and agents' replies built from release
+notes and web pages, so `tasks` and `task` are sensitive tools: free only on
+an agent that sends nothing out. A card in a project that starts an agent
+(Upgrades, Security) is a person's request to it, so there the broker never
+adds a card or changes a card's title or text, and no comment it posts
+starts with `@`: one agent can't start another through the board. Comments,
+done, due, priority, columns and labels there are fine.
+
+It calls Vikunja's API (`VIKUNJA_TOKEN` in `.brokers_env`) over
+`claude-brokers-vikunja`, a network only the brokers and Vikunja share.
+
 ### Starting agents
 
 The agents broker (`app/dispatcher/brokers/agents.py`) lets an agent start a
@@ -409,6 +433,7 @@ For Uptime Kuma, Keycloak, the dashboard and CrowdSec:
 (cd ../keycloak && sudo docker compose up -d)             # creates claude-brokers-keycloak; before the dispatcher
 (cd ../alpenglow_dashboard && sudo docker compose up -d)  # creates claude-brokers-dashboard; before the dispatcher
 (cd ../crowdsec && sudo docker compose up -d)             # creates claude-brokers-crowdsec; before the dispatcher
+(cd ../vikunja && sudo docker compose up -d)              # creates claude-brokers-vikunja; before the dispatcher
 ```
 
 For the updates broker, set `BROKERS_API_TOKEN` (`openssl rand -hex 32`) to
@@ -418,6 +443,18 @@ crowdsec broker, make its machine and put its password in `.brokers_env`:
 ```sh
 sudo docker exec crowdsec cscli machines add claude-brokers --password '<a long random password>' -f /dev/null
 ```
+
+For the vikunja broker, give it a Vikunja user of its own, so Vikunja itself
+keeps it to the projects agents may use:
+
+1. In Keycloak, add a user `claude-brokers` and log in to the board as it
+   once (Vikunja makes the account on first login).
+2. As yourself, share each project an agent's grant names with that user
+   (Share, read & write). Nothing else.
+3. As `claude-brokers`, Settings, API Tokens: a token with no expiry (or
+   one you'll renew) and only the permissions for projects, tasks, task
+   comments, task labels and labels. Put it in `.brokers_env` as
+   `VIKUNJA_TOKEN`.
 
 The agents broker needs nothing more: the dispatcher creates
 `claude-brokers-dispatcher` itself, and the key comes from `BROKER_SECRET`.
