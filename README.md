@@ -79,6 +79,13 @@ Three domain patterns are used to further organize services:
 Each box is a Docker network, and a service inside a box is on that network.
 Small networks are drawn as lines. Regenerate it with `uv run docs/diagram/networks.py`.
 
+### Limiting a Service's Internet Access
+
+A service can be opted in to the [egress gateway](./egress-gateway/README.md),
+which limits the sites it can reach without any proxy settings in the
+service: `egress-gateway/egress add NAME` and follow what it prints. Services
+not listed in `egress-gateway/egress.yaml` are unaffected.
+
 ## Database
 
 A centralized PostgreSQL instance (built from a custom Dockerfile) is shared by

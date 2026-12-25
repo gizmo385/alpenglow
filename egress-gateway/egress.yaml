@@ -1,0 +1,21 @@
+# Services whose internet traffic goes through the egress gateway (README.md).
+# A service that isn't listed here is untouched.
+#
+#   mode: watch    everything allowed; the sites it uses are recorded
+#                  (`egress seen NAME`), to build its list from
+#   mode: listed   only `sites` (a site also allows its subdomains)
+#   mode: none     no internet at all
+#
+# Add a service with `egress-gateway/egress add NAME`, which picks its subnet
+# and prints the lines for its compose file. After any change here, run
+# `egress-gateway/egress apply`.
+
+# Every service's subnet comes from here, one /24 each. It must not overlap
+# Docker's address pools, the LAN or the Tailnet.
+block: 172.31.0.0/16
+
+services:
+  # The throwaway test container in test/compose.yaml.
+  egress-test:
+    mode: watch
+    subnet: 172.31.1.0/24
