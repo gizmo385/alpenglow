@@ -312,7 +312,9 @@ sudo docker compose -f compose.yaml -f compose.egress.yaml up -d --build dispatc
 ```
 
 Refresh the agent configuration and its egress proxy as for any new
-broker grant (see the dispatcher README). In a new session, ask for
+broker grant (see the dispatcher README). If using the dashboard editor,
+rebuild the dashboard too. Enter exact service names under Egress gateway.
+In a new session, ask for
 `list_services`, then `get_policy` and `seen`. Approve adding example.com
 and switching to listed. Run `./egress test --current --sudo-docker` on
 the host. Reject a mode change and verify policy is unchanged. Finally
