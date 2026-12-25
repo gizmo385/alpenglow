@@ -935,7 +935,7 @@ jobs = Dashboard(
     name="Background Jobs",
     description=(
         "Scheduled jobs, the YouTube downloader loop and Discord bot commands in "
-        "youtube_rss_manager, updates-tracker and servo."
+        "youtube_rss_manager and updates-tracker."
     ),
     rows=[
         [

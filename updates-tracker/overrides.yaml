@@ -80,4 +80,3 @@ exclude_releases:
 ignore:
   # We're on a fork of these
   - immichFrame/ImmichFrame
-  - gizmo385/servo

@@ -224,9 +224,6 @@ images:
     tag: v4.0.1
     digest: sha256:0d8d2f2fcb6da353f4b1ed033300f96748b4a22153bea0d7c47f95053637ccc5
     group: immich
-  ghcr.io/gizmo385/servo:
-    policy: float
-    reason: Not pinned yet
   ghcr.io/gizmo385/youtube-rss-manager:
     tag: sha-ad3a2ed
     digest: sha256:f2ca23701403361ec1b8711be1214dda17f12644247bd35bfbbd8e48eb498719

@@ -48,7 +48,7 @@ ZONES = {
     "mosquitto": (1320, 670, 1640, 810, "#40c4b2", "mosquitto"),
 }
 SPOTS = {  # card top-left
-    "servo_bot": (110, 64), "pihole": (110, 180), "youtube_rss_manager": (312, 275),
+    "pihole": (110, 180), "youtube_rss_manager": (312, 275),
     "copyparty": (140, 490),
     "dawarich": (320, 400), "immich": (320, 450), "nextcloud": (320, 500),
     "keycloak": (442, 328), "signoz": (566, 372), "twenty": (540, 525),

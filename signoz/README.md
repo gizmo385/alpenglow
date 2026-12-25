@@ -131,7 +131,7 @@ the config trims that (2026-09-28):
   `caddy` or `otel` network, set `OTEL_SERVICE_NAME` to the name Alloy gives
   the container's logs, and add the container to OBI's `exclude_instrument`
   list in `obi/config.yaml` (OBI's own detection misses SDK-instrumented
-  apps). The dashboard, youtube_rss_manager, updates-tracker and servo are
+  apps). The dashboard, youtube_rss_manager and updates-tracker are
   instrumented this way.
 - **OTLP from other machines**: `https://otlp.acbc.house` is Caddy in front of
   Alloy's OTLP/HTTP port (labels on the `alloy` service). It only answers on

@@ -199,12 +199,6 @@ services:
     icon: ph-lightning
     description: Cache and job queue shared across services.
 
-  servo_bot:
-    name: Servo
-    category: Productivity
-    icon: ph-robot
-    description: Discord bot (gizmo385/servo). No web ingress — talks outbound to Discord.
-
   tandoor:
     sso: true
     category: Productivity

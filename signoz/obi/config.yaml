@@ -20,7 +20,6 @@ discovery:
     # them, so they're listed explicitly to avoid duplicate/orphan spans.
     - container_name: "alpenglow_dashboard"
     - container_name: "youtube_rss_manager-*"
-    - container_name: "servo"
     - container_name: "updates-tracker-*"
     # The Docker socket proxies. Their traffic is Alloy's log tailers checking
     # every container every 5s (hardcoded in loki.source.docker) and Beszel's

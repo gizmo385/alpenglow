@@ -124,13 +124,6 @@
 <text x="1537.4" y="675" font-size="13" fill="#40c4b2" text-anchor="middle" font-weight="700">mosquitto <tspan fill="#c3bdca" font-weight="400">· Mosquitto</tspan></text>
 </g>
 <style>.card{cursor:default}.card:hover rect{stroke:#e9e6ee;stroke-width:2}</style>
-<g class="el card" data-label="Servo" data-on="otel" data-nets="otel servo_bot_default">
-<title>Servo
-• otel
-• servo_bot_default</title>
-<rect x="110" y="64" width="116" height="28" rx="5" fill="#1a1f26" stroke="#4a5563" stroke-width="1.4"/>
-<text x="168" y="82.68" font-size="13" fill="#e9e6ee" text-anchor="middle" font-weight="500">Servo</text>
-</g>
 <g class="el card" data-label="Pi-hole" data-on="caddy otel" data-nets="caddy otel pihole_pihole">
 <title>Pi-hole
 • caddy
