@@ -13,14 +13,10 @@ SERVICE = ROOT / "litellm"
 DISPATCHER = ROOT / "claude-dispatcher"
 
 
-# Agents moved to LiteLLM in the agent editor; the rest stay on Anthropic.
-LITELLM_AGENTS = {"security", "upgrade"}
-
-
 class LiteLLMServiceTests(unittest.TestCase):
     def assert_provider(self, profile, gateway):
-        if profile.name in LITELLM_AGENTS:
-            self.assertEqual(profile.provider, "litellm")
+        """Each agent reaches its own provider, whichever the editor set."""
+        if profile.provider == "litellm":
             self.assertIs(gateway_for(profile, gateway), gateway)
         else:
             self.assertEqual(profile.provider, "anthropic")

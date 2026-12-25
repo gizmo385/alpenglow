@@ -136,7 +136,7 @@ def test_reload_swaps_the_config_and_tells_the_brokers(tmp_path: Path, monkeypat
         return httpx.Response(200, json={"ok": True})
 
     d, root, client = editor_client(tmp_path, monkeypatch, brokers)
-    # security and upgrade use LiteLLM, so loading them needs a gateway.
+    # Agents set to LiteLLM need a gateway to load.
     d.runner.gateway = Gateway("https://example.org", "virtual-key")
     body = client.post("/agents/reload", headers=AUTH).json()
     assert set(d.cfg.profiles) == {"assistant", "ops", "security", "upgrade"}
@@ -228,5 +228,5 @@ def test_provider_catalogue_and_selection_validation(tmp_path, monkeypatch):
     assert catalogue["litellmModels"] == [] and catalogue["litellmError"]
     assert not validate()["ok"]
     # An agent on Anthropic still saves while LiteLLM is down.
-    selected.update(name="ops", files=files_of("ops"))
+    selected["files"] = {"agent.yaml": "provider: anthropic\ntriggers: {manual: true}\n"}
     assert validate()["ok"]

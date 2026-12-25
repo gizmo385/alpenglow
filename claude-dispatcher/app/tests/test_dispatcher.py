@@ -248,9 +248,8 @@ def test_repo_agents_load_unchanged():
     for p in (cfg.profiles["security"], cfg.profiles["upgrade"]):
         assert (p.allowed_tools, p.allowed_users, p.max_turns, p.timeout_minutes) == (tools, users, 30, 20)
         assert (p.memory, p.cpus, p.runtime, p.image_dir) == ("2g", 1.0, None, None)
-        # Both moved to ChatGPT models through LiteLLM in the agent editor.
-        assert (p.provider, p.model, p.background_model) == ("litellm", "chatgpt/gpt-6.2-sol", "chatgpt/gpt-6.2-sol")
-        assert p.models == ("chatgpt/gpt-6.1-terra", "chatgpt/gpt-6.2-sol")
+        # Provider and models are switched in the agent editor, so they aren't pinned here.
+        assert p.provider in ("anthropic", "litellm")
         assert (p.working_bucket, p.replied_bucket) == ("Assessing", "Done")
         assert p.instructions.startswith("The card ") and "Verdict:" in p.instructions
         assert p.manual
