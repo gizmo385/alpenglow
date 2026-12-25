@@ -273,7 +273,10 @@ def test_repo_agents_load_unchanged():
     a = cfg.profiles["assistant"]
     assert a.sessions and a.manual and a.brokers.names == ("docker", "proving", "uptime", "keycloak", "updates", "egress")
     assert a.brokers.egress.services == ("*",)
-    assert set(a.brokers.egress.approve) == {"get_policy", "seen", "add_site", "remove_site", "set_mode"}
+    assert set(a.brokers.egress.approve) == {"add_site", "remove_site", "set_mode"}
+    for op in ("list_services", "get_policy", "seen"):
+        assert op in a.brokers.egress.allow
+        assert not a.brokers.needs_approval("egress", op)
     assert a.brokers.read_names == () and a.brokers.free_sensitive == ()
     assert "assistant" not in cfg.projects.values()
     assert a.repo == config.RepoInput(repo="gizmo385/alpenglow")

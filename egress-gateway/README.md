@@ -295,8 +295,8 @@ sudo docker compose -f claude-dispatcher/compose.yaml up -d --build dispatcher b
 
 Assistant uses the existing updates broker connection. Match `BROKERS_API_TOKEN`
 in the dashboard's .env and dispatcher's .brokers_env. Its `services: ["*"]`
-grant follows the managed inventory automatically. Listing names is free.
-Reading policy or history and each individual mode or site change require
+grant follows the managed inventory automatically. It can read names, policies
+and destination history without approval. Each mode or site change requires
 approval. The broker cannot enroll, detach or recreate containers through
 these tools. No Unix listener is needed for Assistant.
 
@@ -335,7 +335,7 @@ brokers:
   egress:
     services: [egress-test]
     allow: [list_services, get_policy, seen, add_site, remove_site, set_mode]
-    approve: [get_policy, seen, add_site, remove_site, set_mode]
+    approve: [add_site, remove_site, set_mode]
 ```
 
 Rebuild the dispatcher and brokers from `claude-dispatcher/` with the optional

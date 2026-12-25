@@ -17,7 +17,7 @@ brokers:
   egress:
     services: [egress-test]
     allow: [list_services, get_policy, seen, add_site, remove_site, set_mode]
-    approve: [get_policy, seen, add_site, remove_site, set_mode]
+    approve: [add_site, remove_site, set_mode]
 """
 
 
@@ -25,7 +25,7 @@ def test_scope_and_approvals(tmp_path, monkeypatch):
     with pytest.raises(ValueError, match="explicitly"):
         load(tmp_path, SESSION + GRANT.replace("[egress-test]", "['*', other]"))
     with pytest.raises(ValueError, match="approval"):
-        load(tmp_path, SESSION + GRANT.replace("approve: [get_policy, seen, add_site,", "approve: ["))
+        load(tmp_path, SESSION + GRANT.replace("approve: [add_site,", "approve: ["))
     profile = load(tmp_path, SESSION + GRANT)
     tools = server.build_brokers("egress")["egress"]
     sent = []
@@ -104,10 +104,14 @@ def test_all_managed_uses_dashboard_and_requires_approval(tmp_path, monkeypatch)
 
     monkeypatch.setattr(egress.updates, "dashboard", Dashboard)
     assert json.loads(tools["list_services"].run(profile, {})) == ["egress-test", "new-service"]
+    for op in ("get_policy", "seen"):
+        assert not profile.brokers.needs_approval("egress", op)
+        tools[op].run(profile, {"service": "new-service"})
+        assert sent[-1] == {"op": op, "service": "new-service"}
     for op in ("add_site", "remove_site", "set_mode"):
         args = {"service": "new-service", **({"mode": "listed"} if op == "set_mode" else {"site": "example.com"})}
         with pytest.raises(server.ToolError, match="allowed"):
             tools[op].run(profile, args)
         allowed(lambda: tools[op].run(profile, args))
         assert sent[-1] == {**args, "op": op, "agent": profile.name, "by": "chris (dashboard)"}
-    assert len(sent) == 4
+    assert len(sent) == 6

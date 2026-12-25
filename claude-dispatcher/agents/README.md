@@ -357,7 +357,7 @@ The optional [egress broker](../../egress-gateway/README.md#optional-dispatcher-
 manages web policy for services on the main Docker daemon. This is separate
 from the agent's own `egress:` destinations. Assistant uses `services: ["*"]`
 through the authenticated dashboard to follow all currently managed services.
-It can list names freely. Reading policy or history and each site or mode
-change require approval. Enrollment and removal are dashboard admin actions.
+It can read service names, policies and destination history freely. Each
+site or mode change requires approval. Enrollment and removal are dashboard admin actions.
 For a narrower grant, specify exact names and configure the local socket
 listener with those names.
