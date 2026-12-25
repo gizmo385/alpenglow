@@ -26,6 +26,7 @@ jobs:
       - name: Only opted-in containers require firewall readiness
         run: sh egress-gateway/test/startup.sh
       - name: Check service account and mount permissions
+        timeout-minutes: 5
         working-directory: egress-gateway
         run: |
           printf 'OTHER=value\nEGRESS_UID=1000\nEGRESS_GID=1000\n' > .env
@@ -36,7 +37,7 @@ jobs:
           grep -qx OTHER=value .env
           ./egress apply
           docker compose build
-          docker compose run --rm --no-deps egress-gateway -e '
+          docker compose run --rm --no-deps --entrypoint node egress-gateway -e '
             const fs = require("fs"), assert = require("assert/strict");
             assert.equal(process.getuid(), Number(process.argv[1]));
             assert.equal(process.getgid(), Number(process.argv[2]));
