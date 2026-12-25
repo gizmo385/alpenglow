@@ -179,7 +179,7 @@ test("listed: HTTP by Host header; a name resolving to a private address is refu
   }
 });
 
-test("watch: everything passes and the names are recorded", async () => {
+test("watch: named TLS reaches the upstream", async () => {
   writeConfig({ local: { subnet: "127.0.0.0/8", mode: "watch" } });
   const up = await upstream();
   const g = await gateway(up);
@@ -261,5 +261,28 @@ test("a refused upstream logs one decision with a reason", async (t) => {
     assert.match(decisions[0].why, /connect: ECONNREFUSED/);
   } finally {
     g.close();
+  }
+});
+
+test("the same listeners enforce watch, listed and none on consecutive connections", async () => {
+  const up = await upstream();
+  const g = await gateway(up);
+  const hello = await clientHello("example.com");
+  const req = "GET / HTTP/1.1\r\nHost: example.com\r\n\r\n";
+  try {
+    for (const [mode, sites, allowed] of [
+      ["watch", [], true], ["listed", [], false], ["listed", ["example.com"], true],
+      ["none", ["example.com"], false], ["watch", [], true],
+    ]) {
+      writeConfig({ local: { subnet: "127.0.0.0/8", mode, sites } });
+      const before = g.lookups.length;
+      const expected = allowed ? "hello from upstream" : "";
+      assert.equal(await exchange(g.http.address().port, req), expected);
+      assert.equal(await exchange(g.tls.address().port, hello), expected);
+      assert.equal(g.lookups.length - before, allowed ? 2 : 0);
+    }
+  } finally {
+    g.close();
+    up.srv.close();
   }
 });
