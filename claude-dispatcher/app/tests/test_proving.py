@@ -719,7 +719,7 @@ def test_proving_tools_over_mcp(docker):
 
 def test_build_brokers_picks_what_this_process_serves():
     assert set(server.build_brokers()) == {"signoz", "docker", "proving", "uptime", "keycloak", "updates", "crowdsec",
-                                           "agents"}
+                                           "agents", "egress"}
     assert set(server.build_brokers("proving")) == {"proving"}
     with pytest.raises(ValueError, match="no broker github"):
         server.build_brokers("github")

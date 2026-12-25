@@ -16,6 +16,8 @@ target=/etc/egress-firewall.conf
 stage=$(mktemp /etc/egress-firewall.XXXXXX)
 trap 'rm -f "$stage" "$stage.old"' EXIT
 install -m 0644 -o root -g root "$CONF" "$stage"
+# The daemon must be available for installation, never for a boot-time load.
+python3 -I "$HERE/../network_check.py" "$stage" "$HERE/../state/policy/gateway.json"
 EGRESS_FIREWALL_CONF="$stage" sh "$HERE/egress-firewall.sh" check
 
 install -m 0755 -o root -g root "$HERE/egress-firewall.sh" /usr/local/sbin/egress-firewall

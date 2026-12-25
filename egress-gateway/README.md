@@ -2,13 +2,14 @@
 
 Puts chosen services behind a transparent egress proxy: their internet
 traffic goes only where `egress.yaml` says, without the service needing
-any proxy settings. A service that isn't listed in `egress.yaml` is not
-affected at all.
+any proxy settings. Keep the entire reserved IPv4 block exclusive to the gateway.
+An unknown source inside that block is denied public access. Other Docker
+networks keep their normal routes.
 
 ```
 FreshRSS ──default route──▶ egress-freshrss bridge ──▶ host firewall
                                                         ├─ TCP 443/80 to a public address ─▶ REDIRECT ─▶ egress gateway ─▶ the site
-                                                        └─ anything else to a public address ─▶ dropped (mode listed/none)
+                                                        └─ anything else to a public address ─▶ dropped (every mode)
 FreshRSS ──caddy, postgres networks──▶ unchanged
 ```
 
@@ -21,12 +22,11 @@ FreshRSS ──caddy, postgres networks──▶ unchanged
    to their own addresses, so Caddy, Postgres and the other containers are
    reached exactly as before. Everything bound for the internet takes the
    default route, so it leaves from a subnet that only this service uses.
-2. **The host firewall** (`firewall/egress-firewall.sh`) matches those
-   subnets and nothing else. TCP 443 and 80 to a public address are
+2. **The host firewall** (`firewall/egress-firewall.sh`) matches the full
+   reserved block. TCP 443 and 80 to a public address are
    `REDIRECT`ed to the gateway on this host. Anything else to a public
    address (other ports, UDP, QUIC) is logged as `egress-drop` and dropped.
-   In watch mode it's logged as `egress-watch` and let through. Private
-   destinations are never touched.
+   Private destinations remain direct. Watch learns named web traffic only.
 3. **The gateway** (`gateway.js`) reads the site's name from the client's
    first bytes: the server name (SNI) in the TLS ClientHello, or the `Host`
    header for plain HTTP. It finds the service from the source address and
@@ -41,7 +41,7 @@ Modes, per service:
 
 | mode | web (TCP 443, 80) | anything else to the internet |
 |---|---|---|
-| `watch` | allowed; each site is recorded for `egress seen` | allowed, logged |
+| `watch` | allowed; each site is recorded for `egress seen` | dropped, logged |
 | `listed` | only `sites` (a site also allows its subdomains) | dropped, logged |
 | `none` | dropped | dropped, logged |
 
@@ -54,14 +54,13 @@ these logs into SigNoz.
 egress-gateway/egress add freshrss            # picks a subnet, prints the compose lines
 # paste those lines into freshrss/compose.yaml, then:
 egress-gateway/egress apply                   # checks, writes state/
-sudo egress-gateway/firewall/install.sh       # loads the firewall rules
 docker compose -f freshrss/compose.yaml up -d # joins the new network
 ```
 
 New services start in `watch` mode. After a few days of normal use,
 `egress-gateway/egress seen freshrss` shows recent successful web connections by site, and
 `egress seen freshrss --add` puts them on its list. Then set `mode: listed`
-and run `apply` and `install.sh` again.
+and run `apply` again.
 
 The gateway retains the 10,000 most recently used service and hostname pairs
 across all services. It saves changes every five seconds and on clean shutdown.
@@ -69,9 +68,11 @@ Eviction resets that pair's count. Review the proposed sites before switching
 modes, especially for services that contact many different feeds.
 
 `apply` writes `state/policy/gateway.json`, which the gateway re-reads by itself,
-so a change to a service's `sites` needs nothing more. A new service or a
-changed mode also changes `state/firewall.conf`, and `apply` says when to
-run `install.sh`.
+so adding a service or changing a mode or site list requires no firewall
+reload. The firewall only needs reinstalling on first setup, a block
+change or a change to the firewall implementation. Existing connections
+are unaffected by policy edits. Docker operations still need normal
+Docker permissions.
 
 CI runs `egress check`, which fails when an opted-in service's compose file
 doesn't match `egress.yaml`: missing network, wrong subnet, `gw_priority`
@@ -83,8 +84,8 @@ Docker requests the firewall at boot and waits for the attempt to finish
 (45 second start timeout). The dependency is optional. If loading fails,
 Docker starts and unrelated containers can run normally.
 
-Each opted-in service mounts a file named for its subnet, for example
-`/run/egress-firewall/172.31.1.0-24.ready`. The unit owns the runtime
+Each opted-in service mounts a file named for the shared block, for example
+`/run/egress-firewall/block-172.31.0.0-16.ready`. The unit owns the runtime
 directory. The firewall publishes files after both rule tables load.
 The read-only bind uses `create_host_path: false` so a missing file prevents
 both new and previously created containers from starting. Keep existing
@@ -110,7 +111,7 @@ flush requires reloading and checking the rules.
 
 - **One service:** remove its readiness mount and egress network from Compose,
   recreate it with `docker compose up -d SERVICE` in its directory, then
-  remove the entry from `egress.yaml` and run `apply` and `install.sh`.
+  remove the entry from `egress.yaml` and run `apply`.
 - **Everything:** the commands below leave Docker running. Stopping the
   unit removes readiness files. The last command removes filtering and gives
   running services direct access. To let opted-in containers start again
@@ -160,6 +161,34 @@ rename `seen.json.tmp` to `seen.json` after a complete write.
 The old `state/seen.json` is ignored. No history is migrated or deleted.
 Run a fresh watch-mode request, wait at least five seconds and run
 `egress-gateway/egress seen` to check the new history.
+
+## Upgrade from per-service rules
+
+From the checkout root, change any existing opted-in mounts to the block
+filename shown above. The test Compose file is already updated. Run once:
+
+```sh
+cd egress-gateway
+./egress apply
+sudo ./firewall/install.sh
+sudo docker compose up -d --build
+sudo docker compose -f test/compose.yaml up -d --force-recreate
+./egress test --all --sudo-docker
+```
+
+Recreate any other opted-in containers with their new readiness mounts.
+No Docker restart is needed. Watch no longer permits non-web internet
+traffic. Check existing watch-mode services before upgrading.
+
+The installer checks the staged block against the running Docker daemon's
+automatic pools and every network before changing installed files. It stops
+on inspection errors or overlap, except for a configured Compose bridge with
+the expected name, Compose network label and subnet. Use `./egress check --docker`
+to repeat this check with Docker access. Without socket access, use
+`sudo python3 -I network_check.py state/firewall.conf state/policy/gateway.json`
+after applying. These checks are snapshots. Docker does not reserve the
+range, and the boot unit cannot query Docker before it starts. Do not
+manually allocate other networks in this range.
 
 ## Setup
 
@@ -221,46 +250,74 @@ docker exec egress-test curl -sS -o /dev/null -w '%{http_code}\n' https://exampl
 docker logs egress-gateway | tail -1                # "verdict":"watch","host":"example.com"
 ```
 
-Then put it in `listed` mode with `sites: [example.com]`, run `apply` and
-`install.sh`, and check:
+### Automated live checks
+
+From `egress-gateway/`, use `./egress test --current` for the applied mode or
+`./egress test --all` for watch, listed (example.com only), then none.
+Append `--sudo-docker` if Docker commands require sudo. Run the CLI as the
+checkout owner. The suite checks the disposable peer and subnet, curls
+example.com and github.com over HTTP and HTTPS, matches gateway verdicts
+(including the reason for a denial) and checks persisted watch counts.
+Use the local Docker daemon with readable container logs.
+
+The all-mode suite temporarily changes only the test entry in generated
+policy. It holds the same lock as CLI and broker edits, leaves YAML and
+firewall rules alone, and restores the original policy on success, failure,
+Ctrl-C or SIGTERM. After power loss or SIGKILL, run `./egress apply`.
+Watch observations are retained. The isolated firewall tests above cover
+the block-wide forwarding drop independently. Remove the disposable service
+with `docker compose -f test/compose.yaml down`.
+
+## Optional dispatcher broker
+
+The trusted dispatcher brokers talk to a local Unix socket. No agent
+gets this socket, Docker access, sudo or the checkout. The listener runs as
+the checkout owner. It can only edit sites and modes of existing services
+named on its command line. Changes update `egress.yaml` and the live policy
+and leave a local Git diff for review. It refuses edits when the applied
+policy and YAML differ. Review and commit wanted changes before pulling.
+
+For a first test from `egress-gateway/`, prepare a private socket directory
+and leave the listener running in a terminal. The dispatcher container
+uses BROKERS_UID as both UID and GID. Use that numeric GID below.
 
 ```sh
-docker exec egress-test curl -sS -m 5 https://example.com -o /dev/null -w '%{http_code}\n'   # 200
-docker exec egress-test curl -sS -m 5 https://github.com                  # fails: not listed
-docker exec egress-test sh -c 'echo x | nc -u -w2 1.1.1.1 53'             # no answer: dropped
-sudo journalctl -k -g egress-drop | tail -1                               # the UDP packet
+sudo install -d -o "$(id -u)" -g "$(id -u claude-brokers)" -m 2750 state/control
+./egress serve --service egress-test
 ```
 
-`docker compose -f egress-gateway/test/compose.yaml down` removes it.
+Repeat `--service` for additional explicit names. The socket is mode 0660.
+Only grant its group to trusted brokers. A process with socket access can
+perform the operations in that scope directly. Human approval is enforced
+by the dispatcher. Stop the listener to disable control without affecting
+the gateway. For persistent use, run the same command in a user service
+with uv on its PATH.
 
-## Original traffic tests (before the firewall reload changes)
+In a manual session agent's `agent.yaml`, merge the following grant under
+`brokers`. No agent receives this grant automatically.
 
-This was run against Docker Engine 29.9.3 with its iptables backend. A
-network namespace on the host stood in for the internet: a TEST-NET address
-running HTTPS with its own certificate, plain HTTP, a server on 8443 and a
-UDP echo.
+```yaml
+brokers:
+  egress:
+    services: [egress-test]
+    allow: [list_services, get_policy, seen, add_site, remove_site, set_mode]
+    approve: [get_policy, seen, add_site, remove_site, set_mode]
+```
 
-- `gw_priority: 10` made the egress network the test container's default
-  route, with the other network still reached directly.
-- **Watch mode:** HTTPS and HTTP went through the gateway and were recorded
-  in `seen.json`. Port 8443 and UDP still got through.
-- **Listed mode:**
-  - A listed site and its subdomain went through, with curl checking the
-    server's real certificate (`--cacert`), so TLS was end to end.
-  - An unlisted site was closed over both HTTPS and HTTP, without its name
-    ever being looked up.
-  - Port 8443 and UDP were dropped and logged.
-  - A container on the other network was still reachable.
-- **None mode:** HTTPS was dropped too, and the other network was still
-  reachable.
-- **`stop`:** removed every rule, and direct access came back. Running
-  `start` twice left one hook in each chain.
-- **Gateway stopped in listed mode:** connections were refused (fail
-  closed). After it was restarted, they worked again.
-- **Gateway ports:** they refused connections from outside the block.
+Rebuild the dispatcher and brokers from `claude-dispatcher/` with the optional
+override. Keep both files in subsequent deployments or the mount goes away.
 
-Not tested here: the systemd unit and `install.sh` (no systemd in the test
-machine), and the real FreshRSS.
+```sh
+sudo docker compose -f compose.yaml -f compose.egress.yaml up -d --build dispatcher brokers
+```
+
+Refresh the agent configuration and its egress proxy as for any new
+broker grant (see the dispatcher README). In a new session, ask for
+`list_services`, then `get_policy` and `seen`. Approve adding example.com
+and switching to listed. Run `./egress test --current --sudo-docker` on
+the host. Reject a mode change and verify policy is unchanged. Finally
+restore the initial mode and sites through approved calls. The broker
+cannot change subnets, onboard services or run the test suite.
 
 ## Limits
 

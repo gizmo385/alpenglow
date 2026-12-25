@@ -15,7 +15,7 @@
 //   watch   allowed, and the name is recorded in SEEN_FILE, so a service's
 //           list can be built from what it really uses (`egress seen`)
 //   listed  allowed only if it's on the service's sites
-//   none    never reaches here (the firewall drops it); refused if it does
+//   none    all public web connections refused here
 //
 // An allowed connection is made by us, to the name the client asked for (not
 // to the address it used, which we don't see), after checking that the name
@@ -100,13 +100,14 @@ function currentConfig(file = CONFIG_FILE) {
     config = { mtimeMs: -1, services: [] };
     return config.services;
   }
-  if (stat.mtimeMs !== config.mtimeMs) {
+  if (stat.mtimeMs !== config.mtimeMs || stat.ino !== config.ino) {
     try {
-      config = { mtimeMs: stat.mtimeMs, services: loadConfig(fs.readFileSync(file, "utf8")) };
+      config = { mtimeMs: stat.mtimeMs, ino: stat.ino, services: loadConfig(fs.readFileSync(file, "utf8")) };
       log({ verdict: "config", why: `loaded ${config.services.length} services` });
     } catch (err) {
       // Keep the last good config, as the proving rules do.
       config.mtimeMs = stat.mtimeMs;
+      config.ino = stat.ino;
       log({ verdict: "config", why: `not loaded, keeping the last good one: ${err.message}` });
     }
   }
@@ -130,7 +131,7 @@ function listed(host, sites) {
 function decide(service, host) {
   if (!service) return ["deny", "not from an egress subnet"];
   if (!host) return ["deny", "no site name (TLS without SNI, or HTTP without Host)"];
-  if (service.mode === "watch") return ["watch", "watch mode allows everything"];
+  if (service.mode === "watch") return ["watch", "watch mode allows named web traffic"];
   if (service.mode === "listed") return listed(host, service.sites) ? ["allow", "listed"] : ["deny", "not on the list"];
   return ["deny", "mode none"];
 }
