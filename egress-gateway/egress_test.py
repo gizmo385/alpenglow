@@ -274,3 +274,60 @@ def test_live_suite_requires_actual_policy_denials(tmp_path, monkeypatch):
     drop_logs = True
     with pytest.raises(RuntimeError, match="expected deny"):
         smoke.run(path, history, egress.write, False, False)
+
+
+@pytest.mark.parametrize("fail", [False, True])
+def test_dashboard_network_membership(repo, monkeypatch, fail):
+    import enrollment
+    from types import SimpleNamespace
+
+    compose = repo / "reader" / "compose.yaml"
+    write(compose, "services:\n  reader:\n    image: example\n    networks: [caddy, postgres]\n    volumes: [data:/data]\n"
+          "  helper: {image: helper}\nnetworks:\n  caddy: {external: true}\n  postgres: {external: true}\nvolumes: {data: {}}\n")
+    write(egress.CONFIG, config("  {}\n"))
+    assert egress.main(["apply"]) == 0
+    old = {p: p.read_text() for p in (egress.CONFIG, compose, egress.live_policy())}
+    calls = []
+    monkeypatch.setattr(network_check, "inspect", lambda *a: [])
+    removed = []
+
+    def docker(_, op, *args):
+        if op == "ls":
+            return "egress-reader\n"
+        if op == "inspect":
+            return json.dumps([{"Name": "egress-reader", "Id": "bridge-id", "Driver": "bridge",
+                                "Labels": {"com.docker.compose.network": "egress-reader"},
+                                "IPAM": {"Config": [{"Subnet": "172.31.1.0/24"}]}}])
+        assert op == "rm"
+        removed.append(args)
+
+    monkeypatch.setattr(network_check, "docker", docker)
+
+    def run(cmd, **kwargs):
+        if "up" in cmd:
+            calls.append(cmd)
+            assert "--no-deps" in cmd and cmd[-1] == "reader"
+            if fail and len(calls) == 1:
+                raise enrollment.subprocess.CalledProcessError(1, cmd)
+        return SimpleNamespace(stdout="reader\n")
+
+    monkeypatch.setattr(enrollment.subprocess, "run", run)
+    payload = {"op": "enroll", "project": "reader", "service": "reader"}
+    if fail:
+        with pytest.raises(enrollment.subprocess.CalledProcessError):
+            enrollment.change(egress, payload)
+        assert all(p.read_text() == text for p, text in old.items())
+        assert len(calls) == 2
+        assert removed == [("bridge-id",)]
+        return
+    enrollment.change(egress, payload)
+    assert egress.read_policy()["services"]["reader"]["mode"] == "watch"
+    assert egress.check(egress.load()) == []
+    enrollment.change(egress, {**payload, "op": "detach"})
+    assert not egress.read_policy()["services"]
+    doc = egress.yaml().load(compose.read_text())
+    assert list(doc["services"]["reader"]["networks"]) == ["caddy", "postgres"]
+    assert doc["services"]["reader"]["volumes"] == ["data:/data"]
+    assert doc["services"]["helper"] == {"image": "helper"}
+    assert len(calls) == 2
+    assert removed == [("bridge-id",)]

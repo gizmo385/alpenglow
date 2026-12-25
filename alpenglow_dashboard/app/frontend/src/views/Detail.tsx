@@ -37,6 +37,7 @@ import { Icon } from "../lib/icons";
 import { useData } from "../store/data";
 import { useToast } from "../store/toast";
 import { ComposeTab } from "./detail/ComposeTab";
+import { EgressTab } from "./detail/EgressTab";
 import { LogsTab } from "./detail/LogsTab";
 import { OverviewTab, STATUS_LABEL, STATUS_VAR } from "./detail/OverviewTab";
 import { ResourcesTab } from "./detail/ResourcesTab";
@@ -45,11 +46,12 @@ import styles from "./views.module.css";
 import head from "./Detail.module.css";
 import css from "./detail/detail.module.css";
 
-type Tab = "overview" | "resources" | "security" | "logs" | "compose";
+type Tab = "overview" | "resources" | "security" | "egress" | "logs" | "compose";
 const TABS: { key: Tab; label: string }[] = [
   { key: "overview", label: "Overview" },
   { key: "resources", label: "Resources" },
   { key: "security", label: "Security" },
+  { key: "egress", label: "Egress" },
   { key: "logs", label: "Logs" },
   { key: "compose", label: "Compose" },
 ];
@@ -278,6 +280,7 @@ export function Detail() {
         ))}
       {tab === "resources" && id && <ResourcesTab serviceId={id} />}
       {tab === "security" && id && <SecurityTab serviceId={id} />}
+      {tab === "egress" && id && <EgressTab key={id} serviceId={id} />}
       {tab === "logs" && id && <LogsTab serviceId={id} />}
       {tab === "compose" && id && <ComposeTab serviceId={id} />}
     </div>

@@ -104,7 +104,26 @@ async function mutate<T>(path: string, method: "POST" | "PUT", body?: unknown): 
   });
 }
 
+export type WebMode = "watch" | "listed" | "none";
+export type EgressMember = {
+  name: string;
+  membershipReason: string | null;
+  policy: null | {
+    mode: WebMode;
+    subnet: string;
+    sites: string[];
+    observed: { total: number; recent: Record<string, { count: number; last: string }> };
+  };
+};
+export type EgressEdit =
+  | { op: "set_mode"; mode: WebMode }
+  | { op: "add_site" | "remove_site"; site: string }
+  | { op: "enroll" | "detach"; confirm: true };
+
 export const api = {
+  egress: (id: string) => request<{ services: EgressMember[] }>(`/api/services/${encodeURIComponent(id)}/egress`),
+  changeEgress: (id: string, service: string, change: EgressEdit) =>
+    mutate<{ warning?: string }>(`/api/services/${encodeURIComponent(id)}/egress`, "POST", { service, ...change }),
   health: () => request<Health>("/api/health"),
   me: () => request<Me>("/api/me"),
   discord: () => request<DiscordLinks>("/api/discord"),

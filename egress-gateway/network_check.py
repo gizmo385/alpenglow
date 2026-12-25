@@ -46,6 +46,7 @@ def inspect(block, services):
     errors = conflicts(block, services, nets, pools)
     if errors:
         raise ValueError("\n".join(errors))
+    return nets
 
 
 if __name__ == "__main__":

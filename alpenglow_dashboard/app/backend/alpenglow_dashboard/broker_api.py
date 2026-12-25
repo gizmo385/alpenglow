@@ -24,9 +24,11 @@ import os
 import re
 
 from fastapi import APIRouter, HTTPException, Request
-from pydantic import BaseModel
+from typing import Literal
 
-from . import actions, audit, builds, inventory, security
+from pydantic import BaseModel, ConfigDict, Field
+
+from . import actions, audit, builds, egress, inventory, security
 from .integrations import updates
 
 router = APIRouter(prefix="/internal/brokers", tags=["brokers"])
@@ -154,3 +156,25 @@ def _audit_tail(service_id: str) -> list[dict]:
             if len(out) == _AUDIT_LINES:
                 break
     return out
+
+
+class EgressCall(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    op: Literal["list_services", "get_policy", "seen", "add_site", "remove_site", "set_mode"]
+    service: str | None = Field(default=None, pattern=r"^[a-z0-9][a-z0-9_-]*$", max_length=128)
+    mode: egress.Mode | None = None
+    site: str | None = Field(default=None, min_length=1, max_length=253)
+    by: str | None = None
+    agent: str | None = None
+
+
+@router.post("/egress")
+async def egress_call(body: EgressCall, request: Request):
+    _check(request)
+    if body.op != "list_services" and not body.service:
+        raise HTTPException(422, "Missing service")
+    user = "broker"
+    if body.op in egress.WRITES:
+        user = _user(Caller(by=body.by or "", agent=body.agent or ""))
+    payload = body.model_dump(exclude_none=True, exclude={"agent", "by"})
+    return {"result": await egress.execute(payload, user)}

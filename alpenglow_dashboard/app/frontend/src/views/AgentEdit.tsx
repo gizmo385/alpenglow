@@ -560,8 +560,8 @@ function BrokerScope({ b, g, o, set }: { b: CatalogueBroker; g: BrokerGrant; o?:
   if (b.name === "egress") return (
     <span className={styles.scopes}>
       <label className={cx(styles.scope, !same(g.services ?? [], o?.services ?? []) && styles.scopeChanged)}>
-        Services (exact names)
-        <input className="input" defaultValue={(g.services ?? []).join(", ")} placeholder="egress-test"
+        Services (names or * for all managed)
+        <input className="input" defaultValue={(g.services ?? []).join(", ")} placeholder="egress-test or *"
           onChange={(e) => set({ services: e.target.value.split(",").map((x) => x.trim()).filter(Boolean) })} />
       </label>
     </span>

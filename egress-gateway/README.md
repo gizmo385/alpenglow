@@ -268,7 +268,41 @@ Watch observations are retained. The isolated firewall tests above cover
 the block-wide forwarding drop independently. Remove the disposable service
 with `docker compose -f test/compose.yaml down`.
 
+## Dashboard and Assistant
+
+Open **Services → a project → Egress** as an administrator. Pick a Compose
+service if there are several. Try **egress-gateway → Egress → egress-test**
+first. Add a site from the Watch history or enter a domain, choose Listed,
+and refresh after an Assistant change. Mode and site edits apply to new
+connections without restarting containers or reinstalling firewall rules.
+
+**Enable Watch mode** and removal require confirmation. The dashboard checks
+the reserved block, edits Compose and the gateway policy, then recreates the
+selected running service without pulling or building. Use the host for shared
+service names, custom networking, or infrastructure with disabled controls.
+Check other network paths such as IPv6 before relying on filtering.
+On failure it attempts to restore the files and recreate the previous service.
+Check Compose status and run `./egress check --docker` on the host before retrying.
+These operations leave local Git changes. Review and commit changes you want to keep.
+
+After the static firewall and gateway setup above, rebuild from /services
+(keep any existing Compose overrides):
+
+```bash
+sudo docker compose -f alpenglow_dashboard/compose.yaml up -d --build dashboard
+sudo docker compose -f claude-dispatcher/compose.yaml up -d --build dispatcher brokers
+```
+
+Assistant uses the existing updates broker connection. Match `BROKERS_API_TOKEN`
+in the dashboard's .env and dispatcher's .brokers_env. Its `services: ["*"]`
+grant follows the managed inventory automatically. Listing names is free.
+Reading policy or history and each individual mode or site change require
+approval. The broker cannot enroll, detach or recreate containers through
+these tools. No Unix listener is needed for Assistant.
+
 ## Optional dispatcher broker
+
+For agents with an explicit list of service names, keep the socket setup below.
 
 The trusted dispatcher brokers talk to a local Unix socket. No agent
 gets this socket, Docker access, sudo or the checkout. The listener runs as
@@ -294,7 +328,7 @@ the gateway. For persistent use, run the same command in a user service
 with uv on its PATH.
 
 In a manual session agent's `agent.yaml`, merge the following grant under
-`brokers`. No agent receives this grant automatically.
+`brokers`. This example grants access to just the test service.
 
 ```yaml
 brokers:

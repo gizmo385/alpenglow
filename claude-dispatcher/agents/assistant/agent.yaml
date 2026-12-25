@@ -62,6 +62,12 @@ inputs:
 # Write tools have to be listed in `approve`. This agent has web access, so
 # it may only read something private (a container's logs) behind a yes too.
 brokers:
+  # All present and future managed services. Private reads and every
+  # mutation need approval. The broker cannot enroll or recreate services.
+  egress:
+    services: ["*"]
+    allow: [list_services, get_policy, seen, add_site, remove_site, set_mode]
+    approve: [get_policy, seen, add_site, remove_site, set_mode]
   proving:
     allow: [up, ps, logs, restart, down]
     max_stacks: 5
