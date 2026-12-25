@@ -163,13 +163,13 @@
 <path d="M530,455 L530,494" fill="none" stroke="#9fd36a" stroke-width="1.6" stroke-linejoin="round"/>
 </g>
 <g class="el lane t-ollama" data-users="linkwarden tandoor">
-<path d="M530,494 L530,533" fill="none" stroke="#9fd36a" stroke-width="1.6" stroke-linejoin="round"/>
+<path d="M530,494 L530,502" fill="none" stroke="#9fd36a" stroke-width="1.6" stroke-linejoin="round"/>
 </g>
-<g class="el lane t-ollama" data-users="linkwarden tandoor twenty">
-<path d="M530,533 L530,541" fill="none" stroke="#9fd36a" stroke-width="1.6" stroke-linejoin="round"/>
+<g class="el lane t-ollama" data-users="linkwarden tandoor claude-dispatcher">
+<path d="M530,502 L530,533" fill="none" stroke="#9fd36a" stroke-width="1.6" stroke-linejoin="round"/>
 </g>
-<g class="el lane t-ollama" data-users="linkwarden tandoor twenty claude-dispatcher">
-<path d="M530,541 L530,871 L471.467,871 L471.467,947" fill="none" stroke="#9fd36a" stroke-width="1.6" marker-end="url(#ah-9fd36a)" stroke-linejoin="round"/>
+<g class="el lane t-ollama" data-users="linkwarden tandoor claude-dispatcher twenty">
+<path d="M530,533 L530,871 L471.467,871 L471.467,947" fill="none" stroke="#9fd36a" stroke-width="1.6" marker-end="url(#ah-9fd36a)" stroke-linejoin="round"/>
 </g>
 <g class="el lane t-keycloak" data-users="futo-backups">
 <path d="M514,377 L514,416" fill="none" stroke="#e8923a" stroke-width="1.6" stroke-linejoin="round"/>
@@ -178,22 +178,22 @@
 <path d="M514,416 L514,460" fill="none" stroke="#e8923a" stroke-width="1.6" stroke-linejoin="round"/>
 </g>
 <g class="el lane t-keycloak" data-users="futo-backups alpenglow_dashboard copyparty">
-<path d="M514,460 L514,533" fill="none" stroke="#e8923a" stroke-width="1.6" stroke-linejoin="round"/>
+<path d="M514,460 L514,494" fill="none" stroke="#e8923a" stroke-width="1.6" stroke-linejoin="round"/>
 </g>
 <g class="el lane t-keycloak" data-users="futo-backups alpenglow_dashboard copyparty claude-dispatcher">
-<path d="M514,533 L514,859 L386.933,859 L386.933,947" fill="none" stroke="#e8923a" stroke-width="1.6" marker-end="url(#ah-e8923a)" stroke-linejoin="round"/>
+<path d="M514,494 L514,859 L386.933,859 L386.933,947" fill="none" stroke="#e8923a" stroke-width="1.6" marker-end="url(#ah-e8923a)" stroke-linejoin="round"/>
 </g>
 <g class="el lane t-docker-proxy" data-users="caddy">
 <path d="M776,300 L776,421" fill="none" stroke="#9aa3b5" stroke-width="1.6" stroke-linejoin="round"/>
 </g>
 <g class="el lane t-docker-proxy" data-users="caddy alpenglow_dashboard">
-<path d="M776,421 L776,541" fill="none" stroke="#9aa3b5" stroke-width="1.6" stroke-linejoin="round"/>
+<path d="M776,421 L776,502" fill="none" stroke="#9aa3b5" stroke-width="1.6" stroke-linejoin="round"/>
 </g>
 <g class="el lane t-docker-proxy" data-users="caddy alpenglow_dashboard claude-dispatcher">
-<path d="M776,541 L776,572" fill="none" stroke="#9aa3b5" stroke-width="1.6" stroke-linejoin="round"/>
+<path d="M776,502 L776,533" fill="none" stroke="#9aa3b5" stroke-width="1.6" stroke-linejoin="round"/>
 </g>
 <g class="el lane t-docker-proxy" data-users="caddy alpenglow_dashboard claude-dispatcher cve-scanner">
-<path d="M776,572 L776,763 L871.867,763 L871.867,947" fill="none" stroke="#9aa3b5" stroke-width="1.6" marker-end="url(#ah-9aa3b5)" stroke-linejoin="round"/>
+<path d="M776,533 L776,763 L871.867,763 L871.867,947" fill="none" stroke="#9aa3b5" stroke-width="1.6" marker-end="url(#ah-9aa3b5)" stroke-linejoin="round"/>
 </g>
 <g class="el lane t-signoz" data-users="caddy">
 <path d="M760,300 L760,411" fill="none" stroke="#6fb7f0" stroke-width="1.6" stroke-linejoin="round"/>
@@ -202,7 +202,10 @@
 <path d="M760,411 L760,421" fill="none" stroke="#6fb7f0" stroke-width="1.6" stroke-linejoin="round"/>
 </g>
 <g class="el lane t-signoz" data-users="caddy alpenglow_dashboard updates-tracker">
-<path d="M760,421 L760,533" fill="none" stroke="#6fb7f0" stroke-width="1.6" stroke-linejoin="round"/>
+<path d="M760,421 L760,494" fill="none" stroke="#6fb7f0" stroke-width="1.6" stroke-linejoin="round"/>
+</g>
+<g class="el lane t-signoz" data-users="caddy alpenglow_dashboard updates-tracker claude-dispatcher">
+<path d="M760,494 L760,533" fill="none" stroke="#6fb7f0" stroke-width="1.6" stroke-linejoin="round"/>
 </g>
 <g class="el lane t-signoz" data-users="caddy alpenglow_dashboard updates-tracker claude-dispatcher crowdsec">
 <path d="M760,533 L760,907 L748.133,907 L748.133,947" fill="none" stroke="#6fb7f0" stroke-width="1.6" marker-end="url(#ah-6fb7f0)" stroke-linejoin="round"/>
@@ -211,10 +214,10 @@
 <path d="M498,450 L498,847 L272.133,847 L272.133,947" fill="none" stroke="#e3c44c" stroke-width="1.6" marker-end="url(#ah-e3c44c)" stroke-linejoin="round"/>
 </g>
 <g class="el lane t-litellm" data-users="claude-dispatcher">
-<path d="M744,525 L744,895 L623.8,895 L623.8,947" fill="none" stroke="#e07ad6" stroke-width="1.6" marker-end="url(#ah-e07ad6)" stroke-linejoin="round"/>
+<path d="M744,486 L744,895 L623.8,895 L623.8,947" fill="none" stroke="#e07ad6" stroke-width="1.6" marker-end="url(#ah-e07ad6)" stroke-linejoin="round"/>
 </g>
 <g class="el lane t-postgres" data-users="claude-dispatcher">
-<path d="M482,525 L482,835 L174,835 L174,947" fill="none" stroke="#a68cf2" stroke-width="1.6" marker-end="url(#ah-a68cf2)" stroke-linejoin="round"/>
+<path d="M482,486 L482,835 L174,835 L174,947" fill="none" stroke="#a68cf2" stroke-width="1.6" marker-end="url(#ah-a68cf2)" stroke-linejoin="round"/>
 </g>
 <g class="el lane t-docker-proxy" data-users="updates-tracker">
 <path d="M958,416 L958,455" fill="none" stroke="#9aa3b5" stroke-width="1.6" stroke-linejoin="round"/>
@@ -357,32 +360,32 @@
 <circle cx="498" cy="450" r="3" fill="#e3c44c"/>
 </g>
 <g class="el t-docker-proxy" data-svc="claude-dispatcher">
-<path d="M712,541 L776,541" fill="none" stroke="#9aa3b5" stroke-width="1.6" stroke-linejoin="round"/>
-<circle cx="776" cy="541" r="3" fill="#9aa3b5"/>
+<path d="M712,502 L776,502" fill="none" stroke="#9aa3b5" stroke-width="1.6" stroke-linejoin="round"/>
+<circle cx="776" cy="502" r="3" fill="#9aa3b5"/>
 </g>
 <g class="el t-keycloak" data-svc="claude-dispatcher">
-<path d="M562,533 L514,533" fill="none" stroke="#e8923a" stroke-width="1.6" stroke-linejoin="round"/>
-<circle cx="514" cy="533" r="3" fill="#e8923a"/>
+<path d="M562,494 L514,494" fill="none" stroke="#e8923a" stroke-width="1.6" stroke-linejoin="round"/>
+<circle cx="514" cy="494" r="3" fill="#e8923a"/>
 </g>
 <g class="el t-litellm" data-svc="claude-dispatcher">
-<path d="M712,525 L744,525" fill="none" stroke="#e07ad6" stroke-width="1.6" stroke-linejoin="round"/>
-<circle cx="744" cy="525" r="3" fill="#e07ad6"/>
+<path d="M712,486 L744,486" fill="none" stroke="#e07ad6" stroke-width="1.6" stroke-linejoin="round"/>
+<circle cx="744" cy="486" r="3" fill="#e07ad6"/>
 </g>
 <g class="el t-ollama" data-svc="claude-dispatcher">
-<path d="M562,541 L530,541" fill="none" stroke="#9fd36a" stroke-width="1.6" stroke-linejoin="round"/>
-<circle cx="530" cy="541" r="3" fill="#9fd36a"/>
+<path d="M562,502 L530,502" fill="none" stroke="#9fd36a" stroke-width="1.6" stroke-linejoin="round"/>
+<circle cx="530" cy="502" r="3" fill="#9fd36a"/>
 </g>
 <g class="el t-postgres" data-svc="claude-dispatcher">
-<path d="M562,525 L482,525" fill="none" stroke="#a68cf2" stroke-width="1.6" stroke-linejoin="round"/>
-<circle cx="482" cy="525" r="3" fill="#a68cf2"/>
+<path d="M562,486 L482,486" fill="none" stroke="#a68cf2" stroke-width="1.6" stroke-linejoin="round"/>
+<circle cx="482" cy="486" r="3" fill="#a68cf2"/>
 </g>
 <g class="el t-signoz" data-svc="claude-dispatcher">
-<path d="M712,533 L760,533" fill="none" stroke="#6fb7f0" stroke-width="1.6" stroke-linejoin="round"/>
-<circle cx="760" cy="533" r="3" fill="#6fb7f0"/>
+<path d="M712,494 L760,494" fill="none" stroke="#6fb7f0" stroke-width="1.6" stroke-linejoin="round"/>
+<circle cx="760" cy="494" r="3" fill="#6fb7f0"/>
 </g>
 <g class="el t-docker-proxy" data-svc="cve-scanner">
-<path d="M712,572 L776,572" fill="none" stroke="#9aa3b5" stroke-width="1.6" stroke-linejoin="round"/>
-<circle cx="776" cy="572" r="3" fill="#9aa3b5"/>
+<path d="M712,533 L776,533" fill="none" stroke="#9aa3b5" stroke-width="1.6" stroke-linejoin="round"/>
+<circle cx="776" cy="533" r="3" fill="#9aa3b5"/>
 </g>
 <g class="el t-docker-proxy" data-svc="updates-tracker">
 <path d="M942,416 L958,416" fill="none" stroke="#9aa3b5" stroke-width="1.6" stroke-linejoin="round"/>
@@ -507,25 +510,21 @@
 <rect x="562" y="440" width="150" height="30" rx="5" fill="#1a1f26" stroke="#4a5563" stroke-width="1.4"/>
 <text x="637" y="459.86" font-size="13.5" fill="#e9e6ee" text-anchor="middle" font-weight="500">Copyparty</text>
 </g>
-<g class="el svc" data-svc="attic" data-label="Attic">
-<rect x="562" y="479" width="150" height="30" rx="5" fill="#1a1f26" stroke="#4a5563" stroke-width="1.4"/>
-<text x="637" y="498.86" font-size="13.5" fill="#e9e6ee" text-anchor="middle" font-weight="500">Attic</text>
-</g>
 <g class="el svc t-docker-proxy t-keycloak t-litellm t-ollama t-postgres t-signoz" data-svc="claude-dispatcher" data-label="Claude Dispatcher" data-deps="docker-proxy keycloak litellm ollama postgres signoz" data-peers="alpenglow_dashboard crowdsec uptime_kuma vikunja">
-<rect x="562" y="518" width="150" height="30" rx="5" fill="#1a1f26" stroke="#4a5563" stroke-width="1.4" stroke-dasharray="4 3"/>
-<text x="637" y="537.86" font-size="13.5" fill="#e9e6ee" text-anchor="middle" font-weight="500">Claude Dispatcher</text>
+<rect x="562" y="479" width="150" height="30" rx="5" fill="#1a1f26" stroke="#4a5563" stroke-width="1.4" stroke-dasharray="4 3"/>
+<text x="637" y="498.86" font-size="13.5" fill="#e9e6ee" text-anchor="middle" font-weight="500">Claude Dispatcher</text>
 </g>
 <g class="el svc t-docker-proxy" data-svc="cve-scanner" data-label="Cve Scanner" data-deps="docker-proxy">
-<rect x="562" y="557" width="150" height="30" rx="5" fill="#1a1f26" stroke="#4a5563" stroke-width="1.4" stroke-dasharray="4 3"/>
-<text x="637" y="576.86" font-size="13.5" fill="#e9e6ee" text-anchor="middle" font-weight="500">Cve Scanner</text>
+<rect x="562" y="518" width="150" height="30" rx="5" fill="#1a1f26" stroke="#4a5563" stroke-width="1.4" stroke-dasharray="4 3"/>
+<text x="637" y="537.86" font-size="13.5" fill="#e9e6ee" text-anchor="middle" font-weight="500">Cve Scanner</text>
 </g>
 <g class="el svc" data-svc="ddclient" data-label="ddclient">
-<rect x="562" y="596" width="150" height="30" rx="5" fill="#1a1f26" stroke="#4a5563" stroke-width="1.4" stroke-dasharray="4 3"/>
-<text x="637" y="615.86" font-size="13.5" fill="#e9e6ee" text-anchor="middle" font-weight="500">ddclient</text>
+<rect x="562" y="557" width="150" height="30" rx="5" fill="#1a1f26" stroke="#4a5563" stroke-width="1.4" stroke-dasharray="4 3"/>
+<text x="637" y="576.86" font-size="13.5" fill="#e9e6ee" text-anchor="middle" font-weight="500">ddclient</text>
 </g>
 <g class="el svc" data-svc="egress-gateway" data-label="Egress Gateway">
-<rect x="562" y="635" width="150" height="30" rx="5" fill="#1a1f26" stroke="#4a5563" stroke-width="1.4" stroke-dasharray="4 3"/>
-<text x="637" y="654.86" font-size="13.5" fill="#e9e6ee" text-anchor="middle" font-weight="500">Egress Gateway</text>
+<rect x="562" y="596" width="150" height="30" rx="5" fill="#1a1f26" stroke="#4a5563" stroke-width="1.4" stroke-dasharray="4 3"/>
+<text x="637" y="615.86" font-size="13.5" fill="#e9e6ee" text-anchor="middle" font-weight="500">Egress Gateway</text>
 </g>
 <g class="el svc t-backup" data-svc="kopia" data-label="Kopia">
 <rect x="792" y="362" width="150" height="30" rx="5" fill="#1a1f26" stroke="#4a5563" stroke-width="1.4"/>

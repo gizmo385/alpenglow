@@ -36,11 +36,6 @@ services:
     icon: ph-speaker-high
     description: Multi-channel ambient sound machine controlled through Home Assistant over MQTT.
 
-  attic:
-    category: Infrastructure
-    icon: ph-package
-    description: Self-hosted Nix binary cache server.
-
   audiobookshelf:
     category: Media
     icon: ph-headphones

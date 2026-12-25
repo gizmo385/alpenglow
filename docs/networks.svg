@@ -351,72 +351,66 @@
 <rect x="1494" y="540" width="116" height="28" rx="5" fill="#1a1f26" stroke="#4a5563" stroke-width="1.4"/>
 <text x="1552" y="558.68" font-size="13" fill="#e9e6ee" text-anchor="middle" font-weight="500">ddclient</text>
 </g>
-<g class="el card" data-label="Attic" data-on="caddy" data-nets="caddy">
-<title>Attic
-• caddy</title>
-<rect x="72" y="860" width="116" height="28" rx="5" fill="#1a1f26" stroke="#4a5563" stroke-width="1.4"/>
-<text x="130" y="878.68" font-size="13" fill="#e9e6ee" text-anchor="middle" font-weight="500">Attic</text>
-</g>
 <g class="el card" data-label="Audiobookshelf" data-on="caddy" data-nets="caddy">
 <title>Audiobookshelf
 • caddy</title>
-<rect x="196" y="860" width="116" height="28" rx="5" fill="#1a1f26" stroke="#4a5563" stroke-width="1.4"/>
-<text x="254" y="878.68" font-size="13" fill="#e9e6ee" text-anchor="middle" font-weight="500">Audiobookshelf</text>
+<rect x="134" y="860" width="116" height="28" rx="5" fill="#1a1f26" stroke="#4a5563" stroke-width="1.4"/>
+<text x="192" y="878.68" font-size="13" fill="#e9e6ee" text-anchor="middle" font-weight="500">Audiobookshelf</text>
 </g>
 <g class="el card" data-label="Beszel" data-on="caddy" data-nets="caddy">
 <title>Beszel
 • caddy</title>
-<rect x="320" y="860" width="116" height="28" rx="5" fill="#1a1f26" stroke="#4a5563" stroke-width="1.4"/>
-<text x="378" y="878.68" font-size="13" fill="#e9e6ee" text-anchor="middle" font-weight="500">Beszel</text>
+<rect x="258" y="860" width="116" height="28" rx="5" fill="#1a1f26" stroke="#4a5563" stroke-width="1.4"/>
+<text x="316" y="878.68" font-size="13" fill="#e9e6ee" text-anchor="middle" font-weight="500">Beszel</text>
 </g>
 <g class="el card" data-label="Futo Backups" data-on="caddy" data-nets="caddy futo-backups_backend">
 <title>Futo Backups
 • caddy
 • futo-backups_backend</title>
-<rect x="444" y="860" width="116" height="28" rx="5" fill="#1a1f26" stroke="#4a5563" stroke-width="1.4"/>
-<text x="502" y="878.68" font-size="13" fill="#e9e6ee" text-anchor="middle" font-weight="500">Futo Backups</text>
+<rect x="382" y="860" width="116" height="28" rx="5" fill="#1a1f26" stroke="#4a5563" stroke-width="1.4"/>
+<text x="440" y="878.68" font-size="13" fill="#e9e6ee" text-anchor="middle" font-weight="500">Futo Backups</text>
 </g>
 <g class="el card" data-label="ImmichFrame" data-on="caddy" data-nets="caddy">
 <title>ImmichFrame
 • caddy</title>
-<rect x="568" y="860" width="116" height="28" rx="5" fill="#1a1f26" stroke="#4a5563" stroke-width="1.4"/>
-<text x="626" y="878.68" font-size="13" fill="#e9e6ee" text-anchor="middle" font-weight="500">ImmichFrame</text>
+<rect x="506" y="860" width="116" height="28" rx="5" fill="#1a1f26" stroke="#4a5563" stroke-width="1.4"/>
+<text x="564" y="878.68" font-size="13" fill="#e9e6ee" text-anchor="middle" font-weight="500">ImmichFrame</text>
 </g>
 <g class="el card" data-label="Jellyfin" data-on="caddy" data-nets="caddy">
 <title>Jellyfin
 • caddy</title>
-<rect x="692" y="860" width="116" height="28" rx="5" fill="#1a1f26" stroke="#4a5563" stroke-width="1.4"/>
-<text x="750" y="878.68" font-size="13" fill="#e9e6ee" text-anchor="middle" font-weight="500">Jellyfin</text>
+<rect x="630" y="860" width="116" height="28" rx="5" fill="#1a1f26" stroke="#4a5563" stroke-width="1.4"/>
+<text x="688" y="878.68" font-size="13" fill="#e9e6ee" text-anchor="middle" font-weight="500">Jellyfin</text>
 </g>
 <g class="el card" data-label="Kopia" data-on="caddy" data-nets="caddy">
 <title>Kopia
 • caddy</title>
-<rect x="816" y="860" width="116" height="28" rx="5" fill="#1a1f26" stroke="#4a5563" stroke-width="1.4"/>
-<text x="874" y="878.68" font-size="13" fill="#e9e6ee" text-anchor="middle" font-weight="500">Kopia</text>
+<rect x="754" y="860" width="116" height="28" rx="5" fill="#1a1f26" stroke="#4a5563" stroke-width="1.4"/>
+<text x="812" y="878.68" font-size="13" fill="#e9e6ee" text-anchor="middle" font-weight="500">Kopia</text>
 </g>
 <g class="el card" data-label="motionEye" data-on="caddy" data-nets="caddy">
 <title>motionEye
 • caddy</title>
-<rect x="940" y="860" width="116" height="28" rx="5" fill="#1a1f26" stroke="#4a5563" stroke-width="1.4"/>
-<text x="998" y="878.68" font-size="13" fill="#e9e6ee" text-anchor="middle" font-weight="500">motionEye</text>
+<rect x="878" y="860" width="116" height="28" rx="5" fill="#1a1f26" stroke="#4a5563" stroke-width="1.4"/>
+<text x="936" y="878.68" font-size="13" fill="#e9e6ee" text-anchor="middle" font-weight="500">motionEye</text>
 </g>
 <g class="el card" data-label="Music Assistant" data-on="caddy" data-nets="caddy">
 <title>Music Assistant
 • caddy</title>
-<rect x="1064" y="860" width="116" height="28" rx="5" fill="#1a1f26" stroke="#4a5563" stroke-width="1.4"/>
-<text x="1122" y="878.68" font-size="13" fill="#e9e6ee" text-anchor="middle" font-weight="500">Music Assistant</text>
+<rect x="1002" y="860" width="116" height="28" rx="5" fill="#1a1f26" stroke="#4a5563" stroke-width="1.4"/>
+<text x="1060" y="878.68" font-size="13" fill="#e9e6ee" text-anchor="middle" font-weight="500">Music Assistant</text>
 </g>
 <g class="el card" data-label="Proving links" data-on="caddy" data-nets="caddy">
 <title>Proving links
 • caddy</title>
-<rect x="1188" y="860" width="116" height="28" rx="5" fill="#1a1f26" stroke="#4a5563" stroke-width="1.4"/>
-<text x="1246" y="878.68" font-size="13" fill="#e9e6ee" text-anchor="middle" font-weight="500">Proving links</text>
+<rect x="1126" y="860" width="116" height="28" rx="5" fill="#1a1f26" stroke="#4a5563" stroke-width="1.4"/>
+<text x="1184" y="878.68" font-size="13" fill="#e9e6ee" text-anchor="middle" font-weight="500">Proving links</text>
 </g>
 <g class="el card" data-label="TREK" data-on="caddy" data-nets="caddy">
 <title>TREK
 • caddy</title>
-<rect x="1312" y="860" width="116" height="28" rx="5" fill="#1a1f26" stroke="#4a5563" stroke-width="1.4"/>
-<text x="1370" y="878.68" font-size="13" fill="#e9e6ee" text-anchor="middle" font-weight="500">TREK</text>
+<rect x="1250" y="860" width="116" height="28" rx="5" fill="#1a1f26" stroke="#4a5563" stroke-width="1.4"/>
+<text x="1308" y="878.68" font-size="13" fill="#e9e6ee" text-anchor="middle" font-weight="500">TREK</text>
 </g>
 <text x="1552" y="530" font-size="12" fill="#c3bdca" text-anchor="middle" font-weight="400">no shared network</text>
 <text x="100" y="960" font-size="14" fill="#9a94a3" text-anchor="start" font-weight="600">Key</text>

@@ -242,9 +242,6 @@ images:
       max_bump: major
       soak: 0d
       verdict: Easy
-  ghcr.io/zhaofengli/attic:
-    tag: 12cbeca141f46e1ade76728bce8adc447f2166c6
-    digest: sha256:18574aba70fc89d2b695273fbe2e7b2f8ad7e8e786b4cc535124fbe14bada1d0
   ghcr.io/klutchell/dnscrypt-proxy:
     tag: v2.1.20
     digest: sha256:9d4e4c1408f71f669ffdc34836d801442dddd7c176838c6d129938d2c1bd95b1
