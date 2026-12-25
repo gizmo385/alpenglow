@@ -68,7 +68,7 @@ across all services. It saves changes every five seconds and on clean shutdown.
 Eviction resets that pair's count. Review the proposed sites before switching
 modes, especially for services that contact many different feeds.
 
-`apply` writes `state/gateway.json`, which the gateway re-reads by itself,
+`apply` writes `state/policy/gateway.json`, which the gateway re-reads by itself,
 so a change to a service's `sites` needs nothing more. A new service or a
 changed mode also changes `state/firewall.conf`, and `apply` says when to
 run `install.sh`.
@@ -123,6 +123,44 @@ sudo systemctl stop egress-firewall
 sudo /usr/local/sbin/egress-firewall stop
 ```
 
+## Gateway account and storage
+
+For a new install or an upgrade from the original shared state directory,
+run these commands as the checkout owner. Remove any local Compose override
+that mounts the old `state/` directory before proceeding.
+
+```sh
+cd egress-gateway
+./setup-account.sh
+./egress apply
+sudo docker compose up -d --build --force-recreate
+sudo docker compose exec -T egress-gateway id
+cd ..
+```
+
+The script reuses the local `egress-gateway` account or creates a non-login
+system account with sudo. It updates only the UID and GID settings in
+`.env` and prepares two directories. The gateway requires these settings
+and directories before it can start. On an existing installation with
+unchanged firewall rules, no firewall reload or Docker restart is needed.
+
+| Host path | Owner | Container access |
+| --- | --- | --- |
+| `state/policy/gateway.json` | Checkout owner | Read-only at `/policy/gateway.json` |
+| `state/history/seen.json` | Gateway account | Read-write under `/history` |
+| `state/firewall.conf` | Checkout owner | Outside both mounts |
+
+The directories use mode 2750. New files inherit the directory group and
+are published with mode 0640. This lets the gateway read policy and the
+checkout owner's primary group read history. Only the owner of each
+directory can replace its files. Mounting directories lets `egress apply`
+replace the policy without restarting the gateway and lets the gateway
+rename `seen.json.tmp` to `seen.json` after a complete write.
+
+The old `state/seen.json` is ignored. No history is migrated or deleted.
+Run a fresh watch-mode request, wait at least five seconds and run
+`egress-gateway/egress seen` to check the new history.
+
 ## Setup
 
 Once, in this order:
@@ -133,10 +171,7 @@ Once, in this order:
    change the block and test subnet in `egress.yaml` and update the subnet
    and readiness filename in `test/compose.yaml`. `egress add` also
    skips any subnet a Docker network already uses.
-2. **The gateway:** `egress-gateway/egress apply`, then
-   `docker compose up -d --build` in `egress-gateway/`. It runs as uid/gid
-   1000 and writes `state/seen.json`; set `EGRESS_UID`/`EGRESS_GID` in
-   `egress-gateway/.env` if the checkout belongs to another user.
+2. **The gateway** — follow [Gateway account and storage](#gateway-account-and-storage).
 3. **The firewall:** `sudo egress-gateway/firewall/install.sh`. It installs
    `egress-firewall.service`, which runs before Docker on boot and on Docker
    restarts. Only containers with the readiness mount depend on success.
