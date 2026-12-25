@@ -319,7 +319,7 @@ def firewall_config(data) -> str:
 def write(path: Path, text: str) -> None:
     tmp = path.with_suffix(path.suffix + ".tmp")
     tmp.write_text(text)
-    tmp.chmod(0o640)
+    tmp.chmod((path.stat().st_mode & 0o777) if path.exists() and path.suffix == ".yaml" else 0o640)
     tmp.replace(path)
 
 
@@ -396,6 +396,13 @@ def read_policy():
     return data
 
 
+def history(name):
+    path = STATE / "history" / "seen.json"
+    hosts = json.loads(path.read_text()).get(name, {}) if path.exists() else {}
+    latest = sorted(hosts.items(), key=lambda item: item[1]["last"], reverse=True)
+    return {"total": len(hosts), "recent": dict(latest[:100])}
+
+
 def control(request, permitted):
     """No arbitrary paths, commands, subnet allocation or firewall operations."""
     op = request["op"]
@@ -403,26 +410,39 @@ def control(request, permitted):
         original = CONFIG.read_text()
         data = read_policy()
         services = data["services"]
+        if permitted is None:  # dashboard process only, never the scoped socket
+            permitted = set(services)
+            if op == "detail":
+                policies = gateway_config(data)["services"]
+                result = {}
+                for name in request["names"]:
+                    if name in policies:
+                        source = find_service(name)[0]
+                        if source and source.relative_to(ROOT).parts[0] == request["project"]:
+                            result[name] = {**policies[name], "observed": history(name)}
+                return result
         if op == "list_services":
             return sorted(set(services) & permitted)
         name = request["service"]
         if name not in permitted or name not in services:
             raise Problem("service unavailable")
         svc = services[name]
+        if project := request.get("project"):
+            source = find_service(name)[0]
+            if not source or source.relative_to(ROOT).parts[0] != project:
+                raise Problem("service belongs to a different Compose project")
         if op == "get_policy":
             return gateway_config(data)["services"][name]
         if op == "seen":
-            path = STATE / "history" / "seen.json"
-            hosts = json.loads(path.read_text()).get(name, {}) if path.exists() else {}
-            latest = sorted(hosts.items(), key=lambda item: item[1]["last"], reverse=True)
-            return {"total": len(hosts), "recent": dict(latest[:100])}
+            return history(name)
         if op == "set_mode":
             if request["mode"] not in MODES:
                 raise Problem("unknown mode")
             svc["mode"] = request["mode"]
         elif op in ("add_site", "remove_site"):
             host = request["site"].lower().removesuffix(".")
-            if len(host) > 253 or not SITE.fullmatch(host) or is_address(host):
+            if (len(host) > 253 or not SITE.fullmatch(host) or is_address(host) or not all(
+                    re.fullmatch(r"[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?", part) for part in host.split("."))):
                 raise Problem("expected a bare host name")
             sites = svc.setdefault("sites", [])
             matches = [site for site in sites if str(site).lower().rstrip(".") == host]
@@ -497,6 +517,19 @@ def cmd_test(args):
     return 0
 
 
+def cmd_request(args):
+    """One local JSON request from the authenticated dashboard."""
+    request = json.load(sys.stdin)
+    if request["op"] in ("enroll", "detach"):
+        from enrollment import change
+        with exclusive():
+            result = change(sys.modules[__name__], request)
+    else:
+        result = control(request, None)
+    print(json.dumps(result))
+    return 0
+
+
 def main(argv=None) -> int:
     parser = argparse.ArgumentParser(prog="egress", description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     sub = parser.add_subparsers(dest="cmd", required=True)
@@ -512,6 +545,7 @@ def main(argv=None) -> int:
     seen.add_argument("service", nargs="?")
     seen.add_argument("--add", action="store_true", help="put them on the service's sites")
     seen.set_defaults(fn=cmd_seen)
+    sub.add_parser("request", help="one local dashboard request on stdin").set_defaults(fn=cmd_request)
     serve = sub.add_parser("serve", help="offer scoped policy operations on the local broker socket")
     serve.add_argument("--service", action="append", required=True, help="permitted service (repeatable)")
     serve.set_defaults(fn=cmd_serve)
@@ -523,11 +557,11 @@ def main(argv=None) -> int:
     test.set_defaults(fn=cmd_test)
     args = parser.parse_args(argv)
     try:
-        if args.cmd in ("serve", "check"):
+        if args.cmd in ("serve", "check", "request"):
             return args.fn(args)
         with exclusive():
             return args.fn(args)
-    except (Problem, OSError, ValueError) as err:
+    except (Problem, OSError, ValueError, subprocess.SubprocessError) as err:
         print(f"egress: {err}", file=sys.stderr)
         return 1
 

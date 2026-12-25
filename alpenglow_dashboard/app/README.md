@@ -626,3 +626,10 @@ app/
         ├── components/        (C1) shared primitives
         └── views/             (C1–C4) Shell, Overview, Updates, Detail
 ```
+
+
+## Service egress
+
+Administrators can manage individual Compose services on the Egress tab.
+The dashboard uses the host checkout's gateway CLI as the policy owner.
+See [setup and Assistant approvals](../../egress-gateway/README.md#dashboard-and-assistant).

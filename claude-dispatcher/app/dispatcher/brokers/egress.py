@@ -1,8 +1,8 @@
-"""Scoped policy operations through the checkout owner's local socket."""
+"""Scoped policy operations via the dashboard or an explicitly scoped local socket."""
 import json
 import socket
 
-from . import actions
+from . import actions, updates
 
 SOCKET = "/run/egress-control/policy.sock"
 
@@ -22,15 +22,27 @@ def tools(Tool, ToolError):
             grant = profile.brokers.egress
             if not grant or name not in grant.allow:
                 raise ToolError("not granted")
-            if name != "list_services" and args.get("service") not in grant.services:
+            all_managed = grant.services == ("*",)
+            if not all_managed and name != "list_services" and args.get("service") not in grant.services:
                 raise ToolError("service outside this grant")
+            request = {**args, "op": name}
             if summary:
                 try:
-                    actions.approved()
+                    by, _ = actions.approved()
                 except RuntimeError as err:
                     raise ToolError(str(err)) from err
+            # Wildcard means the dashboard's current managed inventory. A
+            # named grant keeps its existing second, socket-side allowlist.
+            if all_managed:
+                if summary:
+                    request.update(by=by[:100], agent=profile.name)
+                try:
+                    reply = updates.dashboard().call("POST", "/egress", request)
+                except updates.DashboardError as err:
+                    raise ToolError(str(err)) from err
+                return json.dumps(reply["result"])
             try:
-                reply = exchange({**args, "op": name})
+                reply = exchange(request)
             except (OSError, ValueError) as err:
                 raise ToolError("Egress control unavailable. Check the socket and egress serve.") from err
             if "error" in reply:

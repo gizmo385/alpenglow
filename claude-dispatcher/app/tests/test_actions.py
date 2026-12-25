@@ -112,7 +112,7 @@ def test_private_reads_on_an_agent_that_can_send_things_out_must_ask(tmp_path):
 def test_the_real_agents_load():
     cfg = config.load(Path(__file__).resolve().parents[2] / "agents")
     a, o = cfg.profiles["assistant"], cfg.profiles["ops"]
-    assert a.brokers.names == ("docker", "proving", "uptime", "keycloak", "updates")
+    assert a.brokers.names == ("docker", "proving", "uptime", "keycloak", "updates", "egress")
     assert a.brokers.free_sensitive == () and a.approvals
     assert "keycloak.create_client" in a.brokers.gated and "docker.restart" in a.brokers.gated
     assert not a.brokers.needs_approval("keycloak", "clients")

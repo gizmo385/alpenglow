@@ -411,7 +411,7 @@ function ToolsTab({ cat, orig, spec, update }: {
   function addBroker(b: CatalogueBroker) {
     const g: BrokerGrant = { allow: [], approve: [] };
     if (b.scope === "containers") g.containers = ["*"];
-    if (b.scope === "services") g.services = ["*"];
+    if (b.scope === "services") g.services = b.name === "egress" ? [] : ["*"];
     update((s) => ({ ...s, brokers: { ...s.brokers, [b.name]: g } }));
     setAdding(false);
   }
@@ -556,6 +556,15 @@ function BrokerScope({ b, g, o, set }: { b: CatalogueBroker; g: BrokerGrant; o?:
       <input className={cx("input", styles.num)} type="number" min={1} value={g[key] ?? ""} placeholder={String(dflt)}
         onChange={(e) => set({ [key]: e.target.value === "" ? undefined : Number(e.target.value) })} />
     </label>
+  );
+  if (b.name === "egress") return (
+    <span className={styles.scopes}>
+      <label className={cx(styles.scope, !same(g.services ?? [], o?.services ?? []) && styles.scopeChanged)}>
+        Services (names or * for all managed)
+        <input className="input" defaultValue={(g.services ?? []).join(", ")} placeholder="egress-test or *"
+          onChange={(e) => set({ services: e.target.value.split(",").map((x) => x.trim()).filter(Boolean) })} />
+      </label>
+    </span>
   );
   if (b.name === "docker") return <span className={styles.scopes}>{list("containers", "Containers")}{num("log_lines", "Log lines", 300)}</span>;
   if (b.name === "signoz")
