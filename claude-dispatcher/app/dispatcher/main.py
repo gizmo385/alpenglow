@@ -8,6 +8,7 @@ import dataclasses
 import datetime as dt
 import hashlib
 import hmac
+import itertools
 import logging
 import os
 import re
@@ -29,6 +30,7 @@ from .cards import (
     verdict_color,
 )
 from .config import Config, Profile, allows_model
+from .gateway import Gateway, gateway_for, validate_providers
 from .images import Images
 from .github_app import GitHubApp, GitHubError
 from .holds import KIND as SITE_KIND
@@ -39,7 +41,7 @@ from .proving import rules as proving_rules
 from .jobs import CHANGES_MAX_BYTES, SITE, JobResult, Runner, SessionIO, new_run_id
 from .sessions import SESSION_ID, SessionFiles
 from .steps import Step
-from .store import MAX_STEPS, Run, Session, SessionEvent, Store, now
+from .store import MAX_STEPS, CostCheck, Run, Session, SessionEvent, Store, now
 from .brokers import tokens as broker_tokens
 from .vikunja import Vikunja
 from .webhook import Trigger, html_to_text, parse, verify
@@ -152,6 +154,11 @@ def start_of_day() -> dt.datetime:
     return dt.datetime.combine(dt.datetime.now(dt.UTC).date(), dt.time(), dt.UTC)
 
 
+# The store schedules the first check 20 seconds after finish. These are
+# absolute offsets from finish, so a restart doesn't reset the window.
+COST_FOLLOWUPS = (60, 180, 480)
+
+
 class Dispatcher:
     def __init__(
         self,
@@ -164,6 +171,7 @@ class Dispatcher:
         sessions: SessionFiles | None = None,
         github: GitHubApp | None = None,
     ):
+        validate_providers(cfg.profiles, runner.gateway, runner.token)
         self.cfg = cfg
         self.vikunja = vikunja
         self.runner = runner
@@ -233,7 +241,9 @@ class Dispatcher:
             sess = None
             if session_id is not None and self.sessions is not None:
                 sess = self.store.get_session(session_id)
-                state = self.sessions.load(session_id) if sess and sess.claude_session else None
+                if not sess or sess.provider != profile.provider:
+                    return JobResult("The provider changed. Start a new conversation.", is_error=True)
+                state = self.sessions.load(session_id) if sess.claude_session else None
                 approved = (tuple(site["host"] for site in self.store.session_sites(session_id))
                             if profile.approvals else ())
                 denied = (tuple(site["host"] for site in self.store.session_blocked_sites(session_id))
@@ -302,6 +312,9 @@ class Dispatcher:
                 files = snapshot.tar
                 prompt = repos.prompt_note(snapshot, profile.repo) + "\n\n" + prompt
             holds = None
+            gateway = gateway_for(profile, self.runner.gateway)
+            if gateway and gateway.spend_key:
+                self.store.mark_cost_pending(run_id, gateway.url)
             if profile.approvals and session_id is not None:
                 holds = SiteHolds(on_change=lambda sites: self.store.set_holds(run_id, sites))
                 self.live_holds[session_id] = holds
@@ -317,7 +330,48 @@ class Dispatcher:
                 self.store.set_blocked(run_id, result.blocked)
             if io is not None and session_id is not None:
                 result = self._keep_session(session_id, run_id, result)
+            if gateway is not None:
+                # Claude Code priced the gateway's models as Claude: drop
+                # that, and read what they cost from the gateway instead.
+                result = dataclasses.replace(result, cost_usd=None, cost_basis=result.cost_basis or "unknown")
+            elif result.cost_usd is not None:
+                result = dataclasses.replace(result, cost_basis="estimate")
             return result
+
+    async def settle_cost(self, check: CostCheck) -> None:
+        """Only a successful post-window lookup can complete a run's accounting."""
+        try:
+            # Bound the time a slow gateway can delay the next sweep.
+            async with asyncio.timeout(90):
+                usage = await self.runner.gateway.run_usage(check.id, check.started_at)
+            if usage is None or (usage.cost_usd or 0) < (check.cost_usd or 0):
+                # An unavailable or incomplete snapshot must not erase a partial total.
+                return
+            if check.finished_at is None:
+                next_check = check.scanned_at + dt.timedelta(minutes=1)
+            else:
+                # Use the scan time, so a slow early response cannot finalize a run.
+                deadlines = (check.finished_at + dt.timedelta(seconds=n) for n in COST_FOLLOWUPS)
+                next_check = next((t for t in deadlines if t > check.scanned_at), None)
+                if (usage.cost_basis is None and next_check is None
+                        and check.scanned_at < check.finished_at + dt.timedelta(hours=1)):
+                    # No rows yet. Allow for a longer ingestion delay without recording a free run.
+                    next_check = check.scanned_at + dt.timedelta(minutes=5)
+            await asyncio.to_thread(self.store.record_cost, check, usage, next_check)
+        except Exception:
+            log.exception("run %s: gateway cost check failed, will retry", check.id)
+
+    async def recover_costs(self) -> None:
+        """Sweep due running and finished runs on startup and periodically thereafter."""
+        while True:
+            try:
+                checks = await asyncio.to_thread(self.store.due_costs, self.runner.gateway.url)
+                # One dispatcher owns the loop. Finish this sweep before reading again.
+                for batch in itertools.batched(checks, 4):
+                    await asyncio.gather(*(self.settle_cost(check) for check in batch))
+            except Exception:
+                log.exception("could not recover pending gateway costs, will retry")
+            await asyncio.sleep(10)
 
     async def _pull_request_ended(self, sess: Session, profile: Profile, run_id: str) -> bool:
         """Whether the session's pull request was merged since the last run.
@@ -417,6 +471,7 @@ class Dispatcher:
         """Use ``cfg`` (agents/ read again) from the next run on. Runs going
         now keep the profile they started with. Returns the agents whose
         settings changed."""
+        validate_providers(cfg.profiles, self.runner.gateway, self.runner.token)
         changed = [n for n in sorted(set(cfg.profiles) | set(self.cfg.profiles))
                    if cfg.profiles.get(n) != self.cfg.profiles.get(n)]
         for name, p in cfg.profiles.items():
@@ -499,7 +554,8 @@ class Dispatcher:
             return 422, f"{profile.name} can't have sites approved", None
         if not SITE.fullmatch(host):
             return 422, "not a host name", None
-        return 200, "", profile
+        # An active hold belongs to the original provider's isolated proxy.
+        return 200, "", dataclasses.replace(profile, provider=sess.provider)
 
     def _answered_sites(self, session_id: str) -> list[dict]:
         """A session's approved and kept-blocked sites, as permission requests."""
@@ -663,6 +719,10 @@ class Dispatcher:
             sess = self.store.get_session(session_id)
             if sess is None or sess.profile != profile.name:
                 return None, 404, f"there's no {name} session {session_id!r}"
+            if sess.provider != profile.provider:
+                return None, 409, "The agent changed providers. Start a new conversation."
+            if model is None and sess.model and not allows_model(profile, sess.model):
+                return None, 422, f"{name} no longer allows {sess.model}: choose another model"
         if profile.sessions and self.sessions is None:
             return None, 409, f"{name} keeps sessions, but SESSIONS_PATH isn't set"
         request = request.strip()
@@ -676,7 +736,7 @@ class Dispatcher:
         who = (requested_by or None) and requested_by[:200]
         if profile.sessions and session_id is None:
             session_id = new_run_id()
-            self.store.create_session(Session(id=session_id, profile=profile.name, requested_by=who,
+            self.store.create_session(Session(id=session_id, profile=profile.name, requested_by=who, provider=profile.provider,
                                               created_at=now(), updated_at=now(), model=model))
             self.sessions.prune()
         elif session_id is not None:
@@ -701,8 +761,8 @@ class Dispatcher:
             return None, 409, "the last message in this session is still being answered"
         return run, 202, f"accepted as run {run.id}"
 
-    async def handle_manual(self, run: Run, request: str) -> None:
-        profile = self.cfg.profiles[run.profile]
+    async def handle_manual(self, run: Run, request: str, profile: Profile | None = None) -> None:
+        profile = profile or self.cfg.profiles[run.profile]
         if run.model:
             profile = dataclasses.replace(profile, model=run.model)
         finished = False
@@ -718,6 +778,7 @@ class Dispatcher:
             verdict = None if result.is_error or not profile.verdicts else find_verdict(result.text, profile.verdicts)
             self.store.finish(
                 run.id, failed=result.is_error, result=result.text, turns=result.turns, cost_usd=result.cost_usd,
+                total_tokens=result.total_tokens, cost_basis=result.cost_basis,
                 verdict=verdict,
             )
             finished = True
@@ -772,6 +833,7 @@ class Dispatcher:
                 result=result.text,
                 turns=result.turns,
                 cost_usd=result.cost_usd,
+                total_tokens=result.total_tokens, cost_basis=result.cost_basis,
                 verdict=verdict,
             )
             finished = True
@@ -809,6 +871,8 @@ def agent_json(profile: Profile, registry_names: tuple[str, ...] | None = None) 
         "description": profile.description,
         "tools": list(profile.allowed_tools),
         "egress": list(profile.all_egress),
+        "provider": profile.provider,
+        "background_model": profile.background_model,
         "model": profile.model,
         "models": list(profile.models),
         "runtime": profile.runtime,
@@ -908,20 +972,20 @@ def create_app(
             build_root = Path(os.environ.get("BUILD_PATH", "/build"))
             client = docker.from_env()
             images = Images(client, build_root / "job", build_root / "egress")
+            # MODEL_GATEWAY_URL: another provider's models, through LiteLLM
+            # (gateway.py), with its key in place of the Claude token.
+            gateway = Gateway.from_env()
+            if gateway is not None:
+                log.info("LiteLLM available to opted-in agents at %s", gateway.url)
             runner = Runner(
-                os.environ["CLAUDE_CODE_OAUTH_TOKEN"],
+                os.environ.get("CLAUDE_CODE_OAUTH_TOKEN", "").strip(),
                 images,
+                gateway=gateway,
                 client=client,
                 otlp_upstream=os.environ.get("OTLP_UPSTREAM"),
                 broker_secret=os.environ.get("BROKER_SECRET", ""),
                 broker_dir=os.environ.get("BROKER_SOCKET_DIR", ""),
             )
-            if n := store.fail_unfinished():
-                log.warning("marked %d run(s) left unfinished by the last restart as failed", n)
-            # Their containers are still running on the job daemon, with the
-            # Claude token, and nothing will read their results.
-            if n := runner.remove_orphans():
-                log.warning("removed %d job container(s) left running by the last restart", n)
             state["dispatcher"] = Dispatcher(
                 cfg,
                 Vikunja(os.environ["VIKUNJA_API_URL"], os.environ["VIKUNJA_API_TOKEN"]),
@@ -935,6 +999,12 @@ def create_app(
                 ),
                 github=github_app(),
             )
+            if n := store.fail_unfinished():
+                log.warning("marked %d run(s) left unfinished by the last restart as failed", n)
+            # Their containers are still running on the job daemon, with the
+            # Claude token, and nothing will read their results.
+            if n := runner.remove_orphans():
+                log.warning("removed %d job container(s) left running by the last restart", n)
             know_links(state["dispatcher"])
             know_actions(state["dispatcher"])
             state["secret"] = os.environ["WEBHOOK_SECRET"]
@@ -955,9 +1025,17 @@ def create_app(
             backfill = asyncio.create_task(asyncio.to_thread(history.backfill_logged, state["dispatcher"]))
             state["tasks"].add(backfill)
             backfill.add_done_callback(state["tasks"].discard)
-        yield
-        if state["brokers_client"] is not None:
-            await state["brokers_client"].aclose()
+        d = state["dispatcher"]
+        gateway = d.runner.gateway
+        recovery = asyncio.create_task(d.recover_costs()) if gateway and gateway.spend_key else None
+        try:
+            yield
+        finally:
+            if recovery:
+                recovery.cancel()
+                await asyncio.gather(recovery, return_exceptions=True)
+            if state["brokers_client"] is not None:
+                await state["brokers_client"].aclose()
 
     app = FastAPI(title="claude-dispatcher", lifespan=lifespan)
 
@@ -1021,7 +1099,7 @@ def create_app(
         for name, profile in d.cfg.profiles.items():
             a = agent_json(profile, d.cfg.registry.names)
             a["triggers"]["vikunja"]["projects"] = sorted(p for p, n in d.cfg.projects.items() if n == name)
-            a["week"] = stats.get(name, {"runs": 0, "failed": 0, "cost_usd": 0.0})
+            a["week"] = stats.get(name, {"runs": 0, "failed": 0, "cost_usd": None, "estimate_usd": None})
             a["runs_today"] = today.get(name, {}).get("runs", 0)
             a["last_run"] = last[name].to_json(with_result=False) if name in last else None
             agents.append(a)
@@ -1064,7 +1142,32 @@ def create_app(
     @app.get("/agents/catalogue")
     async def agent_catalogue(request: Request) -> dict:
         d = check_dashboard_auth(request)
-        return editing.catalogue(d.cfg.registry)
+        catalogue = editing.catalogue(d.cfg.registry)
+        catalogue["litellmModels"] = []
+        if d.runner.gateway:
+            try:
+                catalogue["litellmModels"] = await d.runner.gateway.available_models()
+                if not catalogue["litellmModels"]:
+                    catalogue["litellmError"] = "No models available to the LiteLLM virtual key."
+            except config_mod.ConfigError as err:
+                catalogue["litellmError"] = str(err)
+        else:
+            catalogue["litellmError"] = "Configure the gateway URL and virtual key to enable LiteLLM."
+        return catalogue
+
+    async def validate_edit(d: Dispatcher, name: str, files: dict) -> tuple[Profile | None, str | None]:
+        profile, why = await asyncio.to_thread(editing.validate, agents_path(), name, files)
+        if profile:
+            try:
+                gateway = d.runner.gateway
+                validate_providers({name: profile}, gateway, d.runner.token)
+                if gateway and profile.provider == "litellm":
+                    missing = gateway.targets(profile).difference(await gateway.available_models())
+                    if missing:
+                        return None, "Unavailable LiteLLM models: " + ", ".join(sorted(missing))
+            except config_mod.ConfigError as err:
+                return None, str(err)
+        return profile, why
 
     @app.post("/agents/validate")
     async def validate_agent(request: Request) -> dict:
@@ -1072,7 +1175,7 @@ def create_app(
         agent's own (a new name is a new agent). Writes nothing."""
         d = check_dashboard_auth(request)
         name, files = await edit_body(request)
-        profile, why = await asyncio.to_thread(editing.validate, agents_path(), name, files)
+        profile, why = await validate_edit(d, name, files)
         current = d.cfg.profiles.get(name)
         return {
             "ok": profile is not None,
@@ -1089,9 +1192,9 @@ def create_app(
         d = check_dashboard_auth(request)
         try:
             cfg = await asyncio.to_thread(config_mod.load, agents_path())
+            changed = d.reload(cfg)
         except config_mod.ConfigError as err:
             raise HTTPException(status_code=422, detail=f"agents/ doesn't load, so nothing changed: {err}") from None
-        changed = d.reload(cfg)
         brokers_ok, brokers_detail = True, None
         try:
             resp = await brokers("POST", "/agents/reload")
@@ -1114,7 +1217,7 @@ def create_app(
             body = await request.json()
         except ValueError:
             body = {}
-        profile, why = await asyncio.to_thread(editing.validate, agents_path(), name, files)
+        profile, why = await validate_edit(d, name, files)
         if profile is None:
             raise HTTPException(status_code=422, detail=why)
         if d.github is None:
@@ -1196,7 +1299,7 @@ def create_app(
         log.info("manual run of %s by %s: %s", body["agent"], requested_by, why)
         if run is None:
             raise HTTPException(status_code=code, detail=why)
-        task = asyncio.create_task(d.handle_manual(run, body["request"].strip()))
+        task = asyncio.create_task(d.handle_manual(run, body["request"].strip(), d.cfg.profiles[run.profile]))
         state["tasks"].add(task)
         task.add_done_callback(state["tasks"].discard)
         return {"id": run.id}
@@ -1235,7 +1338,7 @@ def create_app(
                  body["allowed_by"], why)
         if run is None:
             raise HTTPException(status_code=code, detail=why)
-        task = asyncio.create_task(d.handle_manual(run, text))
+        task = asyncio.create_task(d.handle_manual(run, text, d.cfg.profiles[run.profile]))
         state["tasks"].add(task)
         task.add_done_callback(state["tasks"].discard)
         return {"id": run.id, "session": run.session_id}
@@ -1379,7 +1482,7 @@ def create_app(
             reply = k.continue_reply(subject)
             run, code, why = d.accept_manual(sess.profile, reply, by, session_id)
             if run is not None:
-                task = asyncio.create_task(d.handle_manual(run, reply))
+                task = asyncio.create_task(d.handle_manual(run, reply, d.cfg.profiles[run.profile]))
                 state["tasks"].add(task)
                 task.add_done_callback(state["tasks"].discard)
                 out["run"] = run.id

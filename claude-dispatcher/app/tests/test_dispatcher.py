@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import asyncio
 import dataclasses
+import datetime as dt
 import hashlib
 import hmac
 import json
@@ -38,6 +39,7 @@ from dispatcher.cards import build_prompt, find_verdict, reply_text, verdict_col
 from dispatcher.images import Images, context_tar, tree_hash
 from dispatcher.main import Dispatcher, StepRecorder, create_app
 from dispatcher.steps import Step, steps_from_event, steps_from_line, tool_summary
+from dispatcher.gateway import GatewayUsage
 from dispatcher.store import MAX_STEPS
 from dispatcher.store import Run, Store, now
 from dispatcher.vikunja import Vikunja, to_html
@@ -88,6 +90,69 @@ def test_one_active_run_per_card():
     # Runs not tied to a card don't block each other.
     assert store.try_create(dataclasses.replace(run, id="c", task_id=None))
     assert store.try_create(dataclasses.replace(run, id="d", task_id=None))
+
+
+def test_gateway_cost_survives_finish():
+    store = db()
+    run = Run(id="a", profile="p", trigger="t", task_id=None, title="", requested_by=None, status="queued", created_at=now())
+    store.try_create(run)
+    # The gateway's lookup can land before the run is marked finished.
+    store.start("a")
+    store.mark_cost_pending("a", "https://llm.example.com")
+    store._execute("UPDATE runs SET cost_due_at = now() WHERE id = 'a'")
+    [check] = store.due_costs("https://llm.example.com")
+    store.record_cost(check, GatewayUsage(0.42, "api", 100), now())
+    store.finish("a", failed=False, result="ok", cost_usd=None)
+    assert store.get("a").cost_usd == pytest.approx(0.42)
+    store.finish("a", failed=False, result="ok", cost_usd=1.5)
+    assert store.get("a").cost_usd == pytest.approx(1.5)
+
+
+def test_gateway_costs_survive_restart_and_finish_during_lookup():
+    store = db()
+    url = "https://llm.example.com"
+    for name in ("direct", "partial", "interrupted"):
+        store.try_create(Run(id=name, profile="p", trigger="t", task_id=None, title="",
+                             requested_by=None, status="queued", created_at=now()))
+        store.start(name)
+        if name != "direct":
+            store.mark_cost_pending(name, url)
+    store._execute("UPDATE runs SET cost_due_at = now() WHERE gateway_url IS NOT NULL")
+    running = {c.id: c for c in store.due_costs(url)}
+    assert set(running) == {"partial", "interrupted"}
+    assert all(c.finished_at is None for c in running.values())
+    store.finish("partial", failed=True, result="timeout")
+    # The running lookup arrives late. It can save cost but can't cancel the post-run check.
+    store.record_cost(running["partial"], GatewayUsage(0.15, "api", 100), None)
+    restarted = Store(DATABASE_URL)
+    try:
+        restarted.fail_unfinished()
+        assert not restarted.due_costs(url)
+        store._execute("UPDATE runs SET cost_due_at = now() WHERE cost_due_at IS NOT NULL")
+        assert not restarted.due_costs(url + ".other")
+        pending = {c.id: c for c in restarted.due_costs(url)}
+        assert set(pending) == {"partial", "interrupted"}
+        partial = pending["partial"]
+        assert partial.cost_usd == pytest.approx(0.15)
+        assert partial.finished_at and partial.started_at == store.get("partial").started_at
+        assert pending["interrupted"].finished_at
+        restarted.record_cost(partial, GatewayUsage(0.9, "api", 100), None)
+        # A crash after reading the second run needs no cleanup or expiry delay.
+        [retry] = store.due_costs(url)
+        assert retry.id == "interrupted"
+        store.record_cost(retry, GatewayUsage(None, "subscription", 8010), None)
+        assert not store.due_costs(url)
+        interrupted = store.get("interrupted")
+        assert interrupted.cost_usd is None and interrupted.cost_basis == "subscription"
+        assert interrupted.to_json()["total_tokens"] == 8010
+        assert store.get("partial").total_tokens == 100
+        assert store.get("partial").cost_basis == "api"
+        assert store.get("partial").cost_usd == pytest.approx(0.9)
+        stats = store.stats_since(partial.started_at - dt.timedelta(days=1))["p"]
+        assert stats["cost_usd"] == pytest.approx(0.9)
+        assert stats["estimate_usd"] is None
+    finally:
+        restarted.conn.close()
 
 
 def test_results_are_capped_and_times_are_iso():
@@ -770,6 +835,9 @@ class FakeVikunja:
 
 
 class FakeRunner:
+    token = "direct"
+    gateway = None  # the model API straight to Anthropic
+
     def __init__(self, result=JobResult("Looks safe.", False, 2, 0.05)):
         self.result = result
         self.prompts: list[str] = []
@@ -940,7 +1008,7 @@ def test_agents_api():
     assert a["limits"]["runs_per_day"] == 3 and a["runs_today"] == 1
     assert a["triggers"]["vikunja"] == {"projects": [7], "users": ["chris"]}
     assert a["output"]["vikunja"]["verdicts"][0] == {"name": "Easy", "color": "2e7d32"}
-    assert a["week"] == {"runs": 1, "failed": 0, "cost_usd": 0.05}
+    assert a["week"] == {"runs": 1, "failed": 0, "cost_usd": None, "estimate_usd": 0.05}
     assert a["last_run"]["id"] == run_id and "result" not in a["last_run"]
 
 
@@ -2183,3 +2251,23 @@ def test_the_session_wrapper_tags_what_was_applied(tmp_path):
     out = subprocess.run(["sh", "-c", script, "claude"], input=b"hello", capture_output=True,
                          check=True, env={**env, "INPUT_BYTES": "0", "STATE_BYTES": "0"})
     assert "later.md" in split_unapplied(out.stdout.decode())
+
+
+def test_sessions_keep_their_provider_across_reload(tmp_path):
+    from dispatcher.gateway import Gateway
+    from dispatcher.sessions import SessionFiles
+
+    d, _, runner = make(manual=True, sessions=True)
+    d.sessions = SessionFiles(tmp_path / "sessions", keep_days=14)
+    runner.gateway = Gateway("https://example.org", "virtual")
+    original = d.cfg
+    direct, _, _ = d.accept_manual("test", "direct", "user")
+    assert d.store.get_session(direct.session_id).provider == "anthropic"
+    changed = dataclasses.replace(original.profiles["test"], provider="litellm",
+                                  model="chatgpt/gpt", background_model="qwen3:4b")
+    d.reload(Config({"test": changed}))
+    assert d.accept_manual("test", "continue", "user", direct.session_id)[1] == 409
+    other, _, _ = d.accept_manual("test", "gateway", "user")
+    assert d.store.get_session(other.session_id).provider == "litellm"
+    d.reload(original)
+    assert d.accept_manual("test", "continue", "user", other.session_id)[1] == 409

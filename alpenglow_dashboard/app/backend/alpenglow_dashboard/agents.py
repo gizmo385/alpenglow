@@ -144,7 +144,7 @@ async def _call(method: str, path: str, params: dict | None = None, body: dict |
         raise HTTPException(status_code=502, detail="The claude-dispatcher isn't reachable.") from err
     if resp.status_code == 404:
         raise HTTPException(status_code=404, detail=_detail(resp) or "Not found.")
-    if resp.status_code in (403, 422, 429):  # a refused run: say why
+    if resp.status_code in (403, 409, 422, 429):  # a refused run: say why
         raise HTTPException(status_code=resp.status_code, detail=_detail(resp) or "Refused.")
     if resp.status_code == 401:
         raise HTTPException(status_code=502, detail="The claude-dispatcher refused CLAUDE_DISPATCHER_TOKEN.")

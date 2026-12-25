@@ -59,7 +59,7 @@ import { Card } from "../components";
 import { relativeAgo } from "../lib/format";
 import { Markdown } from "../lib/markdown";
 import { Diff, parseDiff } from "./agents/Diff";
-import { AgentIcon, AgentLink, RunStatusPill, Trigger, Verdict, agentTitle, cost, took, triggerOf } from "./agents/bits";
+import { AgentIcon, AgentLink, RunStatusPill, Trigger, Verdict, agentTitle, runCost, took, triggerOf } from "./agents/bits";
 import styles from "./agents/agents.module.css";
 import views from "./views.module.css";
 
@@ -370,7 +370,8 @@ function Turn({
   const meta = [
     relativeAgo(r.startedAt ?? r.createdAt),
     r.finishedAt && r.startedAt ? took(r) : null,
-    r.costUsd != null ? cost(r.costUsd) : null,
+    r.totalTokens != null ? `${r.totalTokens.toLocaleString()} tokens` : null,
+    r.costBasis || r.costUsd != null ? runCost(r) : null,
   ].filter(Boolean);
   return (
     <li className={`${styles.turn} ${focused ? styles.turnFocused : ""}`} id={`run-${r.id}`}>
@@ -542,7 +543,12 @@ function SessionThread({
         </ol>
         {latest && <HeldRequests run={latest} session={session} steps={latest.id === run.id ? steps : null} onChange={refresh} />}
         <Sites session={session} busy={busy} onChange={refresh} onContinue={(id, host) => sent(id, `${host} is allowed now. Carry on from where you stopped.`)} />
-        {agent?.sessions && <ReplyBox agent={agent} sessionId={session.session.id} busy={busy} onSent={sent} />}
+        {agent?.sessions && ((session.session.provider ?? "anthropic") !== (agent.provider ?? "anthropic") ? (
+          <p className={views.placeholder}>
+            The agent changed providers. <Link to={`/agents?run=${agent.name}`}>Start a new conversation</Link>
+            {" "}to keep this history with the original provider.
+          </p>
+        ) : <ReplyBox agent={agent} sessionId={session.session.id} busy={busy} onSent={sent} />)}
         <div ref={endRef} />
       </Card>
       {(changes || turnDiffs.length > 0 || since) && (
@@ -1569,7 +1575,8 @@ export function AgentRun() {
     `started ${relativeAgo(run.startedAt ?? run.createdAt)}`,
     run.startedAt ? `${run.finishedAt ? "took" : "running for"} ${took(run)}` : null,
     run.turns != null ? `${run.turns} turns` : null,
-    run.costUsd != null ? `${cost(run.costUsd)} API-equivalent` : null,
+    run.totalTokens != null ? `${run.totalTokens.toLocaleString()} tokens` : null,
+    run.costBasis || run.costUsd != null ? runCost(run) : null,
   ].filter(Boolean);
 
   return (
@@ -1678,7 +1685,7 @@ export function AgentRun() {
                   {agent.limits.maxTurns} turns
                 </dd>
                 <dt>Model</dt>
-                <dd>{agent.model ?? "Claude Code's default"}</dd>
+                <dd>{agent.provider === "litellm" ? "LiteLLM" : "Anthropic"} · {agent.model ?? "Default"}</dd>
                 <dt>Tools</dt>
                 <dd>{agent.tools.join(", ")}</dd>
                 <dt>Image</dt>
@@ -1693,7 +1700,7 @@ export function AgentRun() {
             <Card className={styles.sideCard}>
               <div className="card-kicker">Can reach</div>
               <div className={styles.netRow}>
-                <GlobeIcon size={13} /> api.anthropic.com
+                <GlobeIcon size={13} /> {agent.provider === "litellm" ? "LiteLLM" : "api.anthropic.com"}
               </div>
               {sites.map((h) => (
                 <div key={h} className={styles.netRow}>

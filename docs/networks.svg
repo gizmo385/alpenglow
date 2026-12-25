@@ -303,6 +303,14 @@
 <rect x="500" y="680" width="116" height="28" rx="5" fill="#1a1f26" stroke="#4a5563" stroke-width="1.4"/>
 <text x="558" y="698.68" font-size="13" fill="#e9e6ee" text-anchor="middle" font-weight="500">FreshRSS</text>
 </g>
+<g class="el card" data-label="LiteLLM" data-on="caddy ai postgres" data-nets="caddy ai postgres">
+<title>LiteLLM
+• caddy
+• ai
+• postgres</title>
+<rect x="700" y="540" width="116" height="28" rx="5" fill="#1a1f26" stroke="#4a5563" stroke-width="1.4"/>
+<text x="758" y="558.68" font-size="13" fill="#e9e6ee" text-anchor="middle" font-weight="500">LiteLLM</text>
+</g>
 <g class="el card" data-label="Vikunja" data-on="caddy board postgres" data-nets="caddy board postgres">
 <title>Vikunja
 • caddy

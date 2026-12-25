@@ -1,6 +1,6 @@
 # Per-service metadata overrides, merged into the docker/repo inventory (B1).
 # One entry per service directory in /services. Keys:
-#   category:          Media | Productivity | Home | Infrastructure | Monitoring
+#   category:          Media | Productivity | Home | Infrastructure | Shared Infra | Monitoring
 #   icon:              Phosphor icon name (ph-… regular weight)
 #   description:       one-liner shown on cards and the detail view
 #   primary_container: which container supplies image/version/uptime for
@@ -147,6 +147,13 @@ services:
     category: Productivity
     icon: ph-bookmark-simple
     description: Bookmark & link archive. Uses Keycloak for authentication.
+
+  litellm:
+    sso: true
+    name: LiteLLM
+    category: Shared Infra
+    icon: ph-brain
+    description: Optional model gateway and spend tracking for the Claude dispatcher.
 
   mosquitto:
     category: Home

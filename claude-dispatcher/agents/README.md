@@ -32,6 +32,11 @@ with the permissions it adds; anything else here (and the rest of
 
 ## agent.yaml
 
+Agents default to Anthropic. To switch one agent, use the dashboard editor
+or set `provider: litellm` with explicit `model`, `background_model` and
+optional `models` from the virtual key's catalogue. See
+[Other providers](../README.md#other-providers) before enabling it.
+
 ```yaml
 description: One line, shown to Claude and in the dashboard.
 tools: [WebSearch, WebFetch, Read]  # claude --allowedTools; anything else is refused

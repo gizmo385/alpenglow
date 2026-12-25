@@ -16,7 +16,7 @@ const assert = require("node:assert");
 const http = require("node:http");
 const crypto = require("node:crypto");
 const {
-  allowed, approved, privateAddress, otlpPath, otlpLogBody, brokerName, runToken, modelPath, server,
+  allowed, approved, privateAddress, otlpPath, otlpLogBody, brokerName, runToken, modelPath, modelHeaders, server,
 } = require("./egress-proxy.js");
 
 function mint(run, profile, expires, key = "run-key") {
@@ -227,4 +227,22 @@ test("the model relay swaps the run token for the real one, streaming", async ()
     server.close();
     upstream.close();
   }
+});
+
+test("model calls through a LiteLLM gateway carry the run, and the job can't set it", () => {
+  const incoming = {
+    authorization: "Bearer run-token", "content-type": "application/json",
+    "x-litellm-session-id": "alpenglow-run-someoneelse", "x-litellm-tags": "agent:ops",
+    "x-litellm-api-base": "http://evil", "x-claude-code-session-id": "abc12345",
+  };
+  const h = modelHeaders(incoming, "0123456789ab", "litellm", "assistant");
+  assert.equal(h.authorization, "Bearer sk-ant-oat-real");
+  assert.equal(h["x-litellm-session-id"], "alpenglow-run-0123456789ab");
+  assert.equal(h["x-litellm-trace-id"], "alpenglow-run-0123456789ab");
+  assert.equal(h["x-litellm-tags"], "agent:assistant");
+  assert.equal(h["x-litellm-api-base"], undefined);
+  assert.equal(h["content-type"], "application/json");
+  // Straight to Anthropic: no LiteLLM headers at all, the job's included.
+  const plain = modelHeaders(incoming, "0123456789ab", "", "assistant");
+  assert.deepEqual(Object.keys(plain).filter((k) => k.startsWith("x-litellm-")), []);
 });

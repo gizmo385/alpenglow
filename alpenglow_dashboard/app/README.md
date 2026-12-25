@@ -211,7 +211,7 @@ Code: `backend/alpenglow_dashboard/status.py`, tests in `tests/test_status.py`.
 The **Agents** page shows the claude-dispatcher's agents
 (`claude-dispatcher/agents/`) and every run it has accepted. Each agent card
 says what it can reach and do, what starts it, where its answer goes, its last
-run and its week (runs, share that succeeded, API-equivalent cost). Below that
+run and its week (runs, share that succeeded, reported API spend and Claude estimates). Below that
 is the runs table, filterable by agent and status. A row opens the run's page,
 with Claude's answer and verdict, a timeline of what it did (each thought,
 tool call and failed call, read from Claude Code's `stream-json` output as the
