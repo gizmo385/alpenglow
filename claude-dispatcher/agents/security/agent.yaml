@@ -7,7 +7,7 @@ description: Assesses one service's open CVE findings, or answers a security que
 tools: [WebSearch, WebFetch, Read, Grep, Glob]
 # Models a person may pick for a run or a conversation (Run modal, /agents
 # model in a thread). Unset model: Claude Code\'s default, Sonnet.
-models: [sonnet, opus, haiku]
+models: [chatgpt/gpt-6.1-terra, chatgpt/gpt-6.2-sol]
 egress:
   - github.com              # advisories, fix commits, our compose files
   - githubusercontent.com
@@ -64,3 +64,6 @@ routing:
     - are we exposed to the new openssl vulnerability?
     - how bad are the open findings on vaultwarden?
     - is the nextcloud advisory from this week something we need to act on?
+provider: litellm
+background_model: chatgpt/gpt-6.2-sol
+model: chatgpt/gpt-6.2-sol
