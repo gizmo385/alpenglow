@@ -126,15 +126,26 @@ start() {
   restore --test < "$tmp/nat"
   restore --test < "$tmp/filter"
   [ "$1" != check ] || return 0
+  # systemd owns this volatile directory. A failed cold start must never
+  # leave readiness files behind. A failed reload keeps the previous set.
+  ready=${EGRESS_READY_DIR:-/run/egress-firewall}
+  [ -d "$ready" ] || { echo "missing runtime directory: $ready" >&2; exit 1; }
   restore < "$tmp/nat"
   if ! restore < "$tmp/filter"; then
     restore < "$tmp/undo" || echo 'CRITICAL: egress NAT rollback failed' >&2
     exit 1
   fi
+
+  # Compose requires the matching file to exist before starting a container.
+  # Publish only after both commits. Existing bind mounts survive unlink.
+  rm -f "$ready"/*.ready
+  while read -r subnet mode; do
+    : > "$ready/${subnet%/*}-${subnet#*/}.ready"
+  done < "$tmp/services"
 }
 
 case "${1:-start}" in
   start|check) start "${1:-start}" ;;
-  stop) stop ;;
+  stop) rm -f "${EGRESS_READY_DIR:-/run/egress-firewall}"/*.ready; stop ;;
   *) echo "usage: $0 start|check|stop" >&2; exit 2 ;;
 esac

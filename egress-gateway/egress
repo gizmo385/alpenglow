@@ -132,6 +132,10 @@ def find_service(name: str):
     return None, None
 
 
+def marker_path(subnet) -> str:
+    return f"/run/egress-firewall/{str(subnet).replace('/', '-')}.ready"
+
+
 def compose_problems(name: str, svc) -> list[str]:
     """What's missing from `name`'s compose file for its egress network."""
     path, data = find_service(name)
@@ -143,6 +147,18 @@ def compose_problems(name: str, svc) -> list[str]:
     problems = []
     if service.get("network_mode"):
         return [f"{rel}: {name} uses network_mode, so it can't go through the gateway"]
+    marker = marker_path(svc["subnet"])
+    gates = [
+        v for v in service.get("volumes") or []
+        if isinstance(v, dict) and v.get("target") == "/run/egress-firewall.ready"
+    ]
+    if len(gates) != 1 or not (
+        gates[0].get("type") == "bind" and gates[0].get("source") == marker
+        and gates[0].get("read_only") is True
+        and (gates[0].get("bind") or {}).get("create_host_path") is False
+    ):
+        problems.append(f"{rel}: {name} needs a read-only readiness bind from {marker} "
+                        "to /run/egress-firewall.ready with create_host_path: false")
     nets = service.get("networks") or {}
     if isinstance(nets, list):
         problems.append(f"{rel}: {name}'s networks must be a mapping, to give {net} a gw_priority")
@@ -215,6 +231,13 @@ Add this to {name}'s compose file:
 
 services:
   {name}:
+    volumes:   # append to existing volumes, if any
+      - type: bind
+        source: {marker}
+        target: /run/egress-firewall.ready
+        read_only: true
+        bind:
+          create_host_path: false
     networks:
       # ...its other networks, as before...
       {net}:
@@ -242,7 +265,7 @@ def cmd_add(args) -> int:
     data["services"][args.service] = entry
     yaml().dump(data, CONFIG)
     print(f"{args.service}: {subnet}, mode {args.mode}\n")
-    print(SNIPPET.format(name=args.service, net=network(args.service), subnet=subnet))
+    print(SNIPPET.format(name=args.service, net=network(args.service), subnet=subnet, marker=marker_path(subnet)))
     print("Then: egress-gateway/egress apply")
     return 0
 

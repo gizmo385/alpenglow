@@ -7,10 +7,12 @@ PartOf=docker.service
 [Service]
 Type=oneshot
 RemainAfterExit=yes
+RuntimeDirectory=egress-firewall
+TimeoutStartSec=45s
 ExecStart=/usr/local/sbin/egress-firewall start
 ExecReload=/usr/local/sbin/egress-firewall start
 # Leave the rules in place across Docker and unit restarts.
 # Explicit removal is documented in egress-gateway/README.md.
 
 [Install]
-RequiredBy=docker.service
+WantedBy=docker.service

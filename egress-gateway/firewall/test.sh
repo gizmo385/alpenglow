@@ -8,6 +8,8 @@ fi
 cd "$(dirname "$0")"
 tmp=$(mktemp -d)
 trap 'rm -rf "$tmp"' EXIT
+export EGRESS_READY_DIR="$tmp"
+marker="$tmp/172.31.1.0-24.ready"
 export EGRESS_FIREWALL_CONF="$tmp/config"
 rules() { iptables -t nat -S; iptables -S; }
 apply() { sh egress-firewall.sh start; }
@@ -15,9 +17,14 @@ config() { printf 'BLOCK=172.31.0.0/16\n%s\n' "$1" > "$EGRESS_FIREWALL_CONF"; }
 
 iptables -N ufw-test
 iptables -A INPUT -j ufw-test
+config '172.31.1.0/24 invalid'
+if apply 2>/dev/null; then exit 1; fi
+test ! -e "$marker"
 config '172.31.1.0/24 listed'
 sh egress-firewall.sh check
+test ! -e "$marker"
 apply
+test -f "$marker"
 before=$(rules)
 apply
 test "$before" = "$(rules)"
@@ -44,16 +51,21 @@ esac
 exec "$REAL_RESTORE" "$@" < "$file"
 EOF
 chmod +x "$tmp/iptables-restore"
-config '172.31.1.0/24 none'
+config '172.31.2.0/24 none'
 if PATH="$tmp:$PATH" sh egress-firewall.sh start; then exit 1; fi
 test -e "$tmp/config.batch.failed"
+test -f "$marker"
+test ! -e "$tmp/172.31.2.0-24.ready"
 test "$before" = "$(rules)"
 apply
+test ! -e "$marker"
+test -f "$tmp/172.31.2.0-24.ready"
 if rules | grep -q REDIRECT; then exit 1; fi
 config '172.31.1.0/24 watch'
 apply
 rules | grep -q egress-watch
 sh egress-firewall.sh stop
 sh egress-firewall.sh stop
+test ! -e "$marker"
 if rules | grep -q EGRESS; then exit 1; fi
 iptables -C INPUT -j ufw-test

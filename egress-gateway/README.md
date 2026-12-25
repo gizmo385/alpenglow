@@ -75,15 +75,47 @@ run `install.sh`.
 
 CI runs `egress check`, which fails when an opted-in service's compose file
 doesn't match `egress.yaml`: missing network, wrong subnet, `gw_priority`
-not the highest, or IPv6 turned on.
+not the highest, IPv6 turned on, or missing readiness mount.
 
-To undo:
+## Startup and recovery
 
-- **One service:** remove its network lines from its compose file and its
-  entry from `egress.yaml`, then run `apply` and `install.sh`.
-- **Everything:** run the following in order. Disable the Docker dependency
-  before stopping the unit so Docker stays running. Stopping the unit alone
-  leaves the rules installed. The last command restores direct internet access.
+Docker requests the firewall at boot and waits for the attempt to finish
+(45 second start timeout). The dependency is optional. If loading fails,
+Docker starts and unrelated containers can run normally.
+
+Each opted-in service mounts a file named for its subnet, for example
+`/run/egress-firewall/172.31.1.0-24.ready`. The unit owns the runtime
+directory. The firewall publishes files after both rule tables load.
+The read-only bind uses `create_host_path: false` so a missing file prevents
+both new and previously created containers from starting. Keep existing
+volumes when adding the mount printed by `egress add`.
+
+If the firewall fails, inspect the logs, correct the configuration, and
+start the affected services explicitly. Docker may have skipped their
+automatic restart. For example, from the checkout root:
+
+```sh
+sudo journalctl -b -u egress-firewall
+egress-gateway/egress apply
+sudo egress-gateway/firewall/install.sh
+docker compose -f egress-gateway/test/compose.yaml up -d egress-test
+```
+
+The file controls startup only. Removing it does not stop running containers,
+including those kept alive by Docker live restore. A failed reload retains
+the previous markers and rules if rollback succeeds. An external firewall
+flush requires reloading and checking the rules.
+
+## Rollback
+
+- **One service:** remove its readiness mount and egress network from Compose,
+  recreate it with `docker compose up -d SERVICE` in its directory, then
+  remove the entry from `egress.yaml` and run `apply` and `install.sh`.
+- **Everything:** the commands below leave Docker running. Stopping the
+  unit removes readiness files. The last command removes filtering and gives
+  running services direct access. To let opted-in containers start again
+  without the firewall, remove their mounts and egress networks and recreate
+  them as above. Never create readiness files by hand.
 
 ```sh
 sudo systemctl disable egress-firewall
@@ -97,7 +129,9 @@ Once, in this order:
 
 1. **Check the block.** `172.31.0.0/16` must not overlap Docker's address
    pools (`default-address-pools` in `/etc/docker/daemon.json`), your LAN or
-   your VPN. Change `block:` in `egress.yaml` if it does. `egress add` also
+   your VPN. Docker's built-in pools include this range. If it overlaps,
+   change the block and test subnet in `egress.yaml` and update the subnet
+   and readiness filename in `test/compose.yaml`. `egress add` also
    skips any subnet a Docker network already uses.
 2. **The gateway:** `egress-gateway/egress apply`, then
    `docker compose up -d --build` in `egress-gateway/`. It runs as uid/gid
@@ -105,9 +139,10 @@ Once, in this order:
    `egress-gateway/.env` if the checkout belongs to another user.
 3. **The firewall:** `sudo egress-gateway/firewall/install.sh`. It installs
    `egress-firewall.service`, which runs before Docker on boot and on Docker
-   restarts. **If the firewall fails to start, the whole Docker daemon cannot
-   start**, including services outside the gateway. Fix the config and run
-   `install.sh`, then start Docker. For emergency removal use the steps above.
+   restarts. Only containers with the readiness mount depend on success.
+   When upgrading from the earlier required unit, add the mounts and
+   recreate opted-in containers before restarting Docker. The installer
+   replaces the old required dependency with an optional one.
 4. **Try it with the test container** (next section) before opting in a
    real service.
 
@@ -133,8 +168,10 @@ after an interrupted update.
 
 Run `sudo unshare -n sh egress-gateway/firewall/test.sh` on Linux for
 isolated checks of cold start, repeated updates, rollback and removal.
-On a test host, verify `systemctl show docker -p Requires -p After` includes
-`egress-firewall.service` in both lists. Repeat the traffic checks below
+Run `sh egress-gateway/test/startup.sh` with a local Linux Docker daemon
+to exercise missing files, recovery and container restarts.
+Verify `systemctl show docker -p Wants -p After -p Requires` includes
+`egress-firewall.service` in Wants and After only. Repeat the traffic checks below
 after a reboot, a Docker restart and a UFW reload. Confirm startup ordering
 with `journalctl -b -u egress-firewall -u docker`.
 

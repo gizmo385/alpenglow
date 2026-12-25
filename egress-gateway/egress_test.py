@@ -33,6 +33,13 @@ GOOD_COMPOSE = """\
 services:
   freshrss:
     image: freshrss/freshrss:1.31.0
+    volumes:
+      - type: bind
+        source: /run/egress-firewall/172.31.2.0-24.ready
+        target: /run/egress-firewall.ready
+        read_only: true
+        bind:
+          create_host_path: false
     networks:
       caddy: {}
       egress-freshrss:
@@ -79,6 +86,10 @@ def test_check_passes_a_matching_compose_file(repo):
 
 
 @pytest.mark.parametrize("change, expected", [
+    (("create_host_path: false", "create_host_path: true"), "readiness bind"),
+    (("read_only: true", "read_only: false"), "readiness bind"),
+    (("172.31.2.0-24.ready", "172.31.3.0-24.ready"), "readiness bind"),
+    (("type: bind", "type: volume"), "readiness bind"),
     (("gw_priority: 10", "gw_priority: 0"), "needs the highest gw_priority"),
     (("caddy: {}", "caddy: {gw_priority: 20}"), "needs the highest gw_priority"),
     (("subnet: 172.31.2.0/24", "subnet: 172.31.3.0/24"), "needs exactly the subnet 172.31.2.0/24"),
@@ -102,8 +113,11 @@ def test_add_then_apply_writes_both_state_files(repo, capsys):
     assert egress.main(["add", "freshrss", "--mode", "listed"]) == 0
     text = egress.CONFIG.read_text()
     assert text.startswith("# kept") and "freshrss:" in text and "172.31.1.0/24" in text
-    assert "egress-freshrss" in capsys.readouterr().out
-    write(repo / "freshrss" / "compose.yaml", GOOD_COMPOSE.replace("172.31.2.0/24", "172.31.1.0/24"))
+    snippet = capsys.readouterr().out
+    assert "egress-freshrss" in snippet
+    assert "/run/egress-firewall/172.31.1.0-24.ready" in snippet
+    assert "create_host_path: false" in snippet
+    write(repo / "freshrss" / "compose.yaml", GOOD_COMPOSE.replace("172.31.2.0", "172.31.1.0"))
     assert egress.main(["apply"]) == 0
     assert (egress.STATE / "firewall.conf").read_text().splitlines()[1:] == ["BLOCK=172.31.0.0/16", "172.31.1.0/24 listed"]
     assert '"mode": "listed"' in (egress.STATE / "gateway.json").read_text()

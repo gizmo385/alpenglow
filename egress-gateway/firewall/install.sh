@@ -27,6 +27,7 @@ if ! systemctl reload-or-restart egress-firewall; then
   if [ -e "$stage.old" ]; then mv "$stage.old" "$target"; else rm -f "$target"; fi
   exit 1
 fi
-systemctl enable egress-firewall
+# Replace any docker.service.requires link left by the earlier unit.
+systemctl reenable egress-firewall
 echo "egress firewall loaded:"
 grep -v '^#' "$target"
