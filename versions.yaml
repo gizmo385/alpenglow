@@ -72,8 +72,8 @@ images:
     tag: 1.26.1
     digest: sha256:a954e5b3a8a47dfe5ddc28cce8a840ae02cdd16ceda399ec0ad26366bfb6d737
   freshrss/freshrss:
-    tag: 1.31.0
-    digest: sha256:31b0acfcb8e11600aa6ce697ff8d9d7ea620c85d766e5e764f487b433d20d066
+    tag: 1.31.1
+    digest: sha256:53369190b19f3df7a1eff4fbc950b32fb4adf38562869161ce4d6311c9d00c43
     policy: auto-eligible
     auto:
       max_bump: minor
@@ -100,8 +100,8 @@ images:
     tag: 0.44.0
     digest: sha256:7da31d62e6c46ee8b61280f872801e429ec6f3db81bb23aca11c83863939cade
   ghcr.io/music-assistant/server:
-    tag: 2.11.1
-    digest: sha256:bc5fc89e943cd4821ee8af1c810a426c95121d9021cc4d8c7fd1105463bf84cc
+    tag: 2.11.2
+    digest: sha256:07fb767987d2589d797416bd5616b72c6f7833776becfeb35bff03117c2effdb
     policy: auto-eligible
     auto:
       max_bump: minor
@@ -137,7 +137,7 @@ images:
     digest: sha256:dfc42061ef48df869b8ac128ff7a5d4af021d113419ac1458995f100f870d026
   quay.io/keycloak/keycloak:
     tag: 26.8.4
-    digest: sha256:787cf57bff6f1b363a17e15bb87e08b9807159c67c22dc643cf794b740157504
+    digest: sha256:d6fa62cdbf02f731d58ecc23d26dc90d3696a7bd839d6452189ad19b454bb165
   quay.io/oauth2-proxy/oauth2-proxy:
     tag: v7.15.6
     digest: sha256:c3415e8660af553f5e18f5d90db050614c02493c0ac6260ac59442f6d9b12048
@@ -200,8 +200,8 @@ images:
     tag: 35.0.4
     digest: sha256:5595ae2387a168ecb18f68deb26bd6d18da38e10da689a1b229cc74a231a40cc
   ollama/ollama:
-    tag: 0.40.25
-    digest: sha256:d77166071334b4e4f1047054cbf9492e444b2d34dcd4b4dea571ef3aeeed896d
+    tag: 0.40.26
+    digest: sha256:668c3d617fb5909328accbb74eb435e2fde5573a6b8227636c6d90fa0abf52b5
     policy: auto-eligible
     auto:
       max_bump: major
@@ -214,8 +214,8 @@ images:
     tag: 2.1.2-alpine
     digest: sha256:75d6662dee52c947dc9dd9c29f1d8d7ffef78ddaf38001caa09755681e8bbc98
   twentycrm/twenty:
-    tag: v2.74.0
-    digest: sha256:b31a8ac3a15595c615ba304750915e8750f1566abd13e7361c5e6fa2066ba170
+    tag: v2.75.0
+    digest: sha256:9f3ee89cc9c002ac83a2d71e08dd7b2574b26ca5fed6fe197a02e665c4180653
   ghcr.io/immich-app/immich-server:
     tag: v4.0.1
     digest: sha256:f77527b0defb6cb2a031913d654664096258383d80888cae77c15661b9593907
@@ -238,8 +238,8 @@ images:
       # latest has moved. 15m is the shortest pin allows.
       every: 15m
   nicolargo/glances:
-    tag: 5.0.0
-    digest: sha256:7630ccc497abc4a0713df64ae1b05d181c218394846c2bb85f655271221c9446
+    tag: 5.0.1
+    digest: sha256:acce85d6a6c2ee8b8c7f4be65ffce27c400875cd27d4d1087ebabdffe32941e6
     policy: auto-eligible
     auto:
       max_bump: major
@@ -258,27 +258,27 @@ images:
       - signoz/signoz-otel-collector (versioned separately; check the release notes for the collector version SigNoz expects)
       - signoz/ingester/ingester.yaml and signoz/clickhouse/ (config is hand-maintained since leaving Foundry)
   signoz/signoz-otel-collector:
-    tag: v0.166.0
-    digest: sha256:304876ba20a1da1f018bc63a0404fc51a4281159585fd1d557ed7de2affffac2
+    tag: v0.166.1
+    digest: sha256:37728d9a46b237901b0a407ca57d21d500089e54c0c3e7e8b63ed95c545ec208
     compatibility:
       - signoz/signoz (versioned separately)
       - signoz/ingester/ingester.yaml
   clickhouse/clickhouse-server:
-    tag: 26.12.5
-    digest: sha256:30aaf1793584875cc525690af0bb7c8efe96523fc1346e03a29fd9345e1a292d
+    tag: 26.12.6
+    digest: sha256:f6cfd40b6becef3de88dd7e678409711d76f63baa4756b541e49ee50f64896c2
     group: clickhouse
     reason: SigNoz's telemetry store
     compatibility:
       - The ClickHouse version SigNoz supports (SigNoz release notes and issues)
       - signoz/clickhouse/config-0-0.yaml (allow_simdjson must stay 1)
   clickhouse/clickhouse-keeper:
-    tag: 26.12.5
-    digest: sha256:76f301e51c59e3ec8027f876aa0c7c402a0bbd41eae9c3d696fa22988352e96c
+    tag: 26.12.6
+    digest: sha256:7f8df7479a841760a6ed3f5d3ff394d99484e52350f6c45b51f5aac78898e4d9
     group: clickhouse
     reason: Moves with clickhouse/clickhouse-server
   johly/airtrail:
-    tag: v3.15.1
-    digest: sha256:0d81f5f09affe6ece156cdd504a9dc573cac45014ddf73555a5ef1da65c4654b
+    tag: v3.16.0
+    digest: sha256:f864f8e7d47e2697675cf08196d8792a6a3fdc10a8e2a48fe9d20918766be167
     policy: auto-eligible
     auto:
       max_bump: minor

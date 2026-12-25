@@ -5,7 +5,7 @@ services:
     extends:
       file: ../docker-proxy/profiles.yaml
       service: docker-read-stats
-    image: nicolargo/glances:5.0.0@sha256:7630ccc497abc4a0713df64ae1b05d181c218394846c2bb85f655271221c9446
+    image: nicolargo/glances:5.0.1@sha256:acce85d6a6c2ee8b8c7f4be65ffce27c400875cd27d4d1087ebabdffe32941e6
     restart: unless-stopped
     volumes:
       - ./glances.conf:/etc/glances/glances.conf
