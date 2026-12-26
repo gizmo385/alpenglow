@@ -456,9 +456,22 @@ For the vikunja broker, give it a Vikunja bot user of its own (Vikunja
    e.g. `bot-claude-brokers`).
 2. Share each project an agent's grant names with that bot (Share, read &
    write). Nothing else.
-3. Back in Settings, Bots: mint the bot an API token with only the
-   permissions for projects (with views and buckets), tasks (with comments
-   and labels) and labels. Put it in `.brokers_env` as `VIKUNJA_TOKEN`.
+3. Back in Settings, Bots: mint the bot an API token. Vikunja can't change
+   a token's permissions later, and a route the token lacks answers 401
+   "invalid token", so tick exactly these:
+   - **Projects**: Read One, Views Buckets, Views Buckets Tasks Update
+     (`move_task`)
+   - **Projects Views**: Read All
+   - **Projects Views Tasks**: Read All (`tasks`)
+   - **Tasks**: Read One (`task`, and every write reads the card first),
+     Create, Update
+   - **Tasks Comments**: Read All, Create
+   - **Tasks Labels**: Create, Delete
+   - **Labels**: Read All, Create
+
+   Put it in `.brokers_env` as `VIKUNJA_TOKEN` and recreate the brokers
+   (`sudo docker compose up -d brokers`; a restart doesn't re-read the
+   file).
 
 The agents broker needs nothing more: the dispatcher creates
 `claude-brokers-dispatcher` itself, and the key comes from `BROKER_SECRET`.
