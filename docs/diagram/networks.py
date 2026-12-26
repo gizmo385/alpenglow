@@ -85,6 +85,8 @@ LINKS = {
                                 [[(998, 388), (1298, 388)]], None),
     "claude-brokers-uptime": (BROKERS, {"claude-dispatcher/brokers", "uptime_kuma"},
                               [[(1288, 388), (1288, 438), (1298, 438)]], None),
+    "claude-brokers-vikunja": (BROKERS, {"claude-dispatcher/brokers", "vikunja"},
+                               [[(892, 400), (892, 470), (866, 470), (866, 678)]], None),
     "board": ("#d9a066", {"vikunja", "alpenglow_dashboard", "claude-dispatcher/dispatcher"},
               [[(910, 678), (910, 540)], [(998, 516), (1044, 516), (1044, 258), (1088, 258)]],
               (918, 615, "start")),

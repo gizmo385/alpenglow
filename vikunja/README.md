@@ -31,6 +31,15 @@ Don't make Done the view's done bucket. Vikunja would mark every card done as it
 arrives, and the dashboard only reads verdicts from open cards, so they'd vanish
 from the Updates view and the Discord digest.
 
+## Agents
+
+Agents can read and, with a person's approval, change cards through the
+Claude dispatcher's vikunja broker, as a Vikunja user of its own that only
+their projects are shared with
+([../claude-dispatcher/README.md](../claude-dispatcher/README.md), "Vikunja").
+It reaches the API over `claude-brokers-vikunja`, which this compose file
+creates.
+
 ## Upgrading
 
 Vikunja is part of the upgrade pipeline, so the pipeline never upgrades it

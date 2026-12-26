@@ -70,6 +70,10 @@
 <path d="M1288,388 L1288,438 L1298,438" fill="none" stroke="#131116" stroke-width="6" stroke-linejoin="round"/>
 <path d="M1288,388 L1288,438 L1298,438" fill="none" stroke="#e07ad6" stroke-width="2" stroke-linejoin="round"/>
 </g>
+<g class="el link" data-on="claude-brokers-vikunja claude-brokers-*">
+<path d="M892,400 L892,470 L866,470 L866,678" fill="none" stroke="#131116" stroke-width="6" stroke-linejoin="round"/>
+<path d="M892,400 L892,470 L866,470 L866,678" fill="none" stroke="#e07ad6" stroke-width="2" stroke-linejoin="round"/>
+</g>
 <g class="el link" data-on="board" data-chip="board" data-chip-label="board" data-chip-color="#d9a066">
 <path d="M910,678 L910,540" fill="none" stroke="#131116" stroke-width="6" stroke-linejoin="round"/>
 <path d="M910,678 L910,540" fill="none" stroke="#d9a066" stroke-width="2" stroke-linejoin="round"/>
@@ -219,13 +223,14 @@
 <rect x="700" y="570" width="116" height="28" rx="5" fill="#1a1f26" stroke="#4a5563" stroke-width="1.4"/>
 <text x="758" y="588.68" font-size="13" fill="#e9e6ee" text-anchor="middle" font-weight="500">Tandoor</text>
 </g>
-<g class="el card" data-label="Brokers" data-on="claude-brokers-crowdsec claude-brokers-* claude-brokers-dashboard claude-brokers-dispatcher claude-brokers-keycloak claude-brokers-uptime docker-proxy postgres proving-api signoz-network" data-nets="claude-brokers-crowdsec claude-brokers-dashboard claude-brokers-dispatcher claude-brokers-keycloak claude-brokers-uptime docker-proxy postgres proving-api signoz-network">
+<g class="el card" data-label="Brokers" data-on="claude-brokers-crowdsec claude-brokers-* claude-brokers-dashboard claude-brokers-dispatcher claude-brokers-keycloak claude-brokers-uptime claude-brokers-vikunja docker-proxy postgres proving-api signoz-network" data-nets="claude-brokers-crowdsec claude-brokers-dashboard claude-brokers-dispatcher claude-brokers-keycloak claude-brokers-uptime claude-brokers-vikunja docker-proxy postgres proving-api signoz-network">
 <title>Brokers
 • claude-brokers-crowdsec
 • claude-brokers-dashboard
 • claude-brokers-dispatcher
 • claude-brokers-keycloak
 • claude-brokers-uptime
+• claude-brokers-vikunja
 • docker-proxy
 • postgres
 • proving-api
@@ -304,10 +309,11 @@
 <rect x="700" y="540" width="116" height="28" rx="5" fill="#1a1f26" stroke="#4a5563" stroke-width="1.4"/>
 <text x="758" y="558.68" font-size="13" fill="#e9e6ee" text-anchor="middle" font-weight="500">LiteLLM</text>
 </g>
-<g class="el card" data-label="Vikunja" data-on="caddy board postgres" data-nets="caddy board postgres">
+<g class="el card" data-label="Vikunja" data-on="caddy board claude-brokers-vikunja claude-brokers-* postgres" data-nets="caddy board claude-brokers-vikunja postgres">
 <title>Vikunja
 • caddy
 • board
+• claude-brokers-vikunja
 • postgres</title>
 <rect x="852" y="680" width="116" height="28" rx="5" fill="#1a1f26" stroke="#4a5563" stroke-width="1.4"/>
 <text x="910" y="698.68" font-size="13" fill="#e9e6ee" text-anchor="middle" font-weight="500">Vikunja</text>
