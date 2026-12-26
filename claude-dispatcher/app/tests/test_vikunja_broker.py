@@ -31,7 +31,7 @@ def test_a_grant_names_its_projects_and_every_write_asks(tmp_path):
     p = load(tmp_path, SESSION + f"brokers: {{vikunja: {{allow: [projects, tasks, task, {', '.join(WRITES)}], "
                                  f"projects: [7, 8, 7], approve: [{', '.join(WRITES)}]}}}}")
     assert p.brokers.vikunja == VikunjaGrant(("projects", "tasks", "task", *WRITES), (7, 8), tuple(WRITES))
-    assert p.brokers.free_sensitive == ("vikunja.tasks", "vikunja.task")
+    assert p.brokers.free_sensitive == ()
     for bad in ("projects: []", 'projects: ["*"]', "projects: [0]", "projects: [true]", "projects: 7", ""):
         with pytest.raises(ValueError, match="brokers.vikunja.projects"):
             load(tmp_path, SESSION + f"brokers: {{vikunja: {{allow: [projects]{', ' + bad if bad else ''}}}}}")
@@ -39,16 +39,15 @@ def test_a_grant_names_its_projects_and_every_write_asks(tmp_path):
         load(tmp_path, SESSION + "brokers: {vikunja: {allow: [task, comment], projects: [7]}}")
 
 
-def test_its_reads_are_private(tmp_path):
-    web = "tools: [Read, WebFetch]\ntriggers: {manual: true}\nsessions: true\n"
-    with pytest.raises(ValueError, match="vikunja.tasks read private things"):
-        load(tmp_path, web + "brokers: {vikunja: {allow: [tasks], projects: [7]}}")
-    assert load(tmp_path, web + "brokers: {vikunja: {allow: [tasks], projects: [7], approve: [tasks]}}")
-    # Only the project list is a plain read, which a card's agent may have.
+def test_its_reads_arent_private(tmp_path):
+    web = "tools: [Read, WebFetch, WebSearch]\negress: [github.com]\ntriggers: {manual: true}\nsessions: true\n"
+    p = load(tmp_path, web + "brokers: {vikunja: {allow: [projects, tasks, task], projects: [7]}}")
+    assert p.brokers.free_sensitive == () and p.approvals
+    # So a card's agent may read cards too, but not change them.
     card = "tools: [Read]\ntriggers: {vikunja: {projects: [2]}}\n"
-    assert load(tmp_path, card + "brokers: {vikunja: {allow: [projects], projects: [7]}}").brokers.plain_reads
+    assert load(tmp_path, card + "brokers: {vikunja: {allow: [projects, task], projects: [7]}}").brokers.plain_reads
     with pytest.raises(ValueError, match="can't have a Vikunja trigger"):
-        load(tmp_path, card + "brokers: {vikunja: {allow: [task], projects: [7]}}")
+        load(tmp_path, card + "brokers: {vikunja: {allow: [task, comment], projects: [7], approve: [comment]}}")
 
 
 # ── a fake Vikunja ──────────────────────────────────────────────────────────

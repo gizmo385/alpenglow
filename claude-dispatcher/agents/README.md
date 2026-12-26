@@ -94,7 +94,7 @@ brokers:                             # credential brokers (../README.md#brokers)
   # crowdsec:                        # alerts and bans; the reads are sensitive
   #   allow: [alerts, decisions, unban]
   #   approve: [unban]               # a write: must be listed
-  # vikunja:                         # cards on the board; the reads are sensitive
+  # vikunja:                         # cards on the board; the reads aren't private
   #   allow: [projects, tasks, task, create_task, update_task, comment, move_task, label]
   #   projects: [7]                  # required: Vikunja project ids, no wildcard
   #   approve: [create_task, update_task, comment, move_task, label]  # writes: must be listed
