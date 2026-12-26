@@ -1,7 +1,7 @@
 """The routes the Claude dispatcher's ``updates`` broker calls
 (claude-dispatcher/app/dispatcher/brokers/updates.py): pending updates and
-their refresh, locally built services, CVE findings, and Update and Rebuild
-on one service.
+their refresh, locally built services, CVE findings, and Update, Rebuild and
+Restart on one service.
 
 They're the same code as the Updates, Builds and Security pages, behind a
 bearer token instead of a person's login: ``BROKERS_API_TOKEN``, which only
@@ -10,7 +10,7 @@ network only the brokers and the dashboard share. Without the token they're
 off (404). Paths start with ``/internal``, so the login middleware (auth.py)
 doesn't apply; the token does instead.
 
-Update and Rebuild only arrive here after a person allowed that one call
+Update, Rebuild and Restart only arrive here after a person allowed that one call
 on the agent's page (the broker makes them actions, brokers/actions.py), so
 that answer stands in for the dashboard's ``confirm`` on guarded services.
 The audit log names both: ``chris (allowed for the ops agent)``.
@@ -137,6 +137,15 @@ async def post_rebuild(service_id: str, body: RebuildCall, request: Request) -> 
     _check(request)
     sid, user = _service(service_id), _user(body)
     return {"jobId": (await builds.start_rebuild(sid, body.noCache, user)).jobId}
+
+
+@router.post("/services/{service_id}/restart")
+async def post_restart(service_id: str, body: Caller, request: Request) -> dict:
+    """The service page's Restart: build what's built here, create what
+    doesn't exist yet, and recreate the rest, from the server's checkout."""
+    _check(request)
+    sid, user = _service(service_id), _user(body)
+    return {"jobId": await actions.start_action(sid, "restart", user)}
 
 
 def _audit_tail(service_id: str) -> list[dict]:

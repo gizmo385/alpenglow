@@ -232,7 +232,12 @@ export function Detail() {
             {status === "updating" ? "Pulling…" : `Pull & recreate → ${latest}`}
           </Button>
         )}
-        <Button variant="secondary" onClick={() => runAction("restart")} disabled={busy}>
+        <Button
+          variant="secondary"
+          onClick={() => runAction("restart")}
+          disabled={busy}
+          title="Builds what's built here, creates services that don't exist yet, and recreates the rest from the checkout"
+        >
           {status === "restarting" ? (
             <SpinnerIcon size={14} className={css.spin} />
           ) : (

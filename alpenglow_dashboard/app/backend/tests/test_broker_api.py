@@ -88,6 +88,27 @@ def test_rebuild(client, monkeypatch):
     assert status["audit"][0]["outcome"] == "accepted"
 
 
+def test_restart(client, monkeypatch):
+    started = []
+
+    async def fake_run_job(sid, action, user, job_id):
+        started.append((sid, action, user))
+
+    monkeypatch.setattr(actions, "_run_job", fake_run_job)
+    res = client.post("/internal/brokers/services/caddy/restart", headers=AUTH,
+                      json={"by": "chris", "agent": "ops"})
+    assert res.status_code == 200, res.text
+    assert res.json()["jobId"].startswith("restart-caddy-")
+    # caddy is guarded, and a person's yes on the call stands in for confirm.
+    assert started == [("caddy", "restart", "chris (allowed for the ops agent)")]
+    status = client.get("/internal/brokers/services/caddy/status", headers=AUTH).json()
+    assert status["busy"] == "restarting" and status["audit"][0]["action"] == "restart"
+    again = client.post("/internal/brokers/services/caddy/restart", headers=AUTH, json={"by": "chris", "agent": "ops"})
+    assert again.status_code == 409
+    assert client.post("/internal/brokers/services/nope/restart", headers=AUTH,
+                       json={"by": "chris", "agent": "ops"}).status_code == 404
+
+
 def test_unknown_service_and_bad_caller(client):
     assert client.post("/internal/brokers/services/nope/update", headers=AUTH,
                        json={"by": "chris", "agent": "ops"}).status_code == 404

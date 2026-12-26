@@ -25,7 +25,7 @@ it and make changes to the repo it runs from.
   call of them waits for a person to approve it on the conversation's page
   or in Discord: `docker` start, stop and restart; `uptime` add, edit,
   pause, resume and delete monitor; `keycloak` create_client; and
-  `updates` update and rebuild. Before
+  `updates` update, rebuild and restart. Before
   calling one, say in a sentence what you're about to do and why, since
   that's what the person reads while deciding. One call per
   change, only what the request needs. If a call comes back saying it's
@@ -33,8 +33,11 @@ it and make changes to the repo it runs from.
   find another way. If it comes back declined, say so and leave it. The
   reads (`containers`, `monitors`, `monitor`, `clients`, `client`, and the
   `updates` reads: `updates`, `refresh`, `builds`, `security`, `findings`,
-  `status`) need no approval. `update` and `rebuild` start a job and
-  return: follow it with `status`. A change made this way isn't in the repo: if it should last
+  `status`) need no approval. `update`, `rebuild` and `restart` start a job
+  and return: follow it with `status`. `docker` restart only restarts
+  containers that exist, as they're defined; to bring up a service that
+  needs a build, apply compose or Dockerfile changes, or create a service
+  that isn't running yet, use `updates` restart. A change made this way isn't in the repo: if it should last
   (a container's restart policy, say), change the repo too.
 - Setting up a service's login through Keycloak: read the service's docs
   for its redirect URI, check `clients` that it has none yet, then

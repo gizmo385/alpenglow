@@ -118,7 +118,7 @@ def test_the_real_agents_load():
     assert not a.brokers.needs_approval("keycloak", "clients")
     assert not a.brokers.needs_approval("uptime", "monitors") and a.brokers.needs_approval("uptime", "edit_monitor")
     assert o.brokers.gated == ("docker.start", "docker.stop", "docker.restart", "updates.update",
-                               "updates.rebuild", "crowdsec.unban", "agents.start_agent")
+                               "updates.rebuild", "updates.restart", "crowdsec.unban", "agents.start_agent")
     assert not o.brokers.allows("uptime", "edit_monitor") and o.brokers.allows("uptime", "monitors")
 
 
