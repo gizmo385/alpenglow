@@ -448,17 +448,16 @@ crowdsec broker, make its machine and put its password in `.brokers_env`:
 sudo docker exec crowdsec cscli machines add claude-brokers --password '<a long random password>' -f /dev/null
 ```
 
-For the vikunja broker, give it a Vikunja user of its own, so Vikunja itself
-keeps it to the projects agents may use:
+For the vikunja broker, give it a Vikunja bot user of its own (Vikunja
+2.4 and later), so Vikunja itself keeps it to the projects agents may use:
 
-1. In Keycloak, add a user `claude-brokers` and log in to the board as it
-   once (Vikunja makes the account on first login).
-2. As yourself, share each project an agent's grant names with that user
-   (Share, read & write). Nothing else.
-3. As `claude-brokers`, Settings, API Tokens: a token with no expiry (or
-   one you'll renew) and only the permissions for projects, tasks, task
-   comments, task labels and labels. Put it in `.brokers_env` as
-   `VIKUNJA_TOKEN`.
+1. As yourself, Settings, Bots: add a bot (Vikunja names it `bot-<name>`,
+   e.g. `bot-claude-brokers`).
+2. Share each project an agent's grant names with that bot (Share, read &
+   write). Nothing else.
+3. Back in Settings, Bots: mint the bot an API token with only the
+   permissions for projects (with views and buckets), tasks (with comments
+   and labels) and labels. Put it in `.brokers_env` as `VIKUNJA_TOKEN`.
 
 The agents broker needs nothing more: the dispatcher creates
 `claude-brokers-dispatcher` itself, and the key comes from `BROKER_SECRET`.

@@ -4,7 +4,7 @@ move and label one once a person says yes.
 It calls Vikunja's REST API with an API token of its own (VIKUNJA_TOKEN in
 .brokers_env), not the dispatcher's, over ``claude-brokers-vikunja``, a
 network only the brokers and Vikunja share (../vikunja/compose.yaml creates
-it). Make the token as a Vikunja user of its own that only the projects
+it). Make the token for a Vikunja bot user of its own that only the projects
 agents may use are shared with: Vikunja then refuses the rest whatever the
 broker does, the same second lock the other brokers have.
 
