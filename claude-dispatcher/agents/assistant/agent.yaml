@@ -94,6 +94,10 @@ brokers:
   updates:
     allow: [updates, refresh, builds, security, findings, status, update, rebuild, restart]
     approve: [update, rebuild, restart]
+  vikunja:
+    allow: [projects, tasks, task, create_task, update_task, comment, move_task, label]
+    approve: [create_task, update_task, comment, move_task, label]
+    projects: [2, 5]
 
 # Mentions of the Discord bot (`@bot why did ...`) come here when the router
 # picks this agent (app/dispatcher/router.py). `when` and `examples` are how it
