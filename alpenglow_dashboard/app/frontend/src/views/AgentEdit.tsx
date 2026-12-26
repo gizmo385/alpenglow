@@ -571,6 +571,15 @@ function BrokerScope({ b, g, o, set }: { b: CatalogueBroker; g: BrokerGrant; o?:
     return <span className={styles.scopes}>{list("services", "Services")}{list("metrics", "Metrics")}{num("max_hours", "Hours back", 24)}</span>;
   if (b.name === "proving") return <span className={styles.scopes}>{num("max_stacks", "Stacks", 3)}{num("ttl_days", "Days", 7)}</span>;
   if (b.name === "agents") return <span className={styles.scopes}>{list("agents", "Agents it may start")}</span>;
+  if (b.name === "vikunja") return (
+    <span className={styles.scopes}>
+      <label className={cx(styles.scope, !same(g.projects ?? [], o?.projects ?? []) && styles.scopeChanged)}>
+        Project ids
+        <input className="input" defaultValue={(g.projects ?? []).join(", ")} placeholder="7, 8"
+          onChange={(e) => set({ projects: e.target.value.split(",").map((x) => Number(x.trim())).filter((n) => Number.isInteger(n) && n > 0) })} />
+      </label>
+    </span>
+  );
   return <span className={styles.muted}>{b.description}</span>;
 }
 

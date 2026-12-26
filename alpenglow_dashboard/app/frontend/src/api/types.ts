@@ -1005,6 +1005,8 @@ export interface BrokerGrant {
   ttl_days?: number;
   /** The agents broker's: which agents it may start. */
   agents?: string[];
+  /** The vikunja broker's: which Vikunja project ids it may use. */
+  projects?: number[];
 }
 
 /** The form's values; the backend writes them into agent.yaml. */
@@ -1038,7 +1040,7 @@ export interface CatalogueBroker {
   // Make a service send requests where the agent says: kept from agents
   // that read private things without asking.
   outboundTools: string[];
-  scope: "containers" | "services" | null;
+  scope: "containers" | "services" | "agents" | "projects" | null;
 }
 
 export interface AgentCatalogue {

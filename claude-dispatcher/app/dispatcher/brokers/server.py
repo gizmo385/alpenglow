@@ -52,7 +52,7 @@ from .. import config as config_mod
 from ..broker_specs import Registry
 from ..config import SENSITIVE_TOOLS, Config, Profile
 from . import actions as actions_mod
-from . import agents, crowdsec, docker_read, egress, keycloak, policy, proving, signoz, tokens, updates, uptime
+from . import agents, crowdsec, docker_read, egress, keycloak, policy, proving, signoz, tokens, updates, uptime, vikunja
 
 log = logging.getLogger("brokers")
 
@@ -243,7 +243,7 @@ def instructions(state: State, broker: str) -> str:
 # what each tool is.
 MAKERS = {"signoz": signoz.tools, "docker": docker_read.tools, "proving": proving.tools, "uptime": uptime.tools,
           "keycloak": keycloak.tools, "updates": updates.tools, "crowdsec": crowdsec.tools, "agents": agents.tools,
-          "egress": egress.tools}
+          "egress": egress.tools, "vikunja": vikunja.tools}
 
 # Which brokers this process serves (BROKERS, comma-separated; empty: every
 # one the registry has).
@@ -316,6 +316,7 @@ def create_app(state: State | None = None) -> FastAPI:
                 actions=actions_mod.Actions(actions_mod.ActionLog()),
             )
             agents.PROFILES = lambda: holder["state"].cfg.profiles
+            vikunja.TRIGGER_PROJECTS = lambda: set(holder["state"].cfg.projects)
             if "proving" in holder["state"].brokers:
                 proving.start_reaper()
                 holder["state"].proving_admin = proving.Admin(holder["state"].cfg)
