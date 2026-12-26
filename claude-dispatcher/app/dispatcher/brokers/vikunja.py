@@ -198,6 +198,19 @@ def tools(Tool, ToolError, connect: Callable[[], Api] = api,  # noqa: N803
         buckets = v.call("GET", f"/projects/{project}/views/{view['id']}/buckets") or []
         return view["id"], {str(b.get("title")): b["id"] for b in buckets}
 
+    def unfiltered(views: list) -> dict | None:
+        """A table or list view with no filter of its own. A project's List
+        view often has ``done = false`` (Vikunja gives migrated projects
+        one), which would hide finished cards whatever we ask for."""
+        def own_filter(x: dict) -> str:
+            f = x.get("filter")
+            return str((f.get("filter") if isinstance(f, dict) else f) or "").strip()
+        for kind in ("table", "list"):
+            for x in views:
+                if x.get("view_kind") == kind and not own_filter(x):
+                    return x
+        return None
+
     # ── reads ───────────────────────────────────────────────────────────
 
     def projects(v: Api, granted: tuple[int, ...], args: dict) -> str:
@@ -224,9 +237,9 @@ def tools(Tool, ToolError, connect: Callable[[], Api] = api,  # noqa: N803
         if not isinstance(limit, int) or isinstance(limit, bool) or not 1 <= limit <= 100:
             raise ToolError("limit: 1 to 100")
         search = text(args, "search", 100)
-        view = next((x for x in v.call("GET", f"/projects/{pid}/views") or [] if x.get("view_kind") == "list"), None)
+        view = unfiltered(v.call("GET", f"/projects/{pid}/views") or [])
         if view is None:
-            raise ToolError(f"project {pid} has no list view to read its cards from")
+            raise ToolError(f"project {pid} has no table or list view without a filter to read its cards from")
         # Vikunja takes a search or a filter, not both: with a search, done
         # is checked here.
         params = {"per_page": 100 if search else limit, "sort_by": "id", "order_by": "desc"}
