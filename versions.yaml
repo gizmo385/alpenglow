@@ -69,8 +69,8 @@ images:
       soak: 12h
       verdict: Easy
   freikin/dawarich:
-    tag: 1.26.1
-    digest: sha256:a954e5b3a8a47dfe5ddc28cce8a840ae02cdd16ceda399ec0ad26366bfb6d737
+    tag: 1.26.4
+    digest: sha256:6c74f72f8739360f1df153febeb0b9e4151d245d618eaedbc5225d467d578742
   freshrss/freshrss:
     tag: 1.31.1
     digest: sha256:53369190b19f3df7a1eff4fbc950b32fb4adf38562869161ce4d6311c9d00c43
@@ -198,7 +198,7 @@ images:
       verdict: Easy
   nextcloud:
     tag: 35.0.4
-    digest: sha256:5595ae2387a168ecb18f68deb26bd6d18da38e10da689a1b229cc74a231a40cc
+    digest: sha256:8c1f902eaa3790823facb734357a6697d606ef483a19a9db2b4999635085cfe1
   ollama/ollama:
     tag: 0.40.26
     digest: sha256:668c3d617fb5909328accbb74eb435e2fde5573a6b8227636c6d90fa0abf52b5
@@ -225,8 +225,8 @@ images:
     digest: sha256:0d8d2f2fcb6da353f4b1ed033300f96748b4a22153bea0d7c47f95053637ccc5
     group: immich
   ghcr.io/gizmo385/youtube-rss-manager:
-    tag: sha-ad3a2ed
-    digest: sha256:f2ca23701403361ec1b8711be1214dda17f12644247bd35bfbbd8e48eb498719
+    tag: sha-087d4db
+    digest: sha256:bc009b242894df8fd909e7d18618c7cafb2615fbb8fb738dd3b87eb0727c715c
     policy: auto-eligible
     reason: Publishes only latest and sha-* tags; updates by following latest
     auto:
@@ -258,16 +258,16 @@ images:
       - signoz/signoz (versioned separately)
       - signoz/ingester/ingester.yaml
   clickhouse/clickhouse-server:
-    tag: 26.12.6
-    digest: sha256:f6cfd40b6becef3de88dd7e678409711d76f63baa4756b541e49ee50f64896c2
+    tag: 26.12.8
+    digest: sha256:a5b738bf011047fd0ffa6f3bc404741babb3a54329dd9e908ea87e4b8034c773
     group: clickhouse
     reason: SigNoz's telemetry store
     compatibility:
       - The ClickHouse version SigNoz supports (SigNoz release notes and issues)
       - signoz/clickhouse/config-0-0.yaml (allow_simdjson must stay 1)
   clickhouse/clickhouse-keeper:
-    tag: 26.12.6
-    digest: sha256:7f8df7479a841760a6ed3f5d3ff394d99484e52350f6c45b51f5aac78898e4d9
+    tag: 26.12.8
+    digest: sha256:970ca0b4c10de09ef93a341435bc5bd01e21707aa2615b6b50a169c42ba5e006
     group: clickhouse
     reason: Moves with clickhouse/clickhouse-server
   johly/airtrail:
@@ -287,8 +287,8 @@ images:
     policy: approve
     reason: Copied into cve-scanner's image; matches package lists against vulnerabilities
   ghcr.io/gizmo385/youtube-rss-manager-downloader:
-    tag: sha-ad3a2ed
-    digest: sha256:1e6614496fd0e598028663ac52a02d9f088c14d3bdae6bcce35fa18814e15472
+    tag: sha-087d4db
+    digest: sha256:c80f7e1fa2dc0076be1ebb8d83e17a7fdc067ed466a8e444ea5bb8fdf9a900c7
     policy: auto-eligible
     # Same commit as the web image. Not a group (follow can't be grouped): both
     # follow latest on the same schedule, so they're due, and go out, together.
@@ -311,4 +311,4 @@ images:
     digest: sha256:469c9ea410b9215eaee7976ba6c0639039b444be8e5d638f7abbada189971eb2
   ghcr.io/berriai/litellm:
     tag: main-stable
-    digest: sha256:985c86adab944dc7d8dc88ff8a1b8d325c221b196c965ab1747f29eb5a33fc07
+    digest: sha256:77a5829661ef3bcf03ba661ce9e59668ceaab6e1d1dc6dc52b14811209c43110
