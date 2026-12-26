@@ -101,10 +101,10 @@ def test_private_reads_on_an_agent_that_can_send_things_out_must_ask(tmp_path):
     # And with proving: same rule.
     with pytest.raises(ValueError, match="proving broker can't be combined with sensitive"):
         load(tmp_path, SESSION + 'brokers: {proving: {allow: [ps]}, docker: {allow: [logs], containers: ["*"]}}')
-    # A monitor's URL is a way out too, approved or not.
-    with pytest.raises(ValueError, match=r"can't have uptime.add_monitor: a monitor's URL"):
-        load(tmp_path, SESSION + 'brokers: {docker: {allow: [logs], containers: ["*"]}, '
-                                 'uptime: {allow: [add_monitor], approve: [add_monitor]}}')
+    # A monitor's URL is a way out, but a person sees each call first.
+    assert load(tmp_path, SESSION + 'brokers: {docker: {allow: [logs], containers: ["*"]}, '
+                                    'uptime: {allow: [add_monitor], approve: [add_monitor]}}'
+                ).brokers.free_sensitive == ("docker.logs",)
     assert load(tmp_path, SESSION + 'brokers: {uptime: {allow: [add_monitor], approve: [add_monitor]}}'
                 ).brokers.outbound == ("uptime.add_monitor",)
 

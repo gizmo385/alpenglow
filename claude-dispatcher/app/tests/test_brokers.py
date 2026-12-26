@@ -76,24 +76,25 @@ def test_broker_grants_in_agent_yaml(tmp_path):
 
 
 def test_broker_agents_cant_send_what_they_read(tmp_path):
-    """An agent with brokers is assumed prompt-injected: no egress, no tools
-    that write or fetch, and no Vikunja trigger. Checked at load."""
+    """An agent with brokers is assumed prompt-injected: no egress, no
+    WebSearch, and no Vikunja trigger. Checked at load. Tools that only get
+    out through its proxy (which then allows no sites) or a person's pull
+    request are fine."""
     folder = tmp_path / "a"
     folder.mkdir()
     grant = "brokers:\n  docker: {allow: [logs], containers: ['*']}\n"
     for extra, why in [
         ("tools: [Read]\negress: [example.com]\n", "egress"),
-        ("tools: [Read, WebFetch]\n", "WebFetch"),
-        ("tools: [Read, Bash]\n", "Bash"),
-        ("tools: [Read, Write]\n", "Write"),
         ("", "WebSearch"),  # the default tools include it
         ("tools: [Read]\ntriggers:\n  vikunja: {projects: [3]}\n", "Vikunja"),
     ]:
         (folder / "agent.yaml").write_text(extra + grant)
         with pytest.raises(ValueError, match=why):
             config.load_agent(folder, {})
-    (folder / "agent.yaml").write_text("tools: [Read, Grep, Glob]\n" + grant)
-    assert config.load_agent(folder, {})[0].brokers.docker is not None
+    (folder / "agent.yaml").write_text("tools: [Read, Grep, Glob, WebFetch, Bash, Write, Edit]\n" + grant)
+    profile = config.load_agent(folder, {})[0]
+    # Its proxy allows no sites and holds none for a person.
+    assert profile.brokers.docker is not None and profile.egress == () and not profile.approvals
 
 
 def test_star_never_covers_sensitive_names():

@@ -60,7 +60,7 @@ def test_writes_always_ask_and_crowdsec_reads_are_private(tmp_path):
         load(tmp_path, SESSION + "brokers: {crowdsec: {allow: [alerts, unban]}}")
     with pytest.raises(ValueError, match="start_agent change the server"):
         load(tmp_path, SESSION + "brokers: {agents: {allow: [start_agent], agents: [assistant]}}")
-    web = "tools: [Read, WebFetch]\ntriggers: {manual: true}\nsessions: true\n"
+    web = "tools: [Read, WebFetch]\negress: [github.com]\ntriggers: {manual: true}\nsessions: true\n"
     with pytest.raises(ValueError, match="crowdsec.alerts read private things without asking"):
         load(tmp_path, web + "brokers: {crowdsec: {allow: [alerts]}}")
     # The updates reads aren't private: free next to web access.

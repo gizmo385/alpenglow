@@ -94,7 +94,7 @@ brokers:                             # credential brokers (../README.md#brokers)
   # crowdsec:                        # alerts and bans; the reads are sensitive
   #   allow: [alerts, decisions, unban]
   #   approve: [unban]               # a write: must be listed
-  # vikunja:                         # cards on the board; the reads are sensitive
+  # vikunja:                         # cards on the board; the reads aren't private
   #   allow: [projects, tasks, task, create_task, update_task, comment, move_task, label]
   #   projects: [7]                  # required: Vikunja project ids, no wildcard
   #   approve: [create_task, update_task, comment, move_task, label]  # writes: must be listed
@@ -181,10 +181,15 @@ An agent with brokers reads text anyone can write (access logs, SSH
 usernames, another service's output), so build it as if it's always
 prompt-injected. A *sensitive* tool returns something private: all of
 SigNoz, Docker `inspect` and `logs`, CrowdSec `alerts` and `decisions` (`config.SENSITIVE_TOOLS`). An agent that can call one without asking may
-have no way to send what it reads anywhere but its answer: no web tools, no
-`egress`, no proving. The dispatcher enforces this when it loads the agent:
-`tools` must be set (the default includes WebSearch) and may not include
-WebFetch, WebSearch, Bash, Write or Edit, and there can't be `egress`. No
+have no way to send what it reads anywhere without a person seeing it first:
+no `egress`, no proving, no WebSearch (its searches run on Anthropic's side,
+past the agent's proxy). The dispatcher enforces this when it loads the
+agent: `tools` must be set (the default includes WebSearch). Everything else
+is fine: Bash and WebFetch only get out through the agent's proxy, which then
+allows no sites and holds none for approval; Edit and Write only change the
+run's own copy, which leaves it only when a person opens a pull request or
+applies it; and write tools, the outbound Uptime Kuma monitor tools among
+them, ask a person on every call. No
 broker agent may have a Vikunja trigger, unless all its grants do is read
 things that aren't private (no write, sensitive or outbound tool, no
 `approve`, no proving: `Brokers.plain_reads`), since a card can then only
@@ -223,7 +228,8 @@ are examples):
    title, description, what Claude is told about it, and its tools, each
    marked `write` (changes something: always asks), `sensitive` (returns
    something private: asks on an agent that can send things out) and/or
-   `outbound` (makes a service send requests where the agent says). Give
+   `outbound` (makes a service send requests where the agent says; also mark
+   it `write`, so a person sees each call). Give
    each tool an input schema that names every argument: calls with others
    are refused.
 3. Its `tools` function in `MAKERS` in `app/dispatcher/brokers/server.py`.
