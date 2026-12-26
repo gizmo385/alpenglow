@@ -1037,8 +1037,8 @@ export interface CatalogueBroker {
   tools: string[];
   writeTools: string[];
   sensitiveTools: string[];
-  // Make a service send requests where the agent says. Each is a write
-  // tool too, so a person sees every call.
+  // Make a service send requests where the agent says: kept from agents
+  // that read private things without asking.
   outboundTools: string[];
   scope: "containers" | "services" | "agents" | "projects" | null;
 }
@@ -1047,8 +1047,6 @@ export interface AgentCatalogue {
   litellmModels?: string[];
   litellmError?: string;
   builtinTools: string[];
-  // Built-in tools refused while the agent reads private things without
-  // asking: they send data out without passing a person (WebSearch).
   sendingTools: string[];
   models: string[];
   brokers: CatalogueBroker[];

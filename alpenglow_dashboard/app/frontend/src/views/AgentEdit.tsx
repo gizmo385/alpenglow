@@ -384,19 +384,23 @@ function ToolsTab({ cat, orig, spec, update }: {
   const missing = cat.brokers.filter((b) => !spec.brokers[b.name]);
 
   // The loader's rule: something private read without asking can't sit with
-  // a way to send it out that no person sees first (WebSearch, sites,
-  // proving stacks). Tools that ask on every call don't count, and nor do
-  // Bash, WebFetch and the write tools: they only get out through the
-  // agent's proxy, which then allows no sites, or a person's pull request.
+  // a way to send it out (web or write tools, sites, proving stacks).
   const freeSensitive = cat.brokers.flatMap((b) =>
     b.sensitiveTools.filter((t) => toolState(spec.brokers[b.name], t) === "allowed").map((t) => `${b.name}.${t}`),
   );
   const sendingTools = spec.tools.filter((t) => cat.sendingTools.includes(t));
-  const sends = sendingTools.length > 0 || spec.egress.length > 0 || !!spec.brokers.proving?.allow.length;
+  // Tools that make a service send requests where the agent says (an Uptime
+  // Kuma monitor on any URL): a way out, approved or not.
+  const outbound = cat.brokers.flatMap((b) =>
+    b.outboundTools.filter((t) => toolState(spec.brokers[b.name], t) !== "off").map((t) => `${b.name}.${t}`),
+  );
+  const sends =
+    sendingTools.length > 0 || spec.egress.length > 0 || !!spec.brokers.proving?.allow.length || outbound.length > 0;
   const sendsWhy = [
     sendingTools.length ? sendingTools.join(", ") : "",
     spec.egress.length ? "sites" : "",
     spec.brokers.proving?.allow.length ? "proving stacks" : "",
+    outbound.join(", "),
   ].filter(Boolean).join(", ");
 
   const setState = (b: CatalogueBroker, tool: string, state: ToolState) =>
@@ -440,14 +444,21 @@ function ToolsTab({ cat, orig, spec, update }: {
                 const state = toolState(g, tool);
                 const always = b.writeTools.includes(tool);
                 const privateRead = b.sensitiveTools.includes(tool);
-                const allowedWhy = always
-                  ? "Changes the server, so every call waits for a person."
-                  : privateRead && sends
-                    ? `Reads private things, and this agent can send them out without asking (${sendsWhy}). Turn those off first.`
+                // A request to any URL can carry what a free private read returned.
+                const outboundWhy =
+                  b.outboundTools.includes(tool) && freeSensitive.length
+                    ? "Can send requests anywhere, and this agent reads private things without asking."
                     : null;
-                const askWhy = !spec.sessions
-                  ? "Needs conversations (General): a person answers on the conversation's page."
-                  : null;
+                const allowedWhy =
+                  outboundWhy ??
+                  (always
+                    ? "Changes the server, so every call waits for a person."
+                    : privateRead && sends
+                      ? `Reads private things, and this agent can send them out (${sendsWhy}). Turn those off first.`
+                      : null);
+                const askWhy =
+                  outboundWhy ??
+                  (!spec.sessions ? "Needs conversations (General): a person answers on the conversation's page." : null);
                 return (
                   <div key={tool} className={cx(styles.toolRow, state !== toolState(o, tool) && styles.changed)}>
                     <span className={styles.mono}>{tool}</span>
@@ -488,8 +499,8 @@ function ToolsTab({ cat, orig, spec, update }: {
           <h2>Built-in tools</h2>
           {freeSensitive.length > 0 && cat.sendingTools.some((t) => !spec.tools.includes(t)) && (
             <p className={styles.muted}>
-              Tools that send data out without asking are off while server tools that read private data (logs,
-              metrics, container details) are allowed without asking. Bash and WebFetch then reach no sites.
+              Tools that can send data out are off while server tools that read private data (logs, metrics,
+              container details) are allowed without asking.
             </p>
           )}
           <div className={styles.list}>

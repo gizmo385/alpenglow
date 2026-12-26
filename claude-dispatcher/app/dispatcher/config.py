@@ -58,9 +58,9 @@ UPTIME_TOOLS = NATIVE_BY_NAME["uptime"].tool_names
 WRITE_TOOLS = {b.name: b.write_tools for b in NATIVE_BY_NAME.values() if b.write_tools}
 # Tools that return private things (logs anyone can write into, which also
 # carry credentials and personal data; a container's health-check output).
-# An agent that can send things out without asking (egress, WebSearch,
-# proving stacks) may only have these behind a person's yes, so that a
-# person decides, call by call, what it gets to see.
+# An agent that can send things out (egress, web or write tools, proving
+# stacks) may only have these behind a person's yes, so that a person
+# decides, call by call, what it gets to see.
 SENSITIVE_TOOLS = {b.name: b.sensitive_tools for b in NATIVE_BY_NAME.values() if b.sensitive_tools}
 # Tools that make a service send requests where the agent says.
 OUTBOUND_TOOLS = {b.name: b.outbound_tools for b in NATIVE_BY_NAME.values() if b.outbound_tools}
@@ -256,7 +256,7 @@ class Brokers:
     @property
     def outbound(self) -> tuple[str, ...]:
         """``broker.tool`` for every granted tool that sends requests where
-        the agent says. Each is a write tool, so it asks a person."""
+        the agent says, approved or not."""
         return tuple(f"{name}.{tool}" for name, grant in self._grants for tool in grant.allow
                      if tool in OUTBOUND_TOOLS.get(name, ()))
 
@@ -531,34 +531,26 @@ def _read_yaml(path: Path) -> dict:
     return raw or {}
 
 
-# Built-in tools an agent may not have while it reads something private
-# without asking: each sends what it's given somewhere no person sees first.
-# WebSearch runs on Anthropic's side, so its queries never pass the egress
-# proxy. The rest are fine: Bash and WebFetch only get out through the
-# agent's proxy, which for such an agent allows no sites and holds nothing
-# for approval (Profile.approvals), and Edit, Write, MultiEdit and
-# NotebookEdit only change the run's own copy, which leaves it when a person
-# opens a pull request or applies it to the server.
-BROKER_AGENT_REFUSED_TOOLS = {"WebSearch"}
+# Tools a broker agent may not have: each is a way to send what it has read
+# somewhere, or to act on it.
+BROKER_AGENT_REFUSED_TOOLS = {"WebFetch", "WebSearch", "Bash", "Write", "Edit", "MultiEdit", "NotebookEdit"}
 
 
 def _check_broker_agent(profile: Profile, projects: tuple[int, ...]) -> None:
     """An agent that can read something private without asking (the
     sensitive tools, SENSITIVE_TOOLS) reads text anyone can write, so it's
-    assumed to be prompt-injected: nothing it does may send what it reads
-    anywhere without a person seeing that call first.
+    assumed to be prompt-injected: it must have no way to send what it reads
+    anywhere but its answer on the run page.
 
-    So it can't have what reaches outside without asking: sites (egress),
-    proving stacks (a stack reaches the internet) or WebSearch. Tools that
-    wait for a person on each call (write tools, including the outbound
-    Uptime Kuma monitor tools) are fine, and so are the built-in tools that
-    only get out through the agent's egress proxy or a person's pull request
-    (BROKER_AGENT_REFUSED_TOOLS). Behind a person's yes (``approve``), a
-    sensitive tool may sit with anything: the person sees each call before
-    it runs and decides what the agent gets to read. No agent with a broker
-    may have a Vikunja trigger, unless all it can do is read things that
-    aren't private (Brokers.plain_reads): card comments would steer it, and
-    its reply would land on a card."""
+    Behind a person's yes (``approve``), a sensitive tool may sit with web
+    access and write tools: the person sees each call before it runs and
+    decides what the agent gets to read. The proving broker returns only
+    the agent's own throwaway stacks, so it may sit with web access and
+    write tools, but never with a sensitive tool that needs no yes, since
+    starting a stack is itself a way to send data out. No agent with a
+    broker may have a Vikunja trigger, unless all it can do is read things
+    that aren't private (Brokers.plain_reads): card comments would steer it,
+    and its reply would land on a card."""
     if (projects or profile.allowed_users) and not profile.brokers.plain_reads:
         raise ValueError("an agent with brokers can't have a Vikunja trigger unless they only read things that "
                          "aren't private (no write, sensitive or outbound tools, no approve, no proving): card "
@@ -576,9 +568,12 @@ def _check_broker_agent(profile: Profile, projects: tuple[int, ...]) -> None:
     if profile.egress:
         raise ValueError("an agent with brokers can't have egress hosts: they'd be a way to send out what it reads"
                          + why)
+    if out := profile.brokers.outbound:
+        raise ValueError(f"an agent with sensitive broker tools can't have {', '.join(out)}: a monitor's URL "
+                         "would be a way to send out what it reads, and a person can't tell data from a path on "
+                         "the card" + why)
     if bad := sorted(BROKER_AGENT_REFUSED_TOOLS & set(profile.allowed_tools)):
-        raise ValueError(f"an agent with brokers can't have {', '.join(bad)}: its searches leave without "
-                         "passing the agent's proxy" + why)
+        raise ValueError(f"an agent with brokers can't have {', '.join(bad)}" + why)
 
 
 # Shared by agent defaults, selectable models, the agents broker and LiteLLM.

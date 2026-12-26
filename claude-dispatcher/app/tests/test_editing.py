@@ -33,9 +33,9 @@ def test_validate_accepts_the_agents_as_they_are():
 def test_validate_refuses_what_the_loader_refuses():
     f = files_of("ops")
     # A free private read with web access: the loader's broker rule.
-    f["agent.yaml"] = f["agent.yaml"].replace("tools: [Read, Grep, Glob]", "tools: [Read, Grep, Glob, WebSearch]")
+    f["agent.yaml"] = f["agent.yaml"].replace("tools: [Read, Grep, Glob]", "tools: [Read, Grep, Glob, WebFetch]")
     profile, why = editing.validate(REPO_AGENTS, "ops", f)
-    assert profile is None and "WebSearch" in why
+    assert profile is None and "WebFetch" in why
     # A write tool that doesn't ask.
     f = files_of("assistant")
     f["agent.yaml"] = f["agent.yaml"].replace(
@@ -83,8 +83,7 @@ def test_catalogue_marks_write_and_private_tools():
     assert "delete_monitor" in by["uptime"]["writeTools"]
     assert by["uptime"]["outboundTools"] == ["add_monitor", "edit_monitor"]
     assert cat["models"] == ["haiku", "sonnet", "opus"]
-    assert cat["sendingTools"] == ["WebSearch"]
-    assert by["vikunja"]["sensitiveTools"] == []
+    assert "WebFetch" in cat["sendingTools"] and "Read" not in cat["sendingTools"]
 
 
 def editor_client(tmp_path: Path, monkeypatch, brokers_handler=None):

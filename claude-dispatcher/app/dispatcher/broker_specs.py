@@ -14,11 +14,8 @@ a person has to say yes (brokers/actions.py):
 
 * a write tool waits for a person on every call, whichever agent has it;
 * a sensitive tool may only be called without asking by an agent that
-  can't send anything out without a person seeing it first (no sites, no
-  proving stacks, no WebSearch: config._check_broker_agent);
-* an outbound tool is also a write tool, so it asks a person on every call
-  and may sit with sensitive tools that don't; it keeps an agent off a
-  Vikunja trigger (Brokers.plain_reads).
+  can't send anything out (no egress, web or write tools, no proving);
+* an outbound tool is kept from agents with sensitive tools that don't ask.
 
 Adding a broker, step by step, is in agents/README.md ("Adding a broker").
 """
@@ -96,10 +93,6 @@ def _tools(*specs: str) -> tuple[ToolSpec, ...]:
         given = set(filter(None, flags.split(",")))
         if unknown := given - {"write", "sensitive", "outbound"}:
             raise ValueError(f"{name}: unknown flag(s) {', '.join(sorted(unknown))}")
-        if "outbound" in given and "write" not in given:
-            # Agents that read private things without asking may have an
-            # outbound tool only because a person sees each call.
-            raise ValueError(f"{name}: an outbound tool must also be a write tool")
         out.append(ToolSpec(name, write="write" in given, sensitive="sensitive" in given,
                             outbound="outbound" in given))
     return tuple(out)

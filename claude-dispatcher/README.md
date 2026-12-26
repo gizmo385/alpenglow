@@ -211,10 +211,9 @@ How a job reaches them, and what stops it doing more:
   URL's password), so a run can't easily guess a hidden value one character at
   a time. Each call is logged by the brokers with its run and arguments.
 - The dispatcher refuses to load an agent that can read something private
-  without asking (SigNoz, Docker inspect and logs) and has egress hosts,
-  WebSearch or the proving broker (Bash, WebFetch and Edit are fine: they only
-  get out through the agent's proxy, which then allows no sites, or a pull
-  request a person opens), or a broker agent with a Vikunja trigger unless its grants
+  without asking (SigNoz, Docker inspect and logs) and has egress hosts, a
+  tool that writes or fetches (WebFetch, WebSearch, Bash, Write, Edit) or the
+  proving broker, or a broker agent with a Vikunja trigger unless its grants
   only read things that aren't private (the `updates` reads, say), and its
   jobs can't start subagents. Behind a person's yes per call, those reads may sit
   with web access: the person decides what the agent gets to see. Their answers show links
@@ -259,8 +258,8 @@ Discord record only "failed"; why goes to the conversation.
 Every broker is listed in one registry
 (`app/dispatcher/broker_specs.py`), with what each of its tools is: a write
 (always asks), sensitive (asks on an agent that can send things out),
-outbound (makes a service send requests where the agent says; these are
-writes too, so a person sees each call), or neither. Config checks, the brokers' server, the agents list and `GET
+outbound (makes a service send requests where the agent says, so it's kept
+from agents with private reads that don't ask, even approved), or neither. Config checks, the brokers' server, the agents list and `GET
 /brokers/catalogue` (the agent editor's list of what can be granted) all
 read it. agents/README.md, "Adding a broker", has the steps.
 

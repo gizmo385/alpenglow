@@ -105,10 +105,10 @@ def test_a_change_keeps_comments_and_only_moves_its_lines(client, checkout, disp
 
 def test_the_dispatchers_refusal_comes_through(client, checkout, dispatcher):
     def change(spec):
-        spec["tools"].append("WebSearch")  # ops reads logs without asking
+        spec["tools"].append("WebFetch")  # ops reads logs without asking
 
     _, _, prev = edit(client, "ops", change)
-    assert not prev["ok"] and "WebSearch" in prev["error"] and prev["permissions"] == []
+    assert not prev["ok"] and "WebFetch" in prev["error"] and prev["permissions"] == []
 
 
 def test_saving_commits_and_reloads(client, checkout, dispatcher):
@@ -151,8 +151,8 @@ def test_a_stale_or_different_change_is_refused(client, checkout, dispatcher):
 
 def test_an_invalid_agent_is_never_saved(client, checkout, dispatcher):
     def change(spec):
-        # A site beside free reads of logs: the loader refuses it.
-        spec["egress"] = ["example.com"]
+        # A monitor on any URL beside free reads of logs: the loader refuses it.
+        spec["brokers"]["uptime"] = {"allow": ["monitors", "monitor", "add_monitor"], "approve": ["add_monitor"]}
 
     d, spec, prev = edit(client, "ops", change)
     assert not prev["ok"]
