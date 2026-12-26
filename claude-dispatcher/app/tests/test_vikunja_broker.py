@@ -79,7 +79,11 @@ class FakeVikunja:
                 return httpx.Response(403)
             return httpx.Response(200, json={"id": pid, "title": f"Project {pid}", "description": "<p>About</p>"})
         if path.endswith("/views") and method == "GET":
-            return httpx.Response(200, json=[{"id": 30, "view_kind": "list"}, {"id": 31, "view_kind": "kanban"}])
+            # Like a migrated project: its List view hides done cards.
+            return httpx.Response(200, json=[
+                {"id": 29, "view_kind": "list", "filter": {"filter": "done = false", "s": ""}},
+                {"id": 31, "view_kind": "kanban", "filter": {"filter": ""}},
+                {"id": 30, "view_kind": "table", "filter": None}])
         if path.endswith("/views/31/buckets"):
             return httpx.Response(200, json=[{"id": 40, "title": "To do"}, {"id": 41, "title": "Done"}])
         if path.endswith("/views/30/tasks"):
@@ -114,6 +118,14 @@ AGENT = Profile(name="helper", sessions=True, brokers=Brokers(vikunja=VikunjaGra
 def broker(fake: FakeVikunja, token="tok", triggers=lambda: {2}):
     api = vikunja.Api("http://vikunja:3456/api/v1", token, transport=httpx.MockTransport(fake))
     return {t.name: t for t in vikunja.tools(server.Tool, server.ToolError, connect=lambda: api, triggers=triggers)}
+
+
+def test_cards_are_listed_through_a_view_without_its_own_filter():
+    fake = FakeVikunja()
+    fake.tasks[11]["done"] = True
+    t = broker(fake)
+    assert t["tasks"].run(AGENT, {"project": 7, "done": True}).splitlines()[1].startswith("11\tMine")
+    assert fake.calls[-1][1] == "/projects/7/views/30/tasks"
 
 
 def test_projects_lists_only_the_granted_ones():
