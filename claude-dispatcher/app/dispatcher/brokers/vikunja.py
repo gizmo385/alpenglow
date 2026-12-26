@@ -76,8 +76,10 @@ class Api:
         except httpx.HTTPError as err:
             raise VikunjaError(f"couldn't reach Vikunja: {type(err).__name__}") from err
         if resp.status_code in (401, 403):
-            raise VikunjaError("Vikunja refused the broker's token here: is the project shared with its user, and "
-                               "does the token have this permission?")
+            # Which route, so a person can tell which token permission is missing.
+            route = re.sub(r"/\d+", "/{id}", path)
+            raise VikunjaError(f"Vikunja refused the broker's token for {method} {route}: is the project shared "
+                               "with its user, and does the token have this permission?")
         if resp.status_code == 404:
             raise VikunjaError("Vikunja has no such thing (or doesn't share it with the broker's user)")
         if resp.status_code >= 400:
@@ -259,7 +261,11 @@ def tools(Tool, ToolError, connect: Callable[[], Api] = api,  # noqa: N803
 
     def task(v: Api, granted: tuple[int, ...], args: dict) -> str:
         t = card(v, granted, args)
-        comments = v.call("GET", f"/tasks/{t['id']}/comments", params={"order_by": "desc"}) or []
+        try:
+            comments = v.call("GET", f"/tasks/{t['id']}/comments", params={"order_by": "desc"}) or []
+        except VikunjaError as err:
+            # The card is still worth having without them.
+            return json.dumps({"card": shown(t), "comments": f"couldn't read them: {err}"}, indent=1, default=str)
         recent = [{"by": (c.get("author") or {}).get("username"), "at": _day(c.get("created")),
                    "text": html_to_text(c.get("comment"))} for c in comments[:COMMENTS_SHOWN]][::-1]
         return json.dumps({"card": shown(t), "comments": recent}, indent=1, default=str)
