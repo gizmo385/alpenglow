@@ -245,7 +245,12 @@ a commit message. **Commit** applies it to `/services`, commits
 just those files there as `AGENT_APPLY_GIT_AUTHOR` (default "Claude
 (<agent> agent)") with an `Applied-by:` line naming you and a link to the
 conversation, and offers **Restart** for each service whose files changed.
-Nothing is pushed and nothing restarts by itself, but files a service reads
+Restart (here and on a service's page) runs `docker compose up -d --build
+--force-recreate` in the service's folder: it builds what's built there from
+the cache, creates compose services that don't exist yet (a service just
+added), and recreates the rest, so compose and Dockerfile changes take
+effect. It doesn't pull newer images for tags already here; that's Update.
+**Start** is the same without `--force-recreate`. Nothing is pushed and nothing restarts by itself, but files a service reads
 live (a Caddyfile, Home Assistant's config) change at once. The page then
 says "Applied to the server's checkout as …". The agent is told in its next
 turn.
@@ -501,11 +506,12 @@ share. The routes are the same code as the pages:
 | `GET /internal/brokers/updates`, `POST .../updates/refresh` | The Updates view, and Check for updates |
 | `GET /internal/brokers/builds` | The services built here |
 | `GET /internal/brokers/security`, `GET .../services/{id}/security` | The Security view, and one service's findings |
-| `GET .../services/{id}/status` | Whether an Update or Rebuild is running, how the last went, its newest audit lines |
+| `GET .../services/{id}/status` | Whether an Update, Rebuild or Restart is running, how the last went, its newest audit lines |
 | `POST .../services/{id}/update` | Update, as the button does |
 | `POST .../services/{id}/rebuild` | Rebuild (`noCache` for fresh base images) |
+| `POST .../services/{id}/restart` | Restart, as the button does: build, create what's missing, recreate |
 
-Update and Rebuild take `{by, agent}`: the person who allowed the agent's
+Update, Rebuild and Restart take `{by, agent}`: the person who allowed the agent's
 call on its card, and the agent. The audit log records `chris (allowed for
 the ops agent)`. The broker only sends them once a person has allowed that
 one call, so they skip the `confirm` that guarded services need from the

@@ -60,11 +60,12 @@ brokers:
   # Uptime Kuma's monitors and their recent checks; it can't change them.
   uptime:
     allow: [monitors, monitor]
-  # Pending updates, builds and CVE findings (brokers/updates.py); Update and
-  # Rebuild of a service, each only with a person's yes.
+  # Pending updates, builds and CVE findings (brokers/updates.py); Update,
+  # Rebuild and Restart (build, create, recreate) of a service, each only
+  # with a person's yes.
   updates:
-    allow: [updates, refresh, builds, security, findings, status, update, rebuild]
-    approve: [update, rebuild]
+    allow: [updates, refresh, builds, security, findings, status, update, rebuild, restart]
+    approve: [update, rebuild, restart]
   # CrowdSec's alerts and bans (brokers/crowdsec.py): private (other people's
   # IPs and requests), free here as ops sends nothing out. Removing a ban asks.
   crowdsec:

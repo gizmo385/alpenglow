@@ -112,7 +112,9 @@ NATIVE: tuple[BrokerSpec, ...] = (
         name="docker", title="Docker", description="Containers: list, inspect, logs, start, stop and restart",
         instructions="The home server's containers on the main Docker daemon: list them, inspect one (environment "
                      "variables are removed) and read its recent logs, and, each only once a person approves the "
-                     "call, start, stop or restart one.",
+                     "call, start, stop or restart one. These only act on containers that exist, as they were "
+                     "defined: to apply compose or Dockerfile changes, build, or bring up a service that isn't "
+                     "created yet, use the updates broker's `restart`.",
         tools=_tools("containers", "inspect:sensitive", "logs:sensitive", "start:write", "stop:write",
                      "restart:write"),
         scope="containers", keys=frozenset({"containers", "log_lines"}),
@@ -146,14 +148,17 @@ NATIVE: tuple[BrokerSpec, ...] = (
         tools=_tools("clients", "client", "create_client:write"),
     ),
     BrokerSpec(
-        name="updates", title="Updates", description="Pending updates, builds and CVE findings; Update and Rebuild",
+        name="updates", title="Updates",
+        description="Pending updates, builds and CVE findings; Update, Rebuild and Restart",
         instructions="The dashboard's Updates, Builds and Security pages: pending image updates with Claude's "
                      "verdicts (`updates`, and `refresh` to check again now), services built here from a Dockerfile "
                      "(`builds`), the nightly CVE scan (`security`, and `findings` for one service), and how a "
-                     "service's last Update or Rebuild went (`status`). `update` and `rebuild` change the server: "
-                     "each waits for a person's approval, then starts a job and returns; follow it with `status`.",
+                     "service's last Update, Rebuild or Restart went (`status`). `restart` brings a service up from "
+                     "the server's checkout: it builds, creates services that don't exist yet, and recreates the "
+                     "rest. `update`, `rebuild` and `restart` change the server: each waits for a person's "
+                     "approval, then starts a job and returns; follow it with `status`.",
         tools=_tools("updates", "refresh", "builds", "security", "findings", "status", "update:write",
-                     "rebuild:write"),
+                     "rebuild:write", "restart:write"),
     ),
     BrokerSpec(
         name="crowdsec", title="CrowdSec", description="Alerts and bans; remove a ban",

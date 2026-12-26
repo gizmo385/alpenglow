@@ -302,13 +302,17 @@ The updates broker (`app/dispatcher/brokers/updates.py`) is the dashboard's
 Updates, Builds and Security pages for agents: what's pending (with Claude's
 upgrade and security verdicts), a fresh check (`refresh`), the services built
 here and what they're built FROM, the nightly CVE scan and one service's
-findings, and how a service's last Update or Rebuild went (`status`, with its
-newest audit lines). `update` and `rebuild` are actions. They call the
+findings, and how a service's last Update, Rebuild or Restart went (`status`,
+with its newest audit lines). `update`, `rebuild` and `restart` are actions.
+`restart` is the service page's Restart: `up -d --build --force-recreate` from
+the server's checkout, so it builds, creates compose services that don't exist
+yet and recreates the rest, where the Docker broker's `restart` only restarts
+containers that already exist, as they were defined. They call the
 dashboard's `/internal/brokers` routes
 ([../alpenglow_dashboard/app/README.md](../alpenglow_dashboard/app/README.md),
 "Agent brokers") with `BROKERS_API_TOKEN`, over `claude-brokers-dashboard`,
 a network only the brokers and the dashboard share; the dashboard does the
-work, as its Update and Rebuild buttons do, and its audit log names the
+work, as its Update, Rebuild and Restart buttons do, and its audit log names the
 person who allowed it and the agent. The person's yes stands in for the
 dashboard's confirm on its guarded services (Caddy, Postgres, the dashboard
 itself), which the card names. None of what it reads is private, so the

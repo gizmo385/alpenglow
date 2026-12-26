@@ -1,5 +1,6 @@
 """The updates broker: pending image updates, services built here, CVE
-findings, and Update and Rebuild on one service once a person says yes.
+findings, and Update, Rebuild and Restart on one service once a person says
+yes.
 
 It calls the dashboard's ``/internal/brokers`` routes
 (alpenglow_dashboard/app/backend/alpenglow_dashboard/broker_api.py), which
@@ -9,13 +10,18 @@ run the same code as its Updates, Builds and Security pages, with
 share (../alpenglow_dashboard/compose.yaml creates it). The dashboard holds
 the Docker access and the server's checkout; the broker holds neither.
 
-``update`` and ``rebuild`` change the server, so they're always actions
+``update``, ``rebuild`` and ``restart`` change the server, so they're always actions
 (actions.py): they run only once a person allows that call, and the
 dashboard's audit log names that person and the agent. Update is the
 Updates page's: repin what versions.yaml pins, rebuild what's built FROM a
 repinned base (``build --pull``), pull and recreate. Nothing is rolled back
-on a failure. Both start a job and return at once; ``status`` says how it
-went.
+on a failure. Restart is the service page's: ``up -d --build
+--force-recreate`` from the checkout, so it builds what's built here, creates
+compose services that don't exist yet (a service just added), and recreates
+the rest. Unlike the Docker broker's restart, which only restarts containers
+that already exist as they were defined, it applies the checkout's compose
+and Dockerfile changes. All three start a job and return at once; ``status``
+says how it went.
 
 Nothing here is private in the way logs are (versions, CVE ids, build
 dates), so none of it is a sensitive tool: an agent with web access may read
@@ -208,6 +214,13 @@ def tools(Tool, ToolError, connect=dashboard) -> list:  # the server's classes, 
         return (f"Rebuild of {sid} started {how} (job {job.get('jobId')}), then its built containers are "
                 "recreated. Call `status` in a minute or two to see how it went.")
 
+    def restart(profile: Profile, args: dict) -> str:
+        sid = service(args)
+        job = call(profile, "POST", f"/services/{sid}/restart", acting(profile))
+        return (f"Restart of {sid} started (job {job.get('jobId')}): it builds what's built here from the cache, "
+                "creates compose services that don't exist yet, and recreates every container from the server's "
+                "checkout. Call `status` in a minute or two to see how it went.")
+
     def guarded(sid) -> str:
         why = GUARDED.get(str(sid))
         return f" (guarded: {why})" if why else ""
@@ -245,4 +258,11 @@ def tools(Tool, ToolError, connect=dashboard) -> list:  # the server's classes, 
              lambda a: f"Rebuild {a.get('service')} "
                        + ("with fresh base images, no cache" if a.get("fresh") else "from the cache")
                        + " and recreate it" + guarded(a.get("service"))),
+        Tool("restart", "Restart one service as the dashboard's Restart button does, from the server's checkout: "
+             "build its images built here (from the cache), create compose services that don't exist yet (a "
+             "service just added, or one new to its compose file), and recreate all its containers, so compose "
+             "and Dockerfile changes take effect. No newer images are pulled for tags already here (that's "
+             "`update`). It starts a job and returns; `status` says how it went.", one, restart,
+             lambda a: f"Restart {a.get('service')} from the server's checkout: build what's built here, create "
+                       "what doesn't exist yet, and recreate its containers" + guarded(a.get("service"))),
     ]

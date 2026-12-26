@@ -89,8 +89,8 @@ brokers:                             # credential brokers (../README.md#brokers)
   #   allow: [clients, client, create_client]
   #   approve: [create_client]       # a write: must be listed
   # updates:                         # the dashboard's Updates, Builds and Security pages
-  #   allow: [updates, refresh, builds, security, findings, status, update, rebuild]
-  #   approve: [update, rebuild]     # writes: must be listed
+  #   allow: [updates, refresh, builds, security, findings, status, update, rebuild, restart]
+  #   approve: [update, rebuild, restart]  # writes: must be listed
   # crowdsec:                        # alerts and bans; the reads are sensitive
   #   allow: [alerts, decisions, unban]
   #   approve: [unban]               # a write: must be listed
@@ -154,7 +154,7 @@ things:
   `monitor`, and `add_monitor`, `edit_monitor`, `pause_monitor`,
   `resume_monitor` and `delete_monitor`; Keycloak has `clients`, `client`
   and `create_client`; updates has `updates`, `refresh`, `builds`,
-  `security`, `findings`, `status`, and `update` and `rebuild`; CrowdSec has
+  `security`, `findings`, `status`, and `update`, `rebuild` and `restart`; CrowdSec has
   `alerts`, `decisions` and `unban`; vikunja has `projects`, `tasks`,
   `task`, and `create_task`, `update_task`, `comment`, `move_task` and
   `label`; agents has `agents` and `start_agent`. Tools left out aren't listed to the agent, are refused by the
@@ -167,7 +167,7 @@ things:
   `log_lines` caps how many lines one Docker call returns.
 
 The tools that change something (`docker` start, stop and restart, the
-`uptime` writes, `keycloak` create_client, `updates` update and rebuild,
+`uptime` writes, `keycloak` create_client, `updates` update, rebuild and restart,
 `crowdsec` unban, the `vikunja` writes and `agents` start_agent) are always actions: every call
 waits for a person (below). `agents` also says which agents it may start
 (`agents: [assistant]`), and each must have `triggers.manual`.

@@ -91,7 +91,8 @@ def test_the_agents_grant_names_agents_that_can_be_started(tmp_path):
 # ── updates ─────────────────────────────────────────────────────────────────
 
 UPD = Profile(name="ops", sessions=True, brokers=Brokers(updates=ToolGrant(
-    ("updates", "refresh", "builds", "security", "findings", "status", "update", "rebuild"), ("update", "rebuild"))))
+    ("updates", "refresh", "builds", "security", "findings", "status", "update", "rebuild", "restart"),
+    ("update", "rebuild", "restart"))))
 
 
 class FakeDashboard:
@@ -117,6 +118,8 @@ class FakeDashboard:
             return httpx.Response(200, json={"jobId": "pull-caddy-1"})
         if path == "/services/cve-scanner/rebuild":
             return httpx.Response(200, json={"jobId": "build-nocache-cve-scanner-1"})
+        if path == "/services/beszel/restart":
+            return httpx.Response(200, json={"jobId": "restart-beszel-1"})
         if path == "/services/busy/update":
             return httpx.Response(409, json={"detail": "busy: an action is already in flight"})
         return httpx.Response(404, json={"detail": "nope"})
@@ -151,6 +154,19 @@ def test_update_and_rebuild_act_for_the_person_who_allowed_them():
         allowed(lambda: t["update"].run(UPD, {"service": "../caddy"}))
     assert t["update"].describe({"service": "caddy"}).endswith("(guarded: Caddy fronts every site)")
     assert "fresh base images" in t["rebuild"].describe({"service": "x", "fresh": True})
+
+
+def test_restart_builds_and_creates_from_the_checkout():
+    fake = FakeDashboard()
+    t = updates_tools(fake)
+    with pytest.raises(server.ToolError, match="only runs as an action"):
+        t["restart"].run(UPD, {"service": "beszel"})
+    out = allowed(lambda: t["restart"].run(UPD, {"service": "beszel"}))
+    assert "Restart of beszel started (job restart-beszel-1)" in out
+    assert fake.calls[-1] == ("POST", "/services/beszel/restart", {"by": "chris (dashboard)", "agent": "ops"})
+    assert "create what doesn't exist yet" in t["restart"].describe({"service": "beszel"})
+    assert t["restart"].describe({"service": "postgres"}).endswith("(guarded: the shared Postgres holds most "
+                                                                  "services' data)")
 
 
 def test_a_wrong_token_says_so():

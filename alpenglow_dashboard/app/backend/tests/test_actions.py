@@ -90,9 +90,9 @@ def _fake_exec_factory(calls: list, returncode: int = 0, stderr: bytes = b"", de
 @pytest.mark.parametrize(
     "action,expected_tails",
     [
-        ("restart", [["restart"]]),
+        ("restart", [["up", "-d", "--build", "--force-recreate"]]),
         ("stop", [["stop"]]),
-        ("start", [["up", "-d"]]),
+        ("start", [["up", "-d", "--build"]]),
         ("pull", [["pull"], ["up", "-d"]]),
     ],
 )
@@ -474,8 +474,17 @@ async def test_dashboard_without_a_recreate_runs_in_process(real_env, monkeypatc
 
     monkeypatch.setattr(actions, "_run", fake_run)
     actions._current_job.set(("chris", "j"))
-    ok, _ = await actions._run_commands("alpenglow_dashboard", "restart")
-    assert ok and ran[0][-1] == "restart"
+    ok, _ = await actions._run_commands("alpenglow_dashboard", "stop")
+    assert ok and ran[0][-1] == "stop"
+
+
+def test_restart_and_start_recreate_the_dashboard_through_a_helper(monkeypatch):
+    # They run ``up -d`` (to build and create from the checkout), which
+    # replaces this process, so they go through selfdeploy like a rebuild.
+    monkeypatch.setenv("SERVICES_ROOT", str(ACTION_SERVICES))
+    for action in ("restart", "start"):
+        assert actions._recreates_self("alpenglow_dashboard", actions._compose_commands("alpenglow_dashboard", action))
+    assert not actions._recreates_self("alpenglow_dashboard", actions._compose_commands("alpenglow_dashboard", "stop"))
 
 
 async def test_new_dashboard_reports_the_job_the_old_one_handed_off(real_env, monkeypatch):
