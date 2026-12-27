@@ -429,6 +429,86 @@ th.num { text-align: right; }
 
 /* ── Run page without a side column: one column, details in a drawer ── */
 .runSolo { max-width: 980px; }
+/* A conversation and its changes: stacked, or side by side on a wide
+   screen, where the changes stay in view and scroll on their own. */
+.foldBar, .foldTab { display: none; }
+.sessionSolo, .sessionGrid { display: flex; flex-direction: column; gap: 14px; min-width: 0; }
+@media (min-width: 1500px) {
+  .runSolo:has(.sessionGrid) { max-width: none; }
+  .sessionGrid { display: grid; grid-template-columns: minmax(0, 820px) minmax(0, 1fr); align-items: start; }
+  .sessionChanges { position: sticky; top: 12px; max-height: calc(100vh - 24px); overflow-y: auto; border-radius: 14px; }
+  .foldBar { display: flex; justify-content: flex-end; margin: -4px 0 6px; }
+  .foldBar :global(.btn) { display: inline-flex; align-items: center; gap: 5px; font-size: 12.5px; }
+  /* Folded: the conversation takes the width, the changes become a tab. */
+  /* Folded: the conversation keeps a readable width, the changes become a
+     tab at the far edge. */
+  .sessionFolded { grid-template-columns: minmax(0, 820px) minmax(40px, 1fr); }
+  .sessionFolded .sessionChanges { justify-self: end; }
+  .sessionFolded .sessionChanges > :not(.foldTab) { display: none; }
+  .sessionGrid.sessionFolded .foldTab { display: flex; }
+}
+.sessionGrid .foldTab {
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+  width: 40px;
+  padding: 12px 0;
+  font: inherit;
+  font-size: 12.5px;
+  color: var(--color-neutral-300);
+  background: var(--color-surface);
+  border: 1px solid var(--color-divider);
+  border-radius: 10px;
+  cursor: pointer;
+}
+.sessionGrid .foldTab:hover { color: var(--color-text); border-color: var(--color-neutral-600); }
+.foldTab > span { writing-mode: vertical-rl; white-space: nowrap; }
+
+/* ── Recent conversations: a column on the left, on a wide screen ── */
+.recent { display: none; }
+@media (min-width: 1500px) {
+  .runWithRecent { display: grid; grid-template-columns: 250px minmax(0, 1fr); gap: 18px; align-items: start; }
+  .runSolo.runWithRecent:not(:has(.sessionGrid)) { max-width: calc(250px + 18px + 820px); }
+  .recent {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    position: sticky;
+    top: 12px;
+    max-height: calc(100vh - 24px);
+    overflow-y: auto;
+    padding: 12px 8px;
+    background: var(--color-surface);
+    border: 1px solid var(--color-divider);
+    border-radius: 14px;
+  }
+  .recent ul { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 2px; }
+}
+/* Next to an open changes panel the three columns need more room: below
+   1800px the list steps aside until the panel is folded. */
+@media (min-width: 1500px) and (max-width: 1799px) {
+  .runWithRecent:has(.sessionGrid:not(.sessionFolded)) { display: block; }
+  .runWithRecent:has(.sessionGrid:not(.sessionFolded)) .recent { display: none; }
+}
+.recentHead { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; padding: 0 6px 4px; }
+.recentHead a { font-size: 12px; color: var(--color-neutral-400); text-decoration: none; }
+.recentHead a:hover { color: var(--color-text); }
+.recentItem {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 7px 8px;
+  border-radius: 8px;
+  color: var(--color-neutral-200);
+  text-decoration: none;
+  border-left: 2px solid transparent;
+}
+.recentItem:hover { background: rgba(255, 255, 255, 0.04); color: var(--color-text); }
+.recentHere { background: rgba(255, 255, 255, 0.06); color: var(--color-text); border-left-color: var(--color-accent-400); }
+.recentTitle { font-size: 13px; line-height: 1.35; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+.recentMeta { font-size: 11.5px; color: var(--color-neutral-500); }
+.recentBusy { color: var(--color-accent-300); }
+.recentFailed { color: var(--color-down); }
 .drawerBackdrop { position: fixed; inset: 0; z-index: 50; background: rgba(8, 9, 16, 0.5); display: flex; justify-content: flex-end; }
 .drawer {
   width: min(400px, 100%);

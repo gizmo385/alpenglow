@@ -685,6 +685,10 @@ _MOCK_RUNS = [
     ("e2a9c7f5d3b1", "security", "Caddy: 3 open security findings", "failed", 1500, 1200, None, None, None),
     ("38b1f6d4a9e2", "security", "Vikunja: 7 open security findings", "done", 2900, 175, 11, 0.47, "Not affected"),
     ("7d5e3c1b9f40", "upgrade", "caddy: 2.10.2 → 2.11.0", "done", 4300, 205, 13, 0.55, "Hold"),
+    # Earlier assistant conversations, one question each.
+    ("6b2d4f8a1c03", "assistant", "Which services still pull :latest instead of a pinned tag?", "done", 1560, 64, 6, 0.12, None),
+    ("6b2d4f8a1c02", "assistant", "Why is Jellyfin transcoding on the CPU when the GPU is passed through?", "done", 2880, 122, 10, 0.31, None),
+    ("6b2d4f8a1c01", "assistant", "How much disk are the Immich thumbnails using, and can we move them to the HDD pool?", "failed", 5800, 300, 15, 0.22, None),
 ]
 
 # MOCK_SESSION_STATE picks what became of the assistant session's changes
@@ -702,6 +706,11 @@ _MOCK_MANUAL = {"a83e5d10c2f4", "9b20e4c7a1d3", "7c2e91d04ab5", "5a1b2c3d4e01", 
 
 # One assistant session: a question, then a follow-up asking for a change.
 _MOCK_SESSION = "5e55a1b2c3d4"
+
+
+def _mock_session_of(rid: str) -> str:
+    """The main session's runs share it; each earlier question is its own."""
+    return _MOCK_SESSION if rid.startswith("5a1b2c3d4e") else f"5e55{rid}"
 _MOCK_REQUESTS = {
     "5a1b2c3d4e01": "Why does Linkwarden's healthcheck use wget? Could it use the API's /health instead?",
     "5a1b2c3d4e02": "Fix it there too, and keep the old path as a fallback",
@@ -1013,7 +1022,7 @@ def _mock_run(row, with_result: bool) -> dict:
     }
     if rid in _MOCK_MANUAL:
         run.update(trigger="dashboard", taskId=None)
-    run["sessionId"] = _MOCK_SESSION if agent == "assistant" else None
+    run["sessionId"] = _mock_session_of(rid) if agent == "assistant" else None
     if with_result:
         run["result"] = _MOCK_RESULTS.get(rid) or (f"Verdict: {verdict}. Looks fine." if verdict else None)
         run["request"] = _MOCK_REQUESTS.get(rid, title)
@@ -1141,8 +1150,9 @@ def agent_run(run_id: str) -> dict | None:
     agent = next(a for a in _mock_agents() if a["name"] == row[1])
     session = None
     if row[1] == "assistant":
-        mine = sorted((r for r in _MOCK_RUNS if r[1] == "assistant"), key=lambda r: -r[4])
-        session = {"session": {"id": _MOCK_SESSION, "profile": "assistant", "requestedBy": "chris@acbc.house",
+        sid = _mock_session_of(run_id)
+        mine = sorted((r for r in _MOCK_RUNS if r[1] == "assistant" and _mock_session_of(r[0]) == sid), key=lambda r: -r[4])
+        session = {"session": {"id": sid, "profile": "assistant", "requestedBy": "chris@acbc.house",
                                "createdAt": _mock_run(mine[0], False)["createdAt"],
                                "updatedAt": _mock_run(mine[-1], False)["createdAt"]},
                    "runs": [{**_mock_run(r, with_result=True), "changes": None,

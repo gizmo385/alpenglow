@@ -39,10 +39,12 @@ import {
   InfoIcon,
   ListNumbersIcon,
   CaretUpIcon,
+  CaretDoubleLeftIcon,
+  CaretDoubleRightIcon,
 } from "@phosphor-icons/react";
 
 import { ApiError, api } from "../api/client";
-import { useAgentRun } from "../api/hooks";
+import { useAgentRun, useAgents } from "../api/hooks";
 import type {
   AgentInfo,
   AgentRun as AgentRunT,
@@ -61,7 +63,18 @@ import { Card } from "../components";
 import { relativeAgo } from "../lib/format";
 import { Markdown } from "../lib/markdown";
 import { Diff, parseDiff } from "./agents/Diff";
-import { AgentIcon, AgentLink, RunStatusPill, Trigger, Verdict, agentTitle, runCost, took, triggerOf } from "./agents/bits";
+import {
+  AgentIcon,
+  AgentLink,
+  RunStatusPill,
+  Trigger,
+  Verdict,
+  agentTitle,
+  groupRuns,
+  runCost,
+  took,
+  triggerOf,
+} from "./agents/bits";
 import styles from "./agents/agents.module.css";
 import views from "./views.module.css";
 
@@ -469,10 +482,73 @@ function TurnChip({ diff, shown, badges, onClick }: { diff: string; shown: boole
       </span>
       <span className={styles.turnChipPaths}>{paths.join(", ")}</span>
       <Badges badges={badges} />
-      <span className={styles.turnChipGo}>{shown ? "Shown below" : "Show these changes"}</span>
+      <span className={styles.turnChipGo}>{shown ? "Showing" : "Show these changes"}</span>
     </button>
   );
 }
+
+/** Wide enough for the changes to sit beside the conversation (agents.module.css). */
+const WIDE = "(min-width: 1500px)";
+
+/** Whether a media query matches, kept up to date. */
+function useMedia(query: string): boolean {
+  const [matches, setMatches] = useState(() => window.matchMedia(query).matches);
+  useEffect(() => {
+    const mq = window.matchMedia(query);
+    const on = () => setMatches(mq.matches);
+    on();
+    mq.addEventListener("change", on);
+    return () => mq.removeEventListener("change", on);
+  }, [query]);
+  return matches;
+}
+
+/** On a wide screen, the agent's recent conversations beside this one, newest
+ *  first, named as in the runs list, so another is one click away. */
+function RecentConversations({ agent, run }: { agent: string; run: AgentRunT }) {
+  const { data } = useAgents(agent, null);
+  if (!data || !data.enabled) return <nav className={styles.recent} aria-label="Recent conversations" />;
+  const groups = groupRuns(data.runs.filter((r) => r.profile === agent)).slice(0, 30);
+  return (
+    <nav className={styles.recent} aria-label="Recent conversations">
+      <div className={styles.recentHead}>
+        <span className="card-kicker">Conversations</span>
+        <Link to="/agents">All runs</Link>
+      </div>
+      <ul>
+        {groups.map((g) => {
+          const latest = g.runs[0];
+          const first = g.runs[g.runs.length - 1];
+          const here = g.runs.some((r) => r.id === run.id) || (run.sessionId != null && latest.sessionId === run.sessionId);
+          const busy = g.runs.some((r) => r.status === "running" || r.status === "queued");
+          const failed = latest.status === "failed";
+          const replies = g.runs.length - 1;
+          return (
+            <li key={g.key}>
+              <Link
+                to={`/agents/runs/${latest.id}`}
+                className={`${styles.recentItem} ${here ? styles.recentHere : ""}`}
+                aria-current={here ? "page" : undefined}
+                title={first.title}
+              >
+                <span className={styles.recentTitle}>{first.title || agentTitle(agent)}</span>
+                <span className={styles.recentMeta}>
+                  {busy && <span className={styles.recentBusy}>{latest.status === "queued" ? "Queued" : "Running"} · </span>}
+                  {failed && !busy && <span className={styles.recentFailed}>Failed · </span>}
+                  {relativeAgo(latest.createdAt)}
+                  {replies > 0 && ` · ${replies} ${replies === 1 ? "reply" : "replies"}`}
+                </span>
+              </Link>
+            </li>
+          );
+        })}
+      </ul>
+    </nav>
+  );
+}
+
+
+const FOLD_KEY = "ag.changes.folded";
 
 /** A whole session as one conversation: every message, its steps and its
  *  answer, then the change so far and a reply box. Replying adds the message
@@ -520,9 +596,31 @@ function SessionThread({
   const picked =
     pick === "default" ? (since ? "since" : turnDiffs.length > 1 ? lastTurn?.id ?? "all" : "all") : pick;
   const changesRef = useRef<HTMLDivElement>(null);
+  const hasChanges = Boolean(changes || turnDiffs.length > 0 || since);
+  // On a wide screen the changes column can fold away to a tab, giving the
+  // conversation the width. Remembered in this browser.
+  const [folded, setFolded] = useState(() => {
+    try {
+      return localStorage.getItem(FOLD_KEY) === "1";
+    } catch {
+      return false;
+    }
+  });
+  const fold = (f: boolean) => {
+    setFolded(f);
+    try {
+      localStorage.setItem(FOLD_KEY, f ? "1" : "0");
+    } catch {
+      /* not remembered */
+    }
+  };
+  const total = useMemo(() => diffCounts(changes ?? ""), [changes]);
   const showTurn = (id: string) => {
+    if (folded) fold(false);
     setPick(id);
-    requestAnimationFrame(() => changesRef.current?.scrollIntoView({ block: "start", behavior: "smooth" }));
+    // On a wide screen the changes sit beside the conversation already.
+    if (window.matchMedia(WIDE).matches) changesRef.current?.scrollTo({ top: 0, behavior: "smooth" });
+    else requestAnimationFrame(() => changesRef.current?.scrollIntoView({ block: "start", behavior: "smooth" }));
   };
   const navigate = useNavigate();
   const endRef = useRef<HTMLDivElement>(null);
@@ -551,7 +649,7 @@ function SessionThread({
   };
 
   return (
-    <>
+    <div className={hasChanges ? `${styles.sessionGrid} ${folded ? styles.sessionFolded : ""}` : styles.sessionSolo}>
       <Card className={styles.resultCard}>
         {runs.length > 1 && <TurnOutline session={session} current={run.id} />}
         <div className="card-kicker">Conversation</div>
@@ -597,8 +695,20 @@ function SessionThread({
         ) : <ReplyBox agent={agent} sessionId={session.session.id} busy={busy} onSent={sent} />)}
         <div ref={endRef} />
       </Card>
-      {(changes || turnDiffs.length > 0 || since) && (
-        <div ref={changesRef} id="changes">
+      {hasChanges && (
+        <div ref={changesRef} id="changes" className={styles.sessionChanges}>
+          <button className={styles.foldTab} onClick={() => fold(false)} title="Show the changes">
+            <CaretDoubleLeftIcon size={13} />
+            <span>
+              Changes · {total.files} file{total.files === 1 ? "" : "s"}{" "}
+              <span className={styles.plusText}>+{total.added}</span> <span className={styles.minusText}>−{total.removed}</span>
+            </span>
+          </button>
+          <div className={styles.foldBar}>
+            <button className="btn btn-ghost" onClick={() => fold(true)}>
+              Hide changes <CaretDoubleRightIcon size={12} />
+            </button>
+          </div>
           <Changes
             diff={changes ?? ""}
             turns={turnDiffs}
@@ -612,7 +722,7 @@ function SessionThread({
           />
         </div>
       )}
-    </>
+    </div>
   );
 }
 
@@ -1707,6 +1817,7 @@ export function AgentRun() {
   const { id = "" } = useParams();
   const { data, error, refresh } = useAgentRun(id);
   const [details, setDetails] = useState(false);
+  const wide = useMedia(WIDE);
 
   if (data == null || !data.enabled) {
     return (
@@ -1739,7 +1850,9 @@ export function AgentRun() {
   );
   // A conversation is named by its first message, whichever of its runs the
   // page was opened at, so it reads the same as its row in the runs list.
-  const heading = session ? session.runs[0]?.title || run.title : run.title;
+  // The first message whole (titles are cut at a fixed length), clamped by CSS.
+  const first = session?.runs[0];
+  const heading = first ? (first.request ?? first.title).split("\n")[0] || run.title : run.title;
   const meta = [
     session && session.runs.length > 1 ? `message ${session.runs.findIndex((r) => r.id === run.id) + 1} of ${session.runs.length}` : null,
     `started ${relativeAgo(run.startedAt ?? run.createdAt)}`,
@@ -1781,7 +1894,8 @@ export function AgentRun() {
         </div>
       </div>
 
-      <div className={styles.runSolo}>
+      <div className={`${styles.runSolo} ${wide && session ? styles.runWithRecent : ""}`}>
+        {wide && session && <RecentConversations agent={run.profile} run={run} />}
         <div className={styles.runMain}>
           {session ? (
             <SessionThread

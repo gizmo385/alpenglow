@@ -41,6 +41,7 @@ import {
   runCost,
   duration,
   took,
+  groupRuns,
   tookSecs,
   triggerOf,
 } from "./agents/bits";
@@ -86,30 +87,6 @@ function RunRow({ run, agent, inner }: { run: AgentRun; agent: AgentInfo | undef
       </td>
     </tr>
   );
-}
-
-/** Runs listed together: one conversation's runs (newest first), or a lone run. */
-type RunGroup = { key: string; runs: AgentRun[] };
-
-/** The runs list, newest first, with each conversation's runs folded into one
- * group placed where its newest run is. */
-function groupRuns(runs: AgentRun[]): RunGroup[] {
-  const out: RunGroup[] = [];
-  const bySession = new Map<string, RunGroup>();
-  for (const r of runs) {
-    if (!r.sessionId) {
-      out.push({ key: r.id, runs: [r] });
-      continue;
-    }
-    let g = bySession.get(r.sessionId);
-    if (!g) {
-      g = { key: `s-${r.sessionId}`, runs: [] };
-      bySession.set(r.sessionId, g);
-      out.push(g);
-    }
-    g.runs.push(r);
-  }
-  return out;
 }
 
 /** A conversation of several runs: one row for the whole of it (opens the
