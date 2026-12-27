@@ -133,7 +133,7 @@ def test_projects_lists_only_the_granted_ones():
     lines = out.splitlines()
     assert lines[1] == "7\tProject 7\tAbout\tTo do, Done\tno"
     assert lines[2].startswith("2\tProject 2\t") and lines[2].endswith("\tyes")
-    assert lines[3].startswith("8\t-\t(Vikunja refused the broker's token here")
+    assert lines[3].startswith("8\t-\t(Vikunja refused the broker's token for GET /projects/{id}:")
 
 
 def test_cards_are_read_only_in_granted_projects():
@@ -212,6 +212,24 @@ def test_move_and_label():
                       ("PUT", "/labels", {"title": "new one"}), ("PUT", "/tasks/11/labels", {"label_id": 3})]
     with pytest.raises(server.ToolError, match="give labels"):
         t["label"].run(AGENT, {"id": 11})
+
+
+def test_a_refusal_names_the_route_and_a_card_reads_without_its_comments():
+    fake = FakeVikunja()
+    inner = fake
+
+    def no_comments(request):
+        if request.url.path.endswith("/comments"):
+            return httpx.Response(403)
+        return inner(request)
+
+    api = vikunja.Api("http://vikunja:3456/api/v1", "tok", transport=httpx.MockTransport(no_comments))
+    t = {x.name: x for x in vikunja.tools(server.Tool, server.ToolError, connect=lambda: api, triggers=lambda: {2})}
+    one = json.loads(t["task"].run(AGENT, {"id": 11}))
+    assert one["card"]["title"] == "Mine"
+    assert "refused the broker's token for GET /tasks/{id}/comments" in one["comments"]
+    with pytest.raises(server.ToolError, match=r"for PUT /tasks/\{id\}/comments"):
+        t["comment"].run(AGENT, {"id": 11, "text": "hi"})
 
 
 def test_without_a_token_or_a_grant():
