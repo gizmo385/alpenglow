@@ -8,7 +8,7 @@
  * fills in while the run is going. Tool inputs are cut to the argument that
  * matters; SigNoz has the full prompts, inputs, results and egress decisions. */
 
-import { Fragment, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { Fragment, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { Link, useNavigate, useParams } from "react-router-dom";
 import {
   ArrowLeftIcon,
@@ -380,7 +380,7 @@ function Turn({
   return (
     <li className={styles.turn} id={`run-${r.id}`}>
       <div className={styles.you}>
-        <div className={styles.youBubble}>{r.request ?? r.title}</div>
+        <YouBubble text={r.request ?? r.title} />
         <span className={styles.youMeta}>
           {r.requestedBy ?? "Someone"} · {relativeAgo(r.createdAt)}
         </span>
@@ -424,6 +424,33 @@ function Turn({
         </div>
       </div>
     </li>
+  );
+}
+
+/** A message you sent, as a bubble on the right. It's Markdown like a reply,
+ *  so pasted code reads as code; one with code or a lot of text gets more
+ *  width, and a long one folds to its first screenful until you open it. */
+function YouBubble({ text }: { text: string }) {
+  const ref = useRef<HTMLDivElement>(null);
+  const [long, setLong] = useState(false);
+  const [unfolded, setUnfolded] = useState(false);
+  const wide = /(^|\n)\s*(```|~~~)/.test(text) || text.length > 400;
+  useLayoutEffect(() => {
+    const el = ref.current;
+    if (el) setLong(el.scrollHeight > 360);
+  }, [text]);
+  const lines = text.split("\n").length;
+  return (
+    <div className={`${styles.youBubble} ${wide ? styles.youWide : ""}`}>
+      <div ref={ref} className={long && !unfolded ? styles.youFolded : undefined}>
+        <Markdown text={text} className={styles.youText} />
+      </div>
+      {long && (
+        <button className={styles.youMore} onClick={() => setUnfolded(!unfolded)} aria-expanded={unfolded}>
+          {unfolded ? "Show less" : `Show all${lines > 1 ? ` ${lines} lines` : ""}`}
+        </button>
+      )}
+    </div>
   );
 }
 
@@ -552,7 +579,7 @@ function SessionThread({
           {shown && (
             <li className={styles.turn}>
               <div className={styles.you}>
-                <div className={styles.youBubble}>{shown.text}</div>
+                <YouBubble text={shown.text} />
                 <span className={styles.youMeta}>You · just now</span>
               </div>
               <p className={`${views.placeholder} ${styles.botWaiting}`}>Sent. Waiting for it to start…</p>
