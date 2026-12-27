@@ -1571,7 +1571,11 @@ export function AgentRun() {
       agent?.brokers?.crowdsec ||
       agent?.brokers?.agents,
   );
+  // A conversation is named by its first message, whichever of its runs the
+  // page was opened at, so it reads the same as its row in the runs list.
+  const heading = session ? session.runs[0]?.title || run.title : run.title;
   const meta = [
+    session && session.runs.length > 1 ? `message ${session.runs.findIndex((r) => r.id === run.id) + 1} of ${session.runs.length}` : null,
     `started ${relativeAgo(run.startedAt ?? run.createdAt)}`,
     run.startedAt ? `${run.finishedAt ? "took" : "running for"} ${took(run)}` : null,
     run.turns != null ? `${run.turns} turns` : null,
@@ -1587,7 +1591,8 @@ export function AgentRun() {
           <AgentIcon name={run.profile} size={22} />
           <div>
             <h1 className={styles.runTitle}>
-              {run.title || agentTitle(run.profile)} <span className={styles.runIdBig}>{run.id}</span>
+              {heading || agentTitle(run.profile)}
+              {!session && <span className={styles.runIdBig}> {run.id}</span>}
             </h1>
             <p className={views.pageSub}>
               <AgentLink name={run.profile}>{agentTitle(run.profile)} agent</AgentLink> · {meta.join(" · ")}
