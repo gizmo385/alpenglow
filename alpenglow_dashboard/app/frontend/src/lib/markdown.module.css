@@ -1,8 +1,56 @@
 /* Code blocks in rendered replies. Their own reset, so a container's inline
  * `code` style (a tinted pill) doesn't apply inside them. */
 
-.pre {
+/* Lists, quotes and headings, the same wherever a reply is shown. */
+.md ul,
+.md ol { margin: 6px 0; padding-left: 22px; }
+.md li { margin: 3px 0; }
+.md li > ul,
+.md li > ol { margin: 2px 0; }
+.md li > p:first-child { margin-top: 0; }
+.md h4 { margin: 12px 0 4px; font-size: 1em; font-weight: 600; color: var(--color-neutral-100, inherit); }
+.md h4:first-child { margin-top: 0; }
+.md blockquote {
   margin: 6px 0;
+  padding: 2px 0 2px 12px;
+  color: var(--color-neutral-400);
+  border-left: 3px solid var(--color-neutral-700);
+}
+
+/* A code block: a header naming its language, with Copy, over the code. */
+.code {
+  margin: 8px 0;
+  max-width: 100%;
+  background: var(--color-log-bg, rgba(0, 0, 0, 0.25));
+  border: 1px solid var(--color-divider);
+  border-radius: 8px;
+  overflow: hidden;
+}
+.codeHead {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 4px 6px 4px 12px;
+  font-size: 11.5px;
+  color: var(--color-neutral-500);
+  background: rgba(255, 255, 255, 0.03);
+  border-bottom: 1px solid var(--color-divider);
+}
+.codeLang { font-family: var(--font-mono); }
+.copy {
+  margin-left: auto;
+  padding: 1px 8px;
+  font: inherit;
+  color: var(--color-neutral-400);
+  background: transparent;
+  border: 1px solid var(--color-neutral-800);
+  border-radius: 5px;
+  cursor: pointer;
+}
+.copy:hover { color: var(--color-text); border-color: var(--color-neutral-600); }
+
+.pre {
+  margin: 0;
   padding: 10px 12px;
   max-width: 100%;
   overflow-x: auto;
@@ -10,9 +58,6 @@
   font-size: 12.5px;
   line-height: 1.5;
   color: var(--color-neutral-200);
-  background: var(--color-log-bg, rgba(0, 0, 0, 0.25));
-  border: 1px solid var(--color-divider);
-  border-radius: 7px;
   white-space: pre;
   overflow-wrap: normal;
 }

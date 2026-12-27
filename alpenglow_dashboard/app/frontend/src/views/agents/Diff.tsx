@@ -1,6 +1,8 @@
 /* A unified diff (git diff output) shown file by file, unified or side by
  * side, with syntax highlighting picked from each file's extension
- * (lib/highlight.ts, whose output is safe to set as HTML). */
+ * (lib/highlight.ts, whose output is safe to set as HTML). Where a removed
+ * line is followed by the line that replaced it, the words that changed are
+ * marked on both. */
 
 import { type ReactNode, useMemo, useState } from "react";
 import { CaretDownIcon, CaretRightIcon, ColumnsIcon, RowsIcon } from "@phosphor-icons/react";
@@ -70,6 +72,68 @@ export function splitRows(lines: Line[]): [Line | null, Line | null][] {
   return rows;
 }
 
+/** The span of a line that changed against its counterpart, widened to whole
+ *  words; null when nothing or nearly everything changed, where a mark adds
+ *  nothing. */
+function changedSpan(a: string, b: string): [[number, number], [number, number]] | null {
+  if (a === b) return null;
+  let p = 0;
+  while (p < a.length && p < b.length && a[p] === b[p]) p++;
+  let s = 0;
+  while (s < a.length - p && s < b.length - p && a[a.length - 1 - s] === b[b.length - 1 - s]) s++;
+  const word = /[\w$]/;
+  while (p > 0 && word.test(a[p - 1]) && word.test(b[p - 1] ?? "")) p--;
+  const widen = (t: string, end: number) => {
+    while (end < t.length && word.test(t[end]) && end > 0 && word.test(t[end - 1])) end++;
+    return end;
+  };
+  const ra: [number, number] = [p, widen(a, a.length - s)];
+  const rb: [number, number] = [p, widen(b, b.length - s)];
+  const share = (r: [number, number], t: string) => (r[1] - r[0]) / Math.max(1, t.trim().length);
+  if (share(ra, a) > 0.7 && share(rb, b) > 0.7) return null;
+  return [ra, rb];
+}
+
+/** Each removed line paired with the added line that took its place, in a run
+ *  of removals followed by additions, mapped to the span that changed. */
+function wordChanges(lines: Line[]): Map<Line, [number, number]> {
+  const out = new Map<Line, [number, number]>();
+  for (const [l, r] of splitRows(lines)) {
+    if (l?.kind !== "del" || r?.kind !== "add") continue;
+    const c = changedSpan(l.text, r.text);
+    if (!c) continue;
+    if (c[0][1] > c[0][0]) out.set(l, c[0]);
+    if (c[1][1] > c[1][0]) out.set(r, c[1]);
+  }
+  return out;
+}
+
+/** Highlighted HTML with the characters from start to end wrapped in <mark>.
+ *  It only splits the text nodes highlight.js made, so it stays safe. */
+function markSpan(html: string, [start, end]: [number, number], cls: string): string {
+  const t = document.createElement("template");
+  t.innerHTML = html;
+  const walker = document.createTreeWalker(t.content, NodeFilter.SHOW_TEXT);
+  const nodes: Text[] = [];
+  for (let n = walker.nextNode(); n; n = walker.nextNode()) nodes.push(n as Text);
+  let at = 0;
+  for (const node of nodes) {
+    const len = node.data.length;
+    const from = Math.max(start, at) - at;
+    const to = Math.min(end, at + len) - at;
+    if (from < to) {
+      const mid = from > 0 ? node.splitText(from) : node;
+      mid.splitText(to - from);
+      const mark = document.createElement("mark");
+      mark.className = cls;
+      mid.replaceWith(mark);
+      mark.append(mid);
+    }
+    at += len;
+  }
+  return t.innerHTML;
+}
+
 function highlighter(lang: string | null): (text: string) => string {
   const cache = new Map<string, string>();
   return (text) => {
@@ -89,12 +153,17 @@ function Code({ html }: { html: string }) {
 const MARK = { add: "+", del: "−", ctx: " " } as const;
 
 function FileBlock({ file, split }: { file: FileDiff; split: boolean }) {
-  const lines = file.hunks.flatMap((h) => h.lines);
+  const lines = useMemo(() => file.hunks.flatMap((h) => h.lines), [file]);
   const added = lines.filter((l) => l.kind === "add").length;
   const removed = lines.filter((l) => l.kind === "del").length;
   // Big files start folded so one doesn't bury the rest.
   const [open, setOpen] = useState(lines.length <= 400);
   const hl = useMemo(() => highlighter(languageOf(file.path)), [file.path]);
+  const words = useMemo(() => wordChanges(lines), [lines]);
+  const html = (l: Line) => {
+    const span = words.get(l);
+    return span ? markSpan(hl(l.text), span, styles.word) : hl(l.text);
+  };
   const status = { added: "new", deleted: "deleted", renamed: `from ${file.oldPath}`, changed: "" }[file.status];
   return (
     <section className={styles.file}>
@@ -128,11 +197,11 @@ function FileBlock({ file, split }: { file: FileDiff; split: boolean }) {
                       <tr key={`${hi}-${i}`}>
                         <td className={`${styles.no} ${l ? styles[l.kind] : styles.empty}`}>{l?.old ?? ""}</td>
                         <td className={`${styles.cell} ${l ? styles[l.kind] : styles.empty}`}>
-                          {l && <Code html={hl(l.text)} />}
+                          {l && <Code html={html(l)} />}
                         </td>
                         <td className={`${styles.no} ${r ? styles[r.kind] : styles.empty}`}>{r?.new ?? ""}</td>
                         <td className={`${styles.cell} ${r ? styles[r.kind] : styles.empty}`}>
-                          {r && <Code html={hl(r.text)} />}
+                          {r && <Code html={html(r)} />}
                         </td>
                       </tr>
                     ))
@@ -142,7 +211,7 @@ function FileBlock({ file, split }: { file: FileDiff; split: boolean }) {
                         <td className={styles.no}>{l.new ?? ""}</td>
                         <td className={styles.cell}>
                           <span className={styles.mark}>{MARK[l.kind]}</span>
-                          <Code html={hl(l.text)} />
+                          <Code html={html(l)} />
                         </td>
                       </tr>
                     ))),

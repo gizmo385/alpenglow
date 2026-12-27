@@ -27,3 +27,4 @@
 .hl :global(.hljs-meta),
 .hl :global(.hljs-bullet),
 .hl :global(.hljs-tag) { color: #9ab0c4; }
+.hl :global(.hljs-deletion) { color: #e08a8a; }

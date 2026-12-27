@@ -8,7 +8,7 @@
  * fills in while the run is going. Tool inputs are cut to the argument that
  * matters; SigNoz has the full prompts, inputs, results and egress decisions. */
 
-import { Fragment, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { Fragment, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { Link, useNavigate, useParams } from "react-router-dom";
 import {
   ArrowLeftIcon,
@@ -35,8 +35,10 @@ import {
   KeyIcon,
   WrenchIcon,
   PaperPlaneRightIcon,
-  UserIcon,
   XIcon,
+  InfoIcon,
+  ListNumbersIcon,
+  CaretUpIcon,
 } from "@phosphor-icons/react";
 
 import { ApiError, api } from "../api/client";
@@ -373,39 +375,82 @@ function Turn({
     r.totalTokens != null ? `${r.totalTokens.toLocaleString()} tokens` : null,
     r.costBasis || r.costUsd != null ? runCost(r) : null,
   ].filter(Boolean);
+  const stepsLabel = steps ? stepSummary(steps, busy) : busy ? "working…" : "What it did";
+  const failed = steps?.filter((s) => s.kind === "tool_error").length ?? 0;
   return (
-    <li className={`${styles.turn} ${focused ? styles.turnFocused : ""}`} id={`run-${r.id}`}>
-      <div className={styles.turnAsk}>
-        <UserIcon size={13} /> <span className={styles.turnWho}>{r.requestedBy ?? "Someone"}</span>
-        <span className={styles.turnText}>{r.request ?? r.title}</span>
+    <li className={styles.turn} id={`run-${r.id}`}>
+      <div className={styles.you}>
+        <YouBubble text={r.request ?? r.title} />
+        <span className={styles.youMeta}>
+          {r.requestedBy ?? "Someone"} · {relativeAgo(r.createdAt)}
+        </span>
       </div>
-      <button className={styles.stepsToggle} onClick={() => setOpen(!open)} aria-expanded={open}>
-        {open ? <CaretDownIcon size={12} /> : <CaretRightIcon size={12} />}
-        What it did
-        <span className={styles.stepNote}>{steps ? stepSummary(steps, busy) : busy ? "working…" : ""}</span>
-      </button>
-      {open && (steps ? steps.length > 0 && <StepList steps={steps} /> : <LazySteps runId={r.id} />)}
-      <div className={`${styles.resultText} ${styles.turnReply} ${r.status === "failed" ? styles.resultFailed : ""}`}>
-        {r.status === "queued" ? (
-          <p className={views.placeholder}>Waiting for a free slot…</p>
-        ) : r.status === "running" ? (
-          <p className={views.placeholder}>Working on it…</p>
-        ) : r.result ? (
-          <Markdown text={r.result} plainLinks={hasBrokers} />
-        ) : (
-          <p className={views.placeholder}>{r.status === "failed" ? "This run failed." : "No answer was recorded."}</p>
-        )}
+      <div className={`${styles.bot} ${focused ? styles.turnFocused : ""}`}>
+        <AgentIcon name={r.profile} size={15} />
+        <div className={styles.botBody}>
+          <div className={styles.botHead}>
+            <span className={styles.botName}>{agentTitle(r.profile)}</span>
+            <button
+              className={`${styles.stepsPill} ${failed ? styles.stepsPillBad : ""}`}
+              onClick={() => setOpen(!open)}
+              aria-expanded={open}
+              title="What it did"
+            >
+              {open ? <CaretDownIcon size={11} /> : <CaretRightIcon size={11} />}
+              {stepsLabel}
+            </button>
+            {meta.length > 1 && <span className={styles.botMeta}>{meta.slice(1).join(" · ")}</span>}
+          </div>
+          {open && (steps ? steps.length > 0 && <StepList steps={steps} /> : <LazySteps runId={r.id} />)}
+          <div className={`${styles.resultText} ${styles.turnReply} ${r.status === "failed" ? styles.resultFailed : ""}`}>
+            {r.status === "queued" ? (
+              <p className={views.placeholder}>Waiting for a free slot…</p>
+            ) : r.status === "running" ? (
+              <p className={views.placeholder}>Working on it…</p>
+            ) : r.result ? (
+              <Markdown text={r.result} plainLinks={hasBrokers} />
+            ) : (
+              <p className={views.placeholder}>{r.status === "failed" ? "This run failed." : "No answer was recorded."}</p>
+            )}
+          </div>
+          {r.turnChanges ? (
+            <TurnChip diff={r.turnChanges} shown={shown} badges={badges} onClick={onShowChanges} />
+          ) : (
+            showNoChange && r.turnChanges === "" && <span className={styles.turnNoChange}>Didn't change any files.</span>
+          )}
+          <span className={styles.turnLink}>
+            turn {no} · run {r.id}
+          </span>
+        </div>
       </div>
-      {r.turnChanges ? (
-        <TurnChip diff={r.turnChanges} shown={shown} badges={badges} onClick={onShowChanges} />
-      ) : (
-        showNoChange && r.turnChanges === "" && <span className={styles.turnNoChange}>Didn't change any files.</span>
-      )}
-      <span className={styles.turnLink}>
-        turn {no} · run {r.id}
-        {meta.length ? ` · ${meta.join(" · ")}` : ""}
-      </span>
     </li>
+  );
+}
+
+/** A message you sent, as a bubble on the right. It's Markdown like a reply,
+ *  so pasted code reads as code; one with code or a lot of text gets more
+ *  width, and a long one folds to its first screenful until you open it. */
+function YouBubble({ text }: { text: string }) {
+  const ref = useRef<HTMLDivElement>(null);
+  const [long, setLong] = useState(false);
+  const [unfolded, setUnfolded] = useState(false);
+  const wide = /(^|\n)\s*(```|~~~)/.test(text) || text.length > 400;
+  useLayoutEffect(() => {
+    const el = ref.current;
+    if (el) setLong(el.scrollHeight > 360);
+  }, [text]);
+  const lines = text.split("\n").length;
+  return (
+    <div className={`${styles.youBubble} ${wide ? styles.youWide : ""}`}>
+      <div ref={ref} className={long && !unfolded ? styles.youFolded : undefined}>
+        <Markdown text={text} className={styles.youText} />
+      </div>
+      {long && (
+        <button className={styles.youMore} onClick={() => setUnfolded(!unfolded)} aria-expanded={unfolded}>
+          {unfolded ? "Show less" : `Show all${lines > 1 ? ` ${lines} lines` : ""}`}
+        </button>
+      )}
+    </div>
   );
 }
 
@@ -508,6 +553,7 @@ function SessionThread({
   return (
     <>
       <Card className={styles.resultCard}>
+        {runs.length > 1 && <TurnOutline session={session} current={run.id} />}
         <div className="card-kicker">Conversation</div>
         <ol className={styles.turns}>
           {runs.map((r, i) => (
@@ -533,11 +579,11 @@ function SessionThread({
           ))}
           {shown && (
             <li className={styles.turn}>
-              <div className={styles.turnAsk}>
-                <UserIcon size={13} /> <span className={styles.turnWho}>You</span>
-                <span className={styles.turnText}>{shown.text}</span>
+              <div className={styles.you}>
+                <YouBubble text={shown.text} />
+                <span className={styles.youMeta}>You · just now</span>
               </div>
-              <p className={views.placeholder}>Sent. Waiting for it to start…</p>
+              <p className={`${views.placeholder} ${styles.botWaiting}`}>Sent. Waiting for it to start…</p>
             </li>
           )}
         </ol>
@@ -552,7 +598,7 @@ function SessionThread({
         <div ref={endRef} />
       </Card>
       {(changes || turnDiffs.length > 0 || since) && (
-        <div ref={changesRef}>
+        <div ref={changesRef} id="changes">
           <Changes
             diff={changes ?? ""}
             turns={turnDiffs}
@@ -1530,6 +1576,125 @@ function BrokerRows({ agent }: { agent: AgentInfo }) {
   );
 }
 
+/** The run's details, out of the way until asked for: who started it, its
+ *  sandbox, what it can reach and where it's defined. */
+function DetailsDrawer({ onClose, children }: { onClose: () => void; children: ReactNode }) {
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => e.key === "Escape" && onClose();
+    document.addEventListener("keydown", onKey);
+    return () => document.removeEventListener("keydown", onKey);
+  }, [onClose]);
+  return (
+    <div className={styles.drawerBackdrop} onClick={onClose}>
+      <aside className={styles.drawer} onClick={(e) => e.stopPropagation()} role="dialog" aria-label="Run details">
+        <div className={styles.drawerHead}>
+          <span className={styles.drawerTitle}>Details</span>
+          <button className="btn btn-ghost" onClick={onClose} aria-label="Close">
+            <XIcon size={14} />
+          </button>
+        </div>
+        {children}
+      </aside>
+    </div>
+  );
+}
+
+const EVENT_LABEL: Record<SessionEvent["kind"], (e: SessionEvent) => string> = {
+  "pr-opened": (e) => `Opened PR #${e.number}`,
+  "pr-updated": (e) => `Updated PR #${e.number}`,
+  "pr-merged": (e) => `PR #${e.number} merged`,
+  "pr-closed": (e) => `PR #${e.number} closed`,
+  applied: () => "Committed to the server",
+};
+
+/** Over a conversation, out of the way until opened: a button that says which
+ *  turn you're reading, opening a list of every message to jump to and what
+ *  happened between them (pull requests, commits). */
+function TurnOutline({ session, current }: { session: AgentSession; current: string }) {
+  const runs = session.runs;
+  const events = session.events ?? [];
+  const [active, setActive] = useState(current);
+  const [open, setOpen] = useState(false);
+  const ref = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (!open) return;
+    const away = (e: MouseEvent) => !ref.current?.contains(e.target as Node) && setOpen(false);
+    const onKey = (e: KeyboardEvent) => e.key === "Escape" && setOpen(false);
+    document.addEventListener("mousedown", away);
+    document.addEventListener("keydown", onKey);
+    return () => {
+      document.removeEventListener("mousedown", away);
+      document.removeEventListener("keydown", onKey);
+    };
+  }, [open]);
+  useEffect(() => {
+    // The turn being read is the last one whose top has scrolled past a
+    // little below the top of the screen.
+    const onScroll = () => {
+      let at = runs[0]?.id;
+      for (const r of runs) {
+        const el = document.getElementById(`run-${r.id}`);
+        if (el && el.getBoundingClientRect().top < 160) at = r.id;
+      }
+      if (at) setActive(at);
+    };
+    onScroll();
+    document.addEventListener("scroll", onScroll, true);
+    return () => document.removeEventListener("scroll", onScroll, true);
+  }, [runs]);
+  const jump = (id: string) => {
+    setOpen(false);
+    document.getElementById(id)?.scrollIntoView({ block: "start", behavior: "smooth" });
+  };
+  const activeNo = runs.findIndex((r) => r.id === active) + 1 || 1;
+  return (
+    <div className={styles.outlineDock}>
+      <div className={styles.outlineAnchor} ref={ref}>
+        <button className={styles.outlineToggle} onClick={() => setOpen(!open)} aria-expanded={open}>
+          <ListNumbersIcon size={13} /> Turn {activeNo} of {runs.length}
+          {open ? <CaretUpIcon size={11} /> : <CaretDownIcon size={11} />}
+        </button>
+        {open && (
+          <nav className={styles.outline} aria-label="Turns">
+            <ol>
+              {runs.map((r, i) => (
+                <Fragment key={r.id}>
+                  <li>
+                    <button
+                      className={`${styles.outlineTurn} ${active === r.id ? styles.outlineOn : ""}`}
+                      onClick={() => jump(`run-${r.id}`)}
+                      aria-current={active === r.id ? "true" : undefined}
+                    >
+                      <span className={styles.outlineNo}>{i + 1}</span>
+                      <span className={styles.outlineText}>{r.request ?? r.title}</span>
+                      {(r.status === "running" || r.status === "queued") && (
+                        <span className={styles.outlineBusy} title="Working" />
+                      )}
+                      {r.status === "failed" && <WarningIcon size={12} className={styles.outlineFailed} />}
+                    </button>
+                  </li>
+                  {events
+                    .filter((e) => e.afterRun === r.id)
+                    .map((e, k) => (
+                      <li key={k} className={`${styles.outlineEvent} ${e.kind === "pr-merged" ? styles.outlineMerged : ""}`}>
+                        {EVENT_LABEL[e.kind](e)}
+                      </li>
+                    ))}
+                </Fragment>
+              ))}
+            </ol>
+            {document.getElementById("changes") && (
+              <button className={styles.outlineLink} onClick={() => jump("changes")}>
+                <FileCodeIcon size={12} /> Changes so far
+              </button>
+            )}
+          </nav>
+        )}
+      </div>
+    </div>
+  );
+}
+
 function Back() {
   return (
     <Link to="/agents" className={`btn btn-ghost ${views.backBtn}`}>
@@ -1541,6 +1706,7 @@ function Back() {
 export function AgentRun() {
   const { id = "" } = useParams();
   const { data, error, refresh } = useAgentRun(id);
+  const [details, setDetails] = useState(false);
 
   if (data == null || !data.enabled) {
     return (
@@ -1571,7 +1737,11 @@ export function AgentRun() {
       agent?.brokers?.crowdsec ||
       agent?.brokers?.agents,
   );
+  // A conversation is named by its first message, whichever of its runs the
+  // page was opened at, so it reads the same as its row in the runs list.
+  const heading = session ? session.runs[0]?.title || run.title : run.title;
   const meta = [
+    session && session.runs.length > 1 ? `message ${session.runs.findIndex((r) => r.id === run.id) + 1} of ${session.runs.length}` : null,
     `started ${relativeAgo(run.startedAt ?? run.createdAt)}`,
     run.startedAt ? `${run.finishedAt ? "took" : "running for"} ${took(run)}` : null,
     run.turns != null ? `${run.turns} turns` : null,
@@ -1586,8 +1756,9 @@ export function AgentRun() {
         <div className={styles.runHead}>
           <AgentIcon name={run.profile} size={22} />
           <div>
-            <h1 className={styles.runTitle}>
-              {run.title || agentTitle(run.profile)} <span className={styles.runIdBig}>{run.id}</span>
+            <h1 className={styles.runTitle} title={heading || undefined}>
+              {heading || agentTitle(run.profile)}
+              {!session && <span className={styles.runIdBig}> {run.id}</span>}
             </h1>
             <p className={views.pageSub}>
               <AgentLink name={run.profile}>{agentTitle(run.profile)} agent</AgentLink> · {meta.join(" · ")}
@@ -1604,10 +1775,13 @@ export function AgentRun() {
           <a className="btn btn-secondary" href={logsUrl} target="_blank" rel="noopener noreferrer">
             <ArrowSquareOutIcon size={14} /> Logs in SigNoz
           </a>
+          <button className="btn btn-secondary" onClick={() => setDetails(true)}>
+            <InfoIcon size={14} /> Details
+          </button>
         </div>
       </div>
 
-      <div className={styles.runGrid}>
+      <div className={styles.runSolo}>
         <div className={styles.runMain}>
           {session ? (
             <SessionThread
@@ -1646,7 +1820,9 @@ export function AgentRun() {
           )}
         </div>
 
-        <aside className={styles.runSide}>
+      </div>
+      {details && (
+        <DetailsDrawer onClose={() => setDetails(false)}>
           <Card className={styles.sideCard}>
             <div className="card-kicker">Started by</div>
             <div className={styles.chain}>
@@ -1726,8 +1902,8 @@ export function AgentRun() {
             </AgentLink>
             <p className={styles.sideNote}>agent.yaml and prompt.md. Changing them is a reviewed change in git.</p>
           </Card>
-        </aside>
-      </div>
+        </DetailsDrawer>
+      )}
     </div>
   );
 }
