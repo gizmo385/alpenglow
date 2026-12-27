@@ -431,12 +431,35 @@ th.num { text-align: right; }
 .runSolo { max-width: 980px; }
 /* A conversation and its changes: stacked, or side by side on a wide
    screen, where the changes stay in view and scroll on their own. */
+.foldBar, .foldTab { display: none; }
 .sessionSolo, .sessionGrid { display: flex; flex-direction: column; gap: 14px; min-width: 0; }
 @media (min-width: 1500px) {
   .runSolo:has(.sessionGrid) { max-width: none; }
   .sessionGrid { display: grid; grid-template-columns: minmax(0, 900px) minmax(0, 1fr); align-items: start; }
   .sessionChanges { position: sticky; top: 12px; max-height: calc(100vh - 24px); overflow-y: auto; border-radius: 14px; }
+  .foldBar { display: flex; justify-content: flex-end; margin: -4px 0 6px; }
+  .foldBar :global(.btn) { display: inline-flex; align-items: center; gap: 5px; font-size: 12.5px; }
+  /* Folded: the conversation takes the width, the changes become a tab. */
+  .sessionFolded { grid-template-columns: minmax(0, 1fr) 40px; }
+  .sessionFolded .sessionChanges > :not(.foldTab) { display: none; }
+  .sessionGrid.sessionFolded .foldTab { display: flex; }
 }
+.sessionGrid .foldTab {
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+  width: 40px;
+  padding: 12px 0;
+  font: inherit;
+  font-size: 12.5px;
+  color: var(--color-neutral-300);
+  background: var(--color-surface);
+  border: 1px solid var(--color-divider);
+  border-radius: 10px;
+  cursor: pointer;
+}
+.sessionGrid .foldTab:hover { color: var(--color-text); border-color: var(--color-neutral-600); }
+.foldTab > span { writing-mode: vertical-rl; white-space: nowrap; }
 .drawerBackdrop { position: fixed; inset: 0; z-index: 50; background: rgba(8, 9, 16, 0.5); display: flex; justify-content: flex-end; }
 .drawer {
   width: min(400px, 100%);

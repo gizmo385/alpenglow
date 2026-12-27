@@ -39,6 +39,8 @@ import {
   InfoIcon,
   ListNumbersIcon,
   CaretUpIcon,
+  CaretDoubleLeftIcon,
+  CaretDoubleRightIcon,
 } from "@phosphor-icons/react";
 
 import { ApiError, api } from "../api/client";
@@ -476,6 +478,7 @@ function TurnChip({ diff, shown, badges, onClick }: { diff: string; shown: boole
 
 /** Wide enough for the changes to sit beside the conversation (agents.module.css). */
 const WIDE = "(min-width: 1500px)";
+const FOLD_KEY = "ag.changes.folded";
 
 /** A whole session as one conversation: every message, its steps and its
  *  answer, then the change so far and a reply box. Replying adds the message
@@ -524,7 +527,26 @@ function SessionThread({
     pick === "default" ? (since ? "since" : turnDiffs.length > 1 ? lastTurn?.id ?? "all" : "all") : pick;
   const changesRef = useRef<HTMLDivElement>(null);
   const hasChanges = Boolean(changes || turnDiffs.length > 0 || since);
+  // On a wide screen the changes column can fold away to a tab, giving the
+  // conversation the width. Remembered in this browser.
+  const [folded, setFolded] = useState(() => {
+    try {
+      return localStorage.getItem(FOLD_KEY) === "1";
+    } catch {
+      return false;
+    }
+  });
+  const fold = (f: boolean) => {
+    setFolded(f);
+    try {
+      localStorage.setItem(FOLD_KEY, f ? "1" : "0");
+    } catch {
+      /* not remembered */
+    }
+  };
+  const total = useMemo(() => diffCounts(changes ?? ""), [changes]);
   const showTurn = (id: string) => {
+    if (folded) fold(false);
     setPick(id);
     // On a wide screen the changes sit beside the conversation already.
     if (window.matchMedia(WIDE).matches) changesRef.current?.scrollTo({ top: 0, behavior: "smooth" });
@@ -557,7 +579,7 @@ function SessionThread({
   };
 
   return (
-    <div className={hasChanges ? styles.sessionGrid : styles.sessionSolo}>
+    <div className={hasChanges ? `${styles.sessionGrid} ${folded ? styles.sessionFolded : ""}` : styles.sessionSolo}>
       <Card className={styles.resultCard}>
         {runs.length > 1 && <TurnOutline session={session} current={run.id} />}
         <div className="card-kicker">Conversation</div>
@@ -605,6 +627,18 @@ function SessionThread({
       </Card>
       {hasChanges && (
         <div ref={changesRef} id="changes" className={styles.sessionChanges}>
+          <button className={styles.foldTab} onClick={() => fold(false)} title="Show the changes">
+            <CaretDoubleLeftIcon size={13} />
+            <span>
+              Changes · {total.files} file{total.files === 1 ? "" : "s"}{" "}
+              <span className={styles.plusText}>+{total.added}</span> <span className={styles.minusText}>−{total.removed}</span>
+            </span>
+          </button>
+          <div className={styles.foldBar}>
+            <button className="btn btn-ghost" onClick={() => fold(true)}>
+              Hide changes <CaretDoubleRightIcon size={12} />
+            </button>
+          </div>
           <Changes
             diff={changes ?? ""}
             turns={turnDiffs}
