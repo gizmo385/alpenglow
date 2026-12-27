@@ -30,10 +30,9 @@ export function AgentList({ agents, onRun }: { agents: AgentInfo[]; onRun: (name
             <div className={styles.agent}>
               <AgentIcon name={a.name} size={16} />
               <div className={styles.text}>
-                <div className={styles.name}>
+                <div className={styles.name} title={a.description}>
                   <AgentLink name={a.name} quiet />
                 </div>
-                <div className={styles.desc} title={a.description}>{a.description}</div>
               </div>
             </div>
             <div className={`${styles.muted} ${styles.week}`}>
