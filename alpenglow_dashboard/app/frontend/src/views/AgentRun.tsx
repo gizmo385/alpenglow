@@ -44,7 +44,7 @@ import {
 } from "@phosphor-icons/react";
 
 import { ApiError, api } from "../api/client";
-import { useAgentRun } from "../api/hooks";
+import { useAgentRun, useAgents } from "../api/hooks";
 import type {
   AgentInfo,
   AgentRun as AgentRunT,
@@ -63,7 +63,18 @@ import { Card } from "../components";
 import { relativeAgo } from "../lib/format";
 import { Markdown } from "../lib/markdown";
 import { Diff, parseDiff } from "./agents/Diff";
-import { AgentIcon, AgentLink, RunStatusPill, Trigger, Verdict, agentTitle, runCost, took, triggerOf } from "./agents/bits";
+import {
+  AgentIcon,
+  AgentLink,
+  RunStatusPill,
+  Trigger,
+  Verdict,
+  agentTitle,
+  groupRuns,
+  runCost,
+  took,
+  triggerOf,
+} from "./agents/bits";
 import styles from "./agents/agents.module.css";
 import views from "./views.module.css";
 
@@ -478,6 +489,65 @@ function TurnChip({ diff, shown, badges, onClick }: { diff: string; shown: boole
 
 /** Wide enough for the changes to sit beside the conversation (agents.module.css). */
 const WIDE = "(min-width: 1500px)";
+
+/** Whether a media query matches, kept up to date. */
+function useMedia(query: string): boolean {
+  const [matches, setMatches] = useState(() => window.matchMedia(query).matches);
+  useEffect(() => {
+    const mq = window.matchMedia(query);
+    const on = () => setMatches(mq.matches);
+    on();
+    mq.addEventListener("change", on);
+    return () => mq.removeEventListener("change", on);
+  }, [query]);
+  return matches;
+}
+
+/** On a wide screen, the agent's recent conversations beside this one, newest
+ *  first, named as in the runs list, so another is one click away. */
+function RecentConversations({ agent, run }: { agent: string; run: AgentRunT }) {
+  const { data } = useAgents(agent, null);
+  if (!data || !data.enabled) return <nav className={styles.recent} aria-label="Recent conversations" />;
+  const groups = groupRuns(data.runs.filter((r) => r.profile === agent)).slice(0, 30);
+  return (
+    <nav className={styles.recent} aria-label="Recent conversations">
+      <div className={styles.recentHead}>
+        <span className="card-kicker">Conversations</span>
+        <Link to="/agents">All runs</Link>
+      </div>
+      <ul>
+        {groups.map((g) => {
+          const latest = g.runs[0];
+          const first = g.runs[g.runs.length - 1];
+          const here = g.runs.some((r) => r.id === run.id) || (run.sessionId != null && latest.sessionId === run.sessionId);
+          const busy = g.runs.some((r) => r.status === "running" || r.status === "queued");
+          const failed = latest.status === "failed";
+          const replies = g.runs.length - 1;
+          return (
+            <li key={g.key}>
+              <Link
+                to={`/agents/runs/${latest.id}`}
+                className={`${styles.recentItem} ${here ? styles.recentHere : ""}`}
+                aria-current={here ? "page" : undefined}
+                title={first.title}
+              >
+                <span className={styles.recentTitle}>{first.title || agentTitle(agent)}</span>
+                <span className={styles.recentMeta}>
+                  {busy && <span className={styles.recentBusy}>{latest.status === "queued" ? "Queued" : "Running"} · </span>}
+                  {failed && !busy && <span className={styles.recentFailed}>Failed · </span>}
+                  {relativeAgo(latest.createdAt)}
+                  {replies > 0 && ` · ${replies} ${replies === 1 ? "reply" : "replies"}`}
+                </span>
+              </Link>
+            </li>
+          );
+        })}
+      </ul>
+    </nav>
+  );
+}
+
+
 const FOLD_KEY = "ag.changes.folded";
 
 /** A whole session as one conversation: every message, its steps and its
@@ -1747,6 +1817,7 @@ export function AgentRun() {
   const { id = "" } = useParams();
   const { data, error, refresh } = useAgentRun(id);
   const [details, setDetails] = useState(false);
+  const wide = useMedia(WIDE);
 
   if (data == null || !data.enabled) {
     return (
@@ -1823,7 +1894,8 @@ export function AgentRun() {
         </div>
       </div>
 
-      <div className={styles.runSolo}>
+      <div className={`${styles.runSolo} ${wide && session ? styles.runWithRecent : ""}`}>
+        {wide && session && <RecentConversations agent={run.profile} run={run} />}
         <div className={styles.runMain}>
           {session ? (
             <SessionThread
