@@ -429,6 +429,14 @@ th.num { text-align: right; }
 
 /* ── Run page without a side column: one column, details in a drawer ── */
 .runSolo { max-width: 980px; }
+/* A conversation and its changes: stacked, or side by side on a wide
+   screen, where the changes stay in view and scroll on their own. */
+.sessionSolo, .sessionGrid { display: flex; flex-direction: column; gap: 14px; min-width: 0; }
+@media (min-width: 1500px) {
+  .runSolo:has(.sessionGrid) { max-width: none; }
+  .sessionGrid { display: grid; grid-template-columns: minmax(0, 900px) minmax(0, 1fr); align-items: start; }
+  .sessionChanges { position: sticky; top: 12px; max-height: calc(100vh - 24px); overflow-y: auto; border-radius: 14px; }
+}
 .drawerBackdrop { position: fixed; inset: 0; z-index: 50; background: rgba(8, 9, 16, 0.5); display: flex; justify-content: flex-end; }
 .drawer {
   width: min(400px, 100%);

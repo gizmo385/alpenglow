@@ -469,10 +469,13 @@ function TurnChip({ diff, shown, badges, onClick }: { diff: string; shown: boole
       </span>
       <span className={styles.turnChipPaths}>{paths.join(", ")}</span>
       <Badges badges={badges} />
-      <span className={styles.turnChipGo}>{shown ? "Shown below" : "Show these changes"}</span>
+      <span className={styles.turnChipGo}>{shown ? "Showing" : "Show these changes"}</span>
     </button>
   );
 }
+
+/** Wide enough for the changes to sit beside the conversation (agents.module.css). */
+const WIDE = "(min-width: 1500px)";
 
 /** A whole session as one conversation: every message, its steps and its
  *  answer, then the change so far and a reply box. Replying adds the message
@@ -520,9 +523,12 @@ function SessionThread({
   const picked =
     pick === "default" ? (since ? "since" : turnDiffs.length > 1 ? lastTurn?.id ?? "all" : "all") : pick;
   const changesRef = useRef<HTMLDivElement>(null);
+  const hasChanges = Boolean(changes || turnDiffs.length > 0 || since);
   const showTurn = (id: string) => {
     setPick(id);
-    requestAnimationFrame(() => changesRef.current?.scrollIntoView({ block: "start", behavior: "smooth" }));
+    // On a wide screen the changes sit beside the conversation already.
+    if (window.matchMedia(WIDE).matches) changesRef.current?.scrollTo({ top: 0, behavior: "smooth" });
+    else requestAnimationFrame(() => changesRef.current?.scrollIntoView({ block: "start", behavior: "smooth" }));
   };
   const navigate = useNavigate();
   const endRef = useRef<HTMLDivElement>(null);
@@ -551,7 +557,7 @@ function SessionThread({
   };
 
   return (
-    <>
+    <div className={hasChanges ? styles.sessionGrid : styles.sessionSolo}>
       <Card className={styles.resultCard}>
         {runs.length > 1 && <TurnOutline session={session} current={run.id} />}
         <div className="card-kicker">Conversation</div>
@@ -597,8 +603,8 @@ function SessionThread({
         ) : <ReplyBox agent={agent} sessionId={session.session.id} busy={busy} onSent={sent} />)}
         <div ref={endRef} />
       </Card>
-      {(changes || turnDiffs.length > 0 || since) && (
-        <div ref={changesRef} id="changes">
+      {hasChanges && (
+        <div ref={changesRef} id="changes" className={styles.sessionChanges}>
           <Changes
             diff={changes ?? ""}
             turns={turnDiffs}
@@ -612,7 +618,7 @@ function SessionThread({
           />
         </div>
       )}
-    </>
+    </div>
   );
 }
 
@@ -1739,7 +1745,9 @@ export function AgentRun() {
   );
   // A conversation is named by its first message, whichever of its runs the
   // page was opened at, so it reads the same as its row in the runs list.
-  const heading = session ? session.runs[0]?.title || run.title : run.title;
+  // The first message whole (titles are cut at a fixed length), clamped by CSS.
+  const first = session?.runs[0];
+  const heading = first ? (first.request ?? first.title).split("\n")[0] || run.title : run.title;
   const meta = [
     session && session.runs.length > 1 ? `message ${session.runs.findIndex((r) => r.id === run.id) + 1} of ${session.runs.length}` : null,
     `started ${relativeAgo(run.startedAt ?? run.createdAt)}`,
