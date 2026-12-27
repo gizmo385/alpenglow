@@ -95,7 +95,9 @@ button.chip:focus-visible { outline: 2px solid var(--color-accent-400); outline-
 .activity li { padding: 8px 0; border-bottom: 1px solid var(--color-divider); font-size: 13px; color: var(--color-neutral-300); display: flex; gap: 12px; }
 .activity li:last-child { border-bottom: 0; }
 
-.backdrop { position: fixed; inset: 0; background: rgba(8, 9, 16, 0.66); display: flex; align-items: flex-start; justify-content: center; padding: 12vh 16px; z-index: 50; }
+.backdrop { position: fixed; inset: 0; background: rgba(8, 9, 16, 0.66); display: flex; align-items: flex-start; justify-content: center; padding: 12vh 16px; z-index: 70; overflow-y: auto; /* above the side rail (50) and nav drawer (60) */ }
+:global(html.side-rail) .backdrop { padding-right: calc(var(--rail-w) + 12px); }
+:global(html.side-rail-left) .backdrop { padding-right: 16px; padding-left: calc(var(--rail-w) + 12px); }
 .dialog { width: min(520px, 100%); background: var(--color-surface); border-radius: var(--radius-lg); box-shadow: var(--shadow-lg); overflow: hidden; }
 .dialogHead { display: flex; gap: 12px; align-items: flex-start; padding: 17px 18px 10px; }
 .dialogHead > div { flex: 1; display: grid; gap: 4px; }
