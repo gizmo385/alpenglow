@@ -36,6 +36,9 @@ import {
   WrenchIcon,
   PaperPlaneRightIcon,
   XIcon,
+  InfoIcon,
+  ListNumbersIcon,
+  CaretUpIcon,
 } from "@phosphor-icons/react";
 
 import { ApiError, api } from "../api/client";
@@ -567,7 +570,7 @@ function SessionThread({
         <div ref={endRef} />
       </Card>
       {(changes || turnDiffs.length > 0 || since) && (
-        <div ref={changesRef}>
+        <div ref={changesRef} id="changes">
           <Changes
             diff={changes ?? ""}
             turns={turnDiffs}
@@ -1545,6 +1548,125 @@ function BrokerRows({ agent }: { agent: AgentInfo }) {
   );
 }
 
+/** The run's details, out of the way until asked for: who started it, its
+ *  sandbox, what it can reach and where it's defined. */
+function DetailsDrawer({ onClose, children }: { onClose: () => void; children: ReactNode }) {
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => e.key === "Escape" && onClose();
+    document.addEventListener("keydown", onKey);
+    return () => document.removeEventListener("keydown", onKey);
+  }, [onClose]);
+  return (
+    <div className={styles.drawerBackdrop} onClick={onClose}>
+      <aside className={styles.drawer} onClick={(e) => e.stopPropagation()} role="dialog" aria-label="Run details">
+        <div className={styles.drawerHead}>
+          <span className={styles.drawerTitle}>Details</span>
+          <button className="btn btn-ghost" onClick={onClose} aria-label="Close">
+            <XIcon size={14} />
+          </button>
+        </div>
+        {children}
+      </aside>
+    </div>
+  );
+}
+
+const EVENT_LABEL: Record<SessionEvent["kind"], (e: SessionEvent) => string> = {
+  "pr-opened": (e) => `Opened PR #${e.number}`,
+  "pr-updated": (e) => `Updated PR #${e.number}`,
+  "pr-merged": (e) => `PR #${e.number} merged`,
+  "pr-closed": (e) => `PR #${e.number} closed`,
+  applied: () => "Committed to the server",
+};
+
+/** Over a conversation, out of the way until opened: a button that says which
+ *  turn you're reading, opening a list of every message to jump to and what
+ *  happened between them (pull requests, commits). */
+function TurnOutline({ session, current }: { session: AgentSession; current: string }) {
+  const runs = session.runs;
+  const events = session.events ?? [];
+  const [active, setActive] = useState(current);
+  const [open, setOpen] = useState(false);
+  const ref = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (!open) return;
+    const away = (e: MouseEvent) => !ref.current?.contains(e.target as Node) && setOpen(false);
+    const onKey = (e: KeyboardEvent) => e.key === "Escape" && setOpen(false);
+    document.addEventListener("mousedown", away);
+    document.addEventListener("keydown", onKey);
+    return () => {
+      document.removeEventListener("mousedown", away);
+      document.removeEventListener("keydown", onKey);
+    };
+  }, [open]);
+  useEffect(() => {
+    // The turn being read is the last one whose top has scrolled past a
+    // little below the top of the screen.
+    const onScroll = () => {
+      let at = runs[0]?.id;
+      for (const r of runs) {
+        const el = document.getElementById(`run-${r.id}`);
+        if (el && el.getBoundingClientRect().top < 160) at = r.id;
+      }
+      if (at) setActive(at);
+    };
+    onScroll();
+    document.addEventListener("scroll", onScroll, true);
+    return () => document.removeEventListener("scroll", onScroll, true);
+  }, [runs]);
+  const jump = (id: string) => {
+    setOpen(false);
+    document.getElementById(id)?.scrollIntoView({ block: "start", behavior: "smooth" });
+  };
+  const activeNo = runs.findIndex((r) => r.id === active) + 1 || 1;
+  return (
+    <div className={styles.outlineDock}>
+      <div className={styles.outlineAnchor} ref={ref}>
+        <button className={styles.outlineToggle} onClick={() => setOpen(!open)} aria-expanded={open}>
+          <ListNumbersIcon size={13} /> Turn {activeNo} of {runs.length}
+          {open ? <CaretUpIcon size={11} /> : <CaretDownIcon size={11} />}
+        </button>
+        {open && (
+          <nav className={styles.outline} aria-label="Turns">
+            <ol>
+              {runs.map((r, i) => (
+                <Fragment key={r.id}>
+                  <li>
+                    <button
+                      className={`${styles.outlineTurn} ${active === r.id ? styles.outlineOn : ""}`}
+                      onClick={() => jump(`run-${r.id}`)}
+                      aria-current={active === r.id ? "true" : undefined}
+                    >
+                      <span className={styles.outlineNo}>{i + 1}</span>
+                      <span className={styles.outlineText}>{r.request ?? r.title}</span>
+                      {(r.status === "running" || r.status === "queued") && (
+                        <span className={styles.outlineBusy} title="Working" />
+                      )}
+                      {r.status === "failed" && <WarningIcon size={12} className={styles.outlineFailed} />}
+                    </button>
+                  </li>
+                  {events
+                    .filter((e) => e.afterRun === r.id)
+                    .map((e, k) => (
+                      <li key={k} className={`${styles.outlineEvent} ${e.kind === "pr-merged" ? styles.outlineMerged : ""}`}>
+                        {EVENT_LABEL[e.kind](e)}
+                      </li>
+                    ))}
+                </Fragment>
+              ))}
+            </ol>
+            {document.getElementById("changes") && (
+              <button className={styles.outlineLink} onClick={() => jump("changes")}>
+                <FileCodeIcon size={12} /> Changes so far
+              </button>
+            )}
+          </nav>
+        )}
+      </div>
+    </div>
+  );
+}
+
 function Back() {
   return (
     <Link to="/agents" className={`btn btn-ghost ${views.backBtn}`}>
@@ -1556,6 +1678,7 @@ function Back() {
 export function AgentRun() {
   const { id = "" } = useParams();
   const { data, error, refresh } = useAgentRun(id);
+  const [details, setDetails] = useState(false);
 
   if (data == null || !data.enabled) {
     return (
@@ -1576,6 +1699,8 @@ export function AgentRun() {
 
   const { run, steps, agent, cardUrl, logsUrl, session } = data;
   const sites = agent?.egress.filter((h) => h !== "api.anthropic.com") ?? [];
+  // A conversation of a few turns gets a list to jump between them.
+  const outline = Boolean(session && session.runs.length > 1);
   const busy = run.status === "queued" || run.status === "running";
   const hasBrokers = Boolean(
     agent?.brokers?.signoz ||
@@ -1624,11 +1749,15 @@ export function AgentRun() {
           <a className="btn btn-secondary" href={logsUrl} target="_blank" rel="noopener noreferrer">
             <ArrowSquareOutIcon size={14} /> Logs in SigNoz
           </a>
+          <button className="btn btn-secondary" onClick={() => setDetails(true)}>
+            <InfoIcon size={14} /> Details
+          </button>
         </div>
       </div>
 
-      <div className={styles.runGrid}>
+      <div className={styles.runSolo}>
         <div className={styles.runMain}>
+          {outline && <TurnOutline session={session!} current={run.id} />}
           {session ? (
             <SessionThread
               session={session}
@@ -1666,7 +1795,9 @@ export function AgentRun() {
           )}
         </div>
 
-        <aside className={styles.runSide}>
+      </div>
+      {details && (
+        <DetailsDrawer onClose={() => setDetails(false)}>
           <Card className={styles.sideCard}>
             <div className="card-kicker">Started by</div>
             <div className={styles.chain}>
@@ -1746,8 +1877,8 @@ export function AgentRun() {
             </AgentLink>
             <p className={styles.sideNote}>agent.yaml and prompt.md. Changing them is a reviewed change in git.</p>
           </Card>
-        </aside>
-      </div>
+        </DetailsDrawer>
+      )}
     </div>
   );
 }
