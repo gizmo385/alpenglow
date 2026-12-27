@@ -38,3 +38,7 @@
 .del .mark { color: var(--color-down); }
 .empty { background: rgba(255, 255, 255, 0.025); }
 .hunk td { padding: 3px 10px; font-size: 11.5px; color: var(--color-neutral-500); background: rgba(139, 152, 255, 0.07); }
+/* The words that changed within a replaced line. */
+.word { color: inherit; border-radius: 3px; padding: 1px 0; }
+.add .word, td.add .word { background: rgba(107, 211, 154, 0.3); }
+.del .word, td.del .word { background: rgba(224, 138, 138, 0.3); }

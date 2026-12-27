@@ -553,6 +553,7 @@ function SessionThread({
   return (
     <>
       <Card className={styles.resultCard}>
+        {runs.length > 1 && <TurnOutline session={session} current={run.id} />}
         <div className="card-kicker">Conversation</div>
         <ol className={styles.turns}>
           {runs.map((r, i) => (
@@ -1726,8 +1727,6 @@ export function AgentRun() {
 
   const { run, steps, agent, cardUrl, logsUrl, session } = data;
   const sites = agent?.egress.filter((h) => h !== "api.anthropic.com") ?? [];
-  // A conversation of a few turns gets a list to jump between them.
-  const outline = Boolean(session && session.runs.length > 1);
   const busy = run.status === "queued" || run.status === "running";
   const hasBrokers = Boolean(
     agent?.brokers?.signoz ||
@@ -1784,7 +1783,6 @@ export function AgentRun() {
 
       <div className={styles.runSolo}>
         <div className={styles.runMain}>
-          {outline && <TurnOutline session={session!} current={run.id} />}
           {session ? (
             <SessionThread
               session={session}
