@@ -60,6 +60,11 @@ images:
   alangrainger/immich-public-proxy:
     tag: 4.3.1
     digest: sha256:65b6fdf780179b69cd0147dd195974bf6715914ac8518fe5b848293be31026da
+    policy: auto-eligible
+    auto:
+      max_bump: minor
+      soak: 12h
+      verdict: Easy
   copyparty/ac:
     tag: 1.20.29
     digest: sha256:49ce86721f5506dbc4338c565a9a078c93d3ea5d582bfce6b2f0575cffa7b9b1
@@ -68,9 +73,16 @@ images:
       max_bump: minor
       soak: 12h
       verdict: Easy
+      monitor: "Copyparty (Files)"
   freikin/dawarich:
     tag: 1.26.4
     digest: sha256:6c74f72f8739360f1df153febeb0b9e4151d245d618eaedbc5225d467d578742
+    policy: auto-eligible
+    auto:
+      max_bump: minor
+      soak: 12h
+      verdict: Easy
+      monitor: Dawarich
   freshrss/freshrss:
     tag: 1.31.1
     digest: sha256:53369190b19f3df7a1eff4fbc950b32fb4adf38562869161ce4d6311c9d00c43
@@ -79,15 +91,27 @@ images:
       max_bump: minor
       soak: 12h
       verdict: Easy
+      monitor: "RSS Aggregator"
   ghcr.io/gizmo385/image-updates-tracker:
     policy: float
     reason: Built from main with no release tags yet; pin once the repo publishes them
   ghcr.io/home-assistant/home-assistant:
     tag: 2026.12.3
     digest: sha256:fa89e5dd48140095bf5294949a4c8fdf5fd1bcf25bd2ef5b94638a68a140bbae
+    policy: auto-eligible
+    auto:
+      max_bump: minor
+      soak: 12h
+      verdict: Easy
+      monitor: "Home Assistant"
   ghcr.io/immichframe/immichframe:
     tag: v1.0.37.0
     digest: sha256:edae2c0b9ab6e1384634582b2bab6246429e14bc209ff6ecc091fc9eedd4582c
+    policy: auto-eligible
+    auto:
+      max_bump: minor
+      soak: 12h
+      verdict: Easy
   ghcr.io/linkwarden/linkwarden:
     tag: v2.18.0
     digest: sha256:10136c166f73e45e7db677bec1a8051353fff44dbef45875621719464f52da0d
@@ -96,9 +120,15 @@ images:
       max_bump: minor
       soak: 12h
       verdict: Easy
+      monitor: Linkwarden
   ghcr.io/motioneye-project/motioneye:
     tag: 0.44.0
     digest: sha256:7da31d62e6c46ee8b61280f872801e429ec6f3db81bb23aca11c83863939cade
+    policy: auto-eligible
+    auto:
+      max_bump: patch
+      soak: 12h
+      verdict: Easy
   ghcr.io/music-assistant/server:
     tag: 2.11.2
     digest: sha256:07fb767987d2589d797416bd5616b72c6f7833776becfeb35bff03117c2effdb
@@ -107,12 +137,24 @@ images:
       max_bump: minor
       soak: 12h
       verdict: Easy
+      monitor: "Music Assistant"
   jellyfin/jellyfin:
     tag: '12.4'
     digest: sha256:fea863d0cd9ec445985d9c75fc6ed64e38a1d2766cf0c250a33d553f4fc1b771
+    policy: auto-eligible
+    auto:
+      max_bump: minor
+      soak: 12h
+      verdict: Easy
+      monitor: "Jellyfin (Media Server)"
   lscr.io/linuxserver/ddclient:
     tag: v4.0.0-ls242
     digest: sha256:6861d9894690347c8d685b96c37bda2c0da1a03663696cda7d8ef18c23f15f7d
+    policy: auto-eligible
+    auto:
+      max_bump: minor
+      soak: 12h
+      verdict: Easy
   mauriceboe/trek:
     tag: 5.3.0
     digest: sha256:f65ad939cf6edc8528b5648bd065e554b252fc23a0664494fb891ecddceccf7d
@@ -121,6 +163,7 @@ images:
       max_bump: minor
       soak: 12h
       verdict: Easy
+      monitor: Trek
   otel/ebpf-instrument:
     tag: v1.0.1
     digest: sha256:a400abf1dabc2edae346adcb607e8e7b0f4f9885158906e27faaa9f33543cafe
@@ -135,15 +178,38 @@ images:
   pihole/pihole:
     tag: 2026.12.0
     digest: sha256:dfc42061ef48df869b8ac128ff7a5d4af021d113419ac1458995f100f870d026
+    policy: auto-eligible
+    auto:
+      max_bump: minor
+      soak: 1d
+      verdict: Easy
+      monitor: DNS
   quay.io/keycloak/keycloak:
     tag: 26.8.4
     digest: sha256:d6fa62cdbf02f731d58ecc23d26dc90d3696a7bd839d6452189ad19b454bb165
+    policy: auto-eligible
+    auto:
+      max_bump: minor
+      soak: 1d
+      verdict: Easy
+      monitor: Login
   quay.io/oauth2-proxy/oauth2-proxy:
     tag: v7.15.6
     digest: sha256:c3415e8660af553f5e18f5d90db050614c02493c0ac6260ac59442f6d9b12048
+    policy: auto-eligible
+    auto:
+      max_bump: minor
+      soak: 12h
+      verdict: Easy
   vabene1111/recipes:
     tag: 2.7.12
     digest: sha256:03b17d8e70b94ea940df0e2d4ce39eacf25f89e8e1d15faeab44d69db6aea2d4
+    policy: auto-eligible
+    auto:
+      max_bump: minor
+      soak: 12h
+      verdict: Easy
+      monitor: Recipes
   vikunja/vikunja:
     tag: 2.9.1
     digest: sha256:16a1048ae97df4a591b5f58e7481445c96a1fbc66bf63c0d76533259612f200a
@@ -152,9 +218,15 @@ images:
       max_bump: minor
       soak: 12h
       verdict: Easy
+      monitor: Vikunja
   crowdsecurity/crowdsec:
     tag: v1.8.3
     digest: sha256:37c8e8120838a18e1e27e1cd175764018143121972f3934ae801129fcc3c3c42
+    policy: auto-eligible
+    auto:
+      max_bump: minor
+      soak: 12h
+      verdict: Easy
   ekofr/pihole-exporter:
     tag: v1.4.0
     digest: sha256:bd849cd5e0f7f89bf38943d7988c5facfd603d9813c4c089fcff8ed121f718bb
@@ -166,6 +238,11 @@ images:
   fmtr/amniotic:
     tag: v1.10.4
     digest: sha256:3f5f368d01f96886305edb39c9c35b7b64a2c9a9c502f43216f9dd9259417996
+    policy: auto-eligible
+    auto:
+      max_bump: minor
+      soak: 12h
+      verdict: Easy
   grafana/alloy:
     tag: v1.23.0
     digest: sha256:b209f37fad4426ba7ce4bc9911a5b4db3d369502543558845c7d3699fd48fb74
@@ -185,9 +262,19 @@ images:
   wollomatic/socket-proxy:
     tag: 1.14.0
     digest: sha256:fead157c4de4092461267092be49c993c2e6dd296a54c89ed04b8c870016b045
+    policy: auto-eligible
+    auto:
+      max_bump: minor
+      soak: 12h
+      verdict: Easy
   kopia/kopia:
     tag: 0.23.1
     digest: sha256:89fd95ee2942880ca00eae964266958a394421ddbdf69bca62e38afc55f5900e
+    policy: auto-eligible
+    auto:
+      max_bump: minor
+      soak: 12h
+      verdict: Easy
   louislam/uptime-kuma:
     tag: 2.5.13
     digest: sha256:d4cc60d8f4f2b103425ae4206ddbb2f2cc8f01b3280c7b9f9b4f1a5dc9eb279e
@@ -199,6 +286,12 @@ images:
   nextcloud:
     tag: 35.0.4
     digest: sha256:8c1f902eaa3790823facb734357a6697d606ef483a19a9db2b4999635085cfe1
+    policy: auto-eligible
+    auto:
+      max_bump: minor
+      soak: 12h
+      verdict: Easy
+      monitor: Nextcloud
   ollama/ollama:
     tag: 0.40.26
     digest: sha256:668c3d617fb5909328accbb74eb435e2fde5573a6b8227636c6d90fa0abf52b5
@@ -210,19 +303,47 @@ images:
   redis:
     tag: 8.12.2-alpine
     digest: sha256:7c001f908c1ff6b7cb87fabf75dce17abea4de0f4a4a1e26d94a43a7c2a4ddb2
+    policy: auto-eligible
+    auto:
+      max_bump: minor
+      soak: 12h
+      verdict: Easy
   eclipse-mosquitto:
     tag: 2.1.2-alpine
     digest: sha256:75d6662dee52c947dc9dd9c29f1d8d7ffef78ddaf38001caa09755681e8bbc98
+    policy: auto-eligible
+    auto:
+      max_bump: minor
+      soak: 12h
+      verdict: Easy
   twentycrm/twenty:
     tag: v2.75.0
     digest: sha256:9f3ee89cc9c002ac83a2d71e08dd7b2574b26ca5fed6fe197a02e665c4180653
+    policy: auto-eligible
+    auto:
+      max_bump: minor
+      soak: 12h
+      verdict: Easy
+      monitor: Twenty
   ghcr.io/immich-app/immich-server:
     tag: v4.0.1
     digest: sha256:f77527b0defb6cb2a031913d654664096258383d80888cae77c15661b9593907
+    policy: auto-eligible
+    auto:
+      max_bump: minor
+      soak: 12h
+      verdict: Easy
+      monitor: Photos
     group: immich
   ghcr.io/immich-app/immich-machine-learning:
     tag: v4.0.1
     digest: sha256:0d8d2f2fcb6da353f4b1ed033300f96748b4a22153bea0d7c47f95053637ccc5
+    policy: auto-eligible
+    auto:
+      max_bump: minor
+      soak: 12h
+      verdict: Easy
+      monitor: Photos
     group: immich
   ghcr.io/gizmo385/youtube-rss-manager:
     tag: sha-087d4db
@@ -242,9 +363,15 @@ images:
       max_bump: major
       soak: 0d
       verdict: Easy
+      monitor: "System Monitor"
   ghcr.io/klutchell/dnscrypt-proxy:
     tag: v2.1.20
     digest: sha256:9d4e4c1408f71f669ffdc34836d801442dddd7c176838c6d129938d2c1bd95b1
+    policy: auto-eligible
+    auto:
+      max_bump: minor
+      soak: 12h
+      verdict: Easy
   signoz/signoz:
     tag: v0.157.2
     digest: sha256:9317fbd5fbb253dbba1e0d8335132165b4e6c2de9fc475a2820f3d24b4f66077
@@ -278,6 +405,7 @@ images:
       max_bump: minor
       soak: 12h
       verdict: Easy
+      monitor: AirTrail
   anchore/syft:
     tag: v1.58.0
     policy: approve
@@ -303,6 +431,12 @@ images:
   ghcr.io/advplyr/audiobookshelf:
     tag: 3.0.1
     digest: sha256:75bb72d40f0bc36791f24c3a1aef95cd4ddab3e1e39ad5eab9ea4fca91a9ef69
+    policy: auto-eligible
+    auto:
+      max_bump: minor
+      soak: 12h
+      verdict: Easy
+      monitor: Audiobookshelf
   ghcr.io/futo-org/backups/standalone:
     tag: v1.47.0
     digest: sha256:fd6b6314d59e38921af6169d06f9b5be1285c9c900f0ad19e7e7afc7b3fed500
