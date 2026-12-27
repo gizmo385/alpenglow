@@ -442,8 +442,9 @@ th.num { text-align: right; }
   /* Folded: the conversation takes the width, the changes become a tab. */
   /* Folded: the conversation keeps a readable width, the changes become a
      tab at the far edge. */
-  .sessionFolded { grid-template-columns: minmax(0, 820px) minmax(40px, 1fr); }
-  .sessionFolded .sessionChanges { justify-self: end; }
+  .sessionFolded { grid-template-columns: minmax(40px, 1fr) minmax(0, 820px) minmax(40px, 1fr); }
+  .sessionFolded > :first-child { grid-column: 2; }
+  .sessionFolded .sessionChanges { grid-column: 3; justify-self: end; }
   .sessionFolded .sessionChanges > :not(.foldTab) { display: none; }
   .sessionGrid.sessionFolded .foldTab { display: flex; }
 }
@@ -468,7 +469,9 @@ th.num { text-align: right; }
 .recent { display: none; }
 @media (min-width: 1500px) {
   .runWithRecent { display: grid; grid-template-columns: 250px minmax(0, 1fr); gap: 18px; align-items: start; }
-  .runSolo.runWithRecent:not(:has(.sessionGrid)) { max-width: calc(250px + 18px + 820px); }
+  /* The conversation is centered in the room beside the list. */
+  .runSolo.runWithRecent { max-width: none; }
+  .runWithRecent .runMain:not(:has(.sessionGrid)) { width: 100%; max-width: 820px; margin-inline: auto; }
   .recent {
     display: flex;
     flex-direction: column;
