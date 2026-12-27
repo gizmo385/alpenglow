@@ -144,7 +144,19 @@ th.num { text-align: right; }
 .footNote a { color: var(--color-neutral-400); }
 
 /* ── run dialog ── */
-.backdrop { position: fixed; inset: 0; background: rgba(8, 9, 16, 0.66); display: flex; align-items: flex-start; justify-content: center; padding: 9vh 16px; z-index: 50; }
+/* Dialogs sit above the side rail (50) and the nav drawer (60), and keep
+   clear of the safe areas and the rail's column so nothing ends up under the
+   rail or the home indicator. dvh tracks the visible height on iOS. */
+.backdrop {
+  position: fixed; inset: 0; z-index: 70; overflow-y: auto;
+  background: rgba(8, 9, 16, 0.66);
+  display: flex; align-items: flex-start; justify-content: center;
+  padding: max(9vh, calc(env(safe-area-inset-top, 0px) + 12px)) calc(env(safe-area-inset-right, 0px) + 16px) max(9vh, calc(env(safe-area-inset-bottom, 0px) + 12px)) calc(env(safe-area-inset-left, 0px) + 16px);
+  padding-top: max(9dvh, calc(env(safe-area-inset-top, 0px) + 12px));
+  padding-bottom: max(9dvh, calc(env(safe-area-inset-bottom, 0px) + 12px));
+}
+:global(html.side-rail) .backdrop { padding-right: calc(var(--rail-w) + 12px); }
+:global(html.side-rail-left) .backdrop { padding-right: calc(env(safe-area-inset-right, 0px) + 16px); padding-left: calc(var(--rail-w) + 12px); }
 .dialog { width: min(560px, 100%); background: var(--color-surface); border-radius: var(--radius-lg); box-shadow: var(--shadow-lg); overflow: hidden; }
 .dialogHead { display: flex; gap: 12px; align-items: flex-start; padding: 17px 18px 12px; }
 .dialogHead > div { flex: 1; }
@@ -332,7 +344,9 @@ th.num { text-align: right; }
 .heldButtons { margin-left: auto; display: flex; gap: 6px; flex-wrap: wrap; }
 
 /* Apply to server: wider, and the diff scrolls inside so the buttons stay on screen. */
-.applyDialog { width: min(860px, 100%); max-height: 82vh; display: flex; flex-direction: column; }
+/* max-height 100% is the backdrop's box: whatever is left after its padding. */
+.applyDialog { width: min(860px, 100%); max-height: 100%; display: flex; flex-direction: column; }
+.applyDialog .dialogHead, .applyDialog .dialogFoot { flex: none; }
 .applyDialog .dialogBody { overflow-y: auto; min-height: 0; }
 .applyProblems ul { margin: 6px 0; padding-left: 18px; }
 
