@@ -87,6 +87,13 @@ body,
   margin: 0;
 }
 
+/* iOS Safari enlarges text in wide blocks on its own ("text autosizing"),
+   so a long reply rendered bigger than the text around it. Keep sizes as set. */
+html {
+  -webkit-text-size-adjust: 100%;
+  text-size-adjust: 100%;
+}
+
 body {
   background: var(--color-bg);
   color: var(--color-text);
