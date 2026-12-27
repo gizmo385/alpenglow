@@ -35,7 +35,6 @@ import {
   KeyIcon,
   WrenchIcon,
   PaperPlaneRightIcon,
-  UserIcon,
   XIcon,
 } from "@phosphor-icons/react";
 
@@ -373,38 +372,54 @@ function Turn({
     r.totalTokens != null ? `${r.totalTokens.toLocaleString()} tokens` : null,
     r.costBasis || r.costUsd != null ? runCost(r) : null,
   ].filter(Boolean);
+  const stepsLabel = steps ? stepSummary(steps, busy) : busy ? "working…" : "What it did";
+  const failed = steps?.filter((s) => s.kind === "tool_error").length ?? 0;
   return (
-    <li className={`${styles.turn} ${focused ? styles.turnFocused : ""}`} id={`run-${r.id}`}>
-      <div className={styles.turnAsk}>
-        <UserIcon size={13} /> <span className={styles.turnWho}>{r.requestedBy ?? "Someone"}</span>
-        <span className={styles.turnText}>{r.request ?? r.title}</span>
+    <li className={styles.turn} id={`run-${r.id}`}>
+      <div className={styles.you}>
+        <div className={styles.youBubble}>{r.request ?? r.title}</div>
+        <span className={styles.youMeta}>
+          {r.requestedBy ?? "Someone"} · {relativeAgo(r.createdAt)}
+        </span>
       </div>
-      <button className={styles.stepsToggle} onClick={() => setOpen(!open)} aria-expanded={open}>
-        {open ? <CaretDownIcon size={12} /> : <CaretRightIcon size={12} />}
-        What it did
-        <span className={styles.stepNote}>{steps ? stepSummary(steps, busy) : busy ? "working…" : ""}</span>
-      </button>
-      {open && (steps ? steps.length > 0 && <StepList steps={steps} /> : <LazySteps runId={r.id} />)}
-      <div className={`${styles.resultText} ${styles.turnReply} ${r.status === "failed" ? styles.resultFailed : ""}`}>
-        {r.status === "queued" ? (
-          <p className={views.placeholder}>Waiting for a free slot…</p>
-        ) : r.status === "running" ? (
-          <p className={views.placeholder}>Working on it…</p>
-        ) : r.result ? (
-          <Markdown text={r.result} plainLinks={hasBrokers} />
-        ) : (
-          <p className={views.placeholder}>{r.status === "failed" ? "This run failed." : "No answer was recorded."}</p>
-        )}
+      <div className={`${styles.bot} ${focused ? styles.turnFocused : ""}`}>
+        <AgentIcon name={r.profile} size={15} />
+        <div className={styles.botBody}>
+          <div className={styles.botHead}>
+            <span className={styles.botName}>{agentTitle(r.profile)}</span>
+            <button
+              className={`${styles.stepsPill} ${failed ? styles.stepsPillBad : ""}`}
+              onClick={() => setOpen(!open)}
+              aria-expanded={open}
+              title="What it did"
+            >
+              {open ? <CaretDownIcon size={11} /> : <CaretRightIcon size={11} />}
+              {stepsLabel}
+            </button>
+            {meta.length > 1 && <span className={styles.botMeta}>{meta.slice(1).join(" · ")}</span>}
+          </div>
+          {open && (steps ? steps.length > 0 && <StepList steps={steps} /> : <LazySteps runId={r.id} />)}
+          <div className={`${styles.resultText} ${styles.turnReply} ${r.status === "failed" ? styles.resultFailed : ""}`}>
+            {r.status === "queued" ? (
+              <p className={views.placeholder}>Waiting for a free slot…</p>
+            ) : r.status === "running" ? (
+              <p className={views.placeholder}>Working on it…</p>
+            ) : r.result ? (
+              <Markdown text={r.result} plainLinks={hasBrokers} />
+            ) : (
+              <p className={views.placeholder}>{r.status === "failed" ? "This run failed." : "No answer was recorded."}</p>
+            )}
+          </div>
+          {r.turnChanges ? (
+            <TurnChip diff={r.turnChanges} shown={shown} badges={badges} onClick={onShowChanges} />
+          ) : (
+            showNoChange && r.turnChanges === "" && <span className={styles.turnNoChange}>Didn't change any files.</span>
+          )}
+          <span className={styles.turnLink}>
+            turn {no} · run {r.id}
+          </span>
+        </div>
       </div>
-      {r.turnChanges ? (
-        <TurnChip diff={r.turnChanges} shown={shown} badges={badges} onClick={onShowChanges} />
-      ) : (
-        showNoChange && r.turnChanges === "" && <span className={styles.turnNoChange}>Didn't change any files.</span>
-      )}
-      <span className={styles.turnLink}>
-        turn {no} · run {r.id}
-        {meta.length ? ` · ${meta.join(" · ")}` : ""}
-      </span>
     </li>
   );
 }
@@ -533,11 +548,11 @@ function SessionThread({
           ))}
           {shown && (
             <li className={styles.turn}>
-              <div className={styles.turnAsk}>
-                <UserIcon size={13} /> <span className={styles.turnWho}>You</span>
-                <span className={styles.turnText}>{shown.text}</span>
+              <div className={styles.you}>
+                <div className={styles.youBubble}>{shown.text}</div>
+                <span className={styles.youMeta}>You · just now</span>
               </div>
-              <p className={views.placeholder}>Sent. Waiting for it to start…</p>
+              <p className={`${views.placeholder} ${styles.botWaiting}`}>Sent. Waiting for it to start…</p>
             </li>
           )}
         </ol>
@@ -1590,7 +1605,7 @@ export function AgentRun() {
         <div className={styles.runHead}>
           <AgentIcon name={run.profile} size={22} />
           <div>
-            <h1 className={styles.runTitle}>
+            <h1 className={styles.runTitle} title={heading || undefined}>
               {heading || agentTitle(run.profile)}
               {!session && <span className={styles.runIdBig}> {run.id}</span>}
             </h1>

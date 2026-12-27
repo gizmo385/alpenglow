@@ -165,7 +165,8 @@ th.num { text-align: right; }
 /* ── run detail ── */
 .runHead { display: flex; align-items: center; gap: 13px; }
 .runHead .agentIcon { width: 44px; height: 44px; border-radius: 11px; }
-.runTitle { font-size: var(--text-h3); }
+.runTitle { font-size: var(--text-h3); display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; overflow-wrap: anywhere; }
+@media (max-width: 640px) { .runTitle { font-size: 19px; -webkit-line-clamp: 3; } }
 .runIdBig { color: var(--color-neutral-500); font-weight: 400; }
 .runHead .pageSub, .runHead p { display: flex; align-items: center; gap: 5px; flex-wrap: wrap; }
 .runGrid { display: grid; grid-template-columns: minmax(0, 1fr) 360px; gap: 16px; align-items: start; }
@@ -245,14 +246,6 @@ th.num { text-align: right; }
 .stepText { white-space: pre-wrap; }
 
 /* Sessions: earlier messages, the request, the diff and the reply box. */
-.turns { list-style: none; margin: 6px 0 0; padding: 0; display: flex; flex-direction: column; gap: 14px; }
-.turn { display: flex; flex-direction: column; gap: 6px; padding-bottom: 12px; border-bottom: 1px solid var(--color-divider); }
-.turn:last-child { border-bottom: 0; padding-bottom: 0; }
-.turnAsk { display: flex; align-items: baseline; gap: 6px; flex-wrap: wrap; font-size: 13.5px; color: var(--color-neutral-200); background: var(--color-neutral-850, rgba(255,255,255,0.04)); border-radius: 8px; padding: 8px 10px; }
-.turnWho { font-weight: 600; color: var(--color-neutral-300); }
-.turnText { white-space: pre-wrap; flex-basis: 100%; }
-.turnReply { font-size: 13.5px; }
-.turnLink { font-size: 12px; color: var(--color-neutral-500); }
 .diff { margin: 6px 0 0; padding: 10px 12px; max-height: 480px; overflow: auto; font-size: 12px; line-height: 1.45; background: var(--color-neutral-900, rgba(0,0,0,0.25)); border-radius: 8px; white-space: pre; }
 .diffAdd { color: var(--color-up, #4ade80); }
 .diffDel { color: var(--color-down, #f87171); }
@@ -261,7 +254,6 @@ th.num { text-align: right; }
 .replyFoot { display: flex; justify-content: flex-end; align-items: center; gap: 10px; margin-top: 8px; }
 
 /* Session conversation: each turn's steps fold under its message. */
-.turnFocused { box-shadow: inset 3px 0 0 var(--color-accent-400); padding-left: 10px; }
 .stepsToggle { display: inline-flex; align-items: center; gap: 6px; align-self: flex-start; padding: 2px 4px; margin-left: -4px; font: inherit; font-size: 12px; font-weight: 600; letter-spacing: 0.02em; color: var(--color-neutral-400); background: none; border: 0; border-radius: 5px; cursor: pointer; }
 .stepsToggle:hover { color: var(--color-neutral-200); background: rgba(255, 255, 255, 0.05); }
 .stepsToggle .stepNote { font-weight: 400; }
@@ -378,3 +370,52 @@ th.num { text-align: right; }
 .turnEventMeta { margin-left: auto; white-space: nowrap; font-size: 11.5px; color: var(--color-neutral-500); }
 .turnPickSince .turnPickName::before { content: "● "; color: var(--color-accent, #a99cff); }
 .turnPickEmpty { margin: 0; padding: 14px 12px; font-size: 13px; color: var(--color-neutral-400); border: 1px dashed var(--color-divider); border-radius: 8px; text-align: center; }
+
+/* ── Conversation: your messages as bubbles on the right, the agent's replies
+ *    on the left under its icon, each turn's steps folded into a pill. ── */
+.turns { list-style: none; margin: 10px 0 0; padding: 0; display: flex; flex-direction: column; gap: 26px; }
+.turn { display: flex; flex-direction: column; gap: 14px; }
+.you { display: flex; flex-direction: column; align-items: flex-end; gap: 4px; }
+.youBubble {
+  max-width: min(75%, 640px);
+  padding: 9px 14px;
+  font-size: 14px;
+  line-height: 1.5;
+  color: var(--color-accent-100);
+  background: var(--color-accent-800);
+  border-radius: 16px 16px 4px 16px;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.youMeta { font-size: 11.5px; color: var(--color-neutral-600); }
+.bot { display: flex; align-items: flex-start; gap: 11px; min-width: 0; }
+.bot > .agentIcon { flex: none; width: 28px; height: 28px; border-radius: 8px; }
+.botBody { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 6px; }
+.botHead { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; min-height: 26px; }
+.botName { font-size: 13px; font-weight: 500; color: var(--color-neutral-200); }
+.botMeta { font-size: 11.5px; color: var(--color-neutral-600); }
+.botWaiting { margin: 0; padding-left: 39px; }
+.stepsPill {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 2px 10px 2px 8px;
+  font: inherit;
+  font-size: 12px;
+  color: var(--color-neutral-400);
+  background: transparent;
+  border: 1px solid var(--color-divider);
+  border-radius: 999px;
+  cursor: pointer;
+}
+.stepsPill:hover { color: var(--color-text); background: rgba(255, 255, 255, 0.04); }
+.stepsPillBad { border-color: color-mix(in srgb, var(--color-down) 45%, transparent); }
+.turnReply { font-size: 14px; max-width: none; }
+.turnLink { font-size: 11.5px; color: var(--color-neutral-600); }
+/* The turn a link landed on. */
+.turnFocused .botBody { padding-left: 10px; border-left: 3px solid var(--color-accent-400); }
+@media (max-width: 640px) {
+  .youBubble { max-width: 88%; }
+  .bot { gap: 8px; }
+  .botWaiting { padding-left: 0; }
+}
