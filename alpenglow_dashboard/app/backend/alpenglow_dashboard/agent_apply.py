@@ -24,11 +24,17 @@ What it does, under the same lock as repins:
    which files: the person who read the diff decides.
 2. Checks it against the checkout: files it changes or deletes must be
    tracked, files it adds must not exist or be gitignored (so it can never
-   write a ``.env``), and ``git apply --index --check`` must pass, which also
-   fails if those files have uncommitted edits (an Update button's pins).
-3. ``git apply --index``, then a local commit of just those files, as the
-   checkout's owner. Never pushed, like ``AUTO_UPDATE_COMMIT``'s commits.
-   If the commit fails the patch is reversed.
+   write a ``.env``), none of them may have staged changes, and it must apply
+   both to the last commit and to the files on disk. Uncommitted edits (an
+   Update button's pins) are fine unless the diff touches the same lines.
+3. Builds the commit from the last commit in a staging area of its own
+   (``git apply --cached`` with a scratch ``GIT_INDEX_FILE``), so it holds
+   only the agent's change, as the checkout's owner. Never pushed, like
+   ``AUTO_UPDATE_COMMIT``'s commits. ``main`` moves only if it hasn't since.
+4. ``git apply`` to the files on disk, which keeps uncommitted edits as they
+   were. Then, if ``versions.yaml`` changed, it must still parse with no key
+   twice, and ``pin check`` must pass if it passed before. If any step
+   fails, the branch and the files go back as they were.
 
 Nothing is restarted: the answer lists the services whose files changed, and
 the page offers their Restart. Files a service reads live (a Caddyfile, Home
@@ -49,6 +55,8 @@ from pathlib import Path
 
 from fastapi import APIRouter, HTTPException, Request
 from pydantic import BaseModel
+from ruamel.yaml import YAML
+from ruamel.yaml.error import YAMLError
 
 from . import agents, audit, discord, mock, repin
 from .auth import Identity
@@ -264,8 +272,52 @@ class _PatchFile:
             pass
 
 
+async def _head(root: Path) -> str:
+    return (await _git_ok(root, "rev-parse", "--verify", "HEAD")).strip()
+
+
+class _ScratchIndex:
+    """A staging area of its own, in ``.git``, filled from ``head``: the diff
+    goes on the last commit here, never on the real index, so whatever the
+    checkout has staged or edited stays out of the commit."""
+
+    def __init__(self, root: Path, head: str):
+        self.root, self.head = root, head
+
+    async def __aenter__(self) -> dict[str, str]:
+        git_dir = (await _git_ok(self.root, "rev-parse", "--absolute-git-dir")).strip()
+        self.path = os.path.join(git_dir, "alpenglow-apply.index")
+        self.env = {"GIT_INDEX_FILE": self.path}
+        rc, out = await repin._run(_git(self.root, "read-tree", self.head), self.root, 60, env=self.env)
+        if rc != 0:
+            raise ApplyError(409, (out.strip().splitlines() or ["git read-tree failed"])[-1][:300])
+        return self.env
+
+    async def __aexit__(self, *exc) -> None:
+        for p in (self.path, self.path + ".lock"):
+            try:
+                os.unlink(p)
+            except OSError:
+                pass
+
+
+async def _uncommitted(root: Path, paths: list[str]) -> list[str]:
+    """Which of ``paths`` differ on disk from the last commit (an Update button's pins)."""
+    rc, out = await repin._run(_git(root, "diff", "HEAD", "--name-only", "-z", "--", *paths), root, 30)
+    return sorted(set(filter(None, out.split("\0")))) if rc == 0 else []
+
+
+def _last_lines(out: str) -> str:
+    return "; ".join([ln for ln in out.strip().splitlines() if ln.strip()][-3:])[:400]
+
+
 async def checkout_problems(root: Path, files: list[FilePatch], patch: str) -> list[str]:
-    """Why the diff can't go on the checkout as it stands."""
+    """Why the diff can't go on the checkout as it stands. Hold :func:`repin.repo_lock`.
+
+    It has to apply twice: to the last commit (what gets committed) and to the
+    files on disk (what services read), which may carry uncommitted edits such
+    as an Update button's pins. Those edits are kept, so it only refuses when
+    the diff touches the same lines (or lines within git's 3 lines of context)."""
     out: list[str] = []
     paths = list(dict.fromkeys(p for f in files for p in f.paths()))
     rc, listed = await repin._run(_git(root, "ls-files", "-z", "--", *paths), root, 30)
@@ -284,12 +336,104 @@ async def checkout_problems(root: Path, files: list[FilePatch], patch: str) -> l
                 out.append(f"{p} is gitignored in the server's checkout, so it isn't the agent's to write")
     if out:
         return out
+    # Staged edits would be left half in, half out of the commit: there's no
+    # good answer, so ask for them to be committed or unstaged first.
+    rc, staged = await repin._run(_git(root, "diff", "--cached", "--name-only", "-z", "--", *paths), root, 30)
+    staged_paths = sorted(set(filter(None, staged.split("\0"))))
+    if staged_paths:
+        return [f"{', '.join(staged_paths)} has staged changes on the server: commit or unstage them first"]
+    try:
+        head = await _head(root)
+    except ApplyError as err:
+        return [f"couldn't read the checkout: {err.detail}"]
     with _PatchFile(patch) as path:
-        rc, why = await repin._run(_git(root, "apply", "--index", "--check", path), root, 60)
+        async with _ScratchIndex(root, head) as env:
+            rc, why = await repin._run(_git(root, "apply", "--cached", "--check", path), root, 60, env=env)
+        if rc != 0:
+            out.append("it doesn't apply to the server's last commit (the files moved on since the agent "
+                       "started): " + _last_lines(why))
+            return out
+        rc, why = await repin._run(_git(root, "apply", "--check", path), root, 60)
     if rc != 0:
-        lines = [ln for ln in why.strip().splitlines() if ln.strip()]
-        out.append("it doesn't apply to the server's checkout as it stands (local edits, or the files moved on): "
-                   + "; ".join(lines[-3:])[:400])
+        edited = await _uncommitted(root, paths)
+        where = ", ".join(edited) if edited else "the files"
+        out.append(f"it overlaps uncommitted edits on the server in {where} (an Update button's pins?): "
+                   "commit or discard those, or open a pull request. " + _last_lines(why))
+    return out
+
+
+async def _pin_check(root: Path) -> tuple[bool, str] | None:
+    """``pin check`` on the files on disk, or None where there's no pin."""
+    if not os.access(root / "pin", os.X_OK):
+        return None
+    rc, out = await repin._run([str(root / "pin"), "check", "--quiet"], root, repin._TIMEOUT_PIN)
+    return rc == 0, out
+
+
+def _versions_problem(root: Path) -> str | None:
+    """versions.yaml must still parse, with no key twice (a clean textual merge
+    of two edits can still add the same image twice)."""
+    try:
+        YAML(typ="rt").load((root / "versions.yaml").read_text(encoding="utf-8"))
+    except (YAMLError, OSError, UnicodeDecodeError) as exc:  # DuplicateKeyError is a YAMLError
+        return f"versions.yaml doesn't read as YAML afterwards: {str(exc).strip().splitlines()[0][:200]}"
+    return None
+
+
+async def commit_patch(root: Path, files: list[FilePatch], patch: str, message: str,
+                       name: str, email: str) -> str:
+    """Commit ``patch`` on the last commit and put it on the files on disk,
+    keeping uncommitted edits as they are. All or nothing: if any step fails,
+    the branch and the files go back as they were. Hold :func:`repin.repo_lock`.
+    Return the new commit."""
+    found = await checkout_problems(root, files, patch)
+    if found:
+        raise ApplyError(409, "; ".join(found))
+    paths = list(dict.fromkeys(p for f in files for p in f.paths()))
+    checks_versions = "versions.yaml" in paths
+    pin_before = await _pin_check(root)
+    head = await _head(root)
+    with _PatchFile(patch) as path:
+        # 1. The commit, built in a staging area of its own from the last commit.
+        async with _ScratchIndex(root, head) as env:
+            await _git_ok_env(root, env, "apply", "--cached", path)
+            tree = (await _git_ok_env(root, env, "write-tree")).strip()
+        commit = (await _git_ok(root, "-c", f"user.name={name}", "-c", f"user.email={email}",
+                                "commit-tree", tree, "-p", head, "-m", message)).strip()
+        # 2. The branch moves only if it's still where it was.
+        await _git_ok(root, "update-ref", "-m", "alpenglow: apply an agent's diff", "HEAD", commit, head)
+        await _git_ok(root, "reset", "-q", "--", *paths)  # the real index follows, for these files only
+
+        async def undo(disk: bool) -> None:
+            steps = ([_git(root, "apply", "-R", path)] if disk else []) + [
+                _git(root, "update-ref", "-m", "alpenglow: undo an agent's diff", "HEAD", head, commit),
+                _git(root, "reset", "-q", "--", *paths)]
+            for argv in steps:
+                rc, out = await repin._run(argv, root, 60)
+                if rc != 0:
+                    log.error("agent apply: undoing %s failed at %s: %s", commit[:12], argv[3:5], out)
+
+        # 3. The files on disk, with whatever uncommitted edits they had.
+        rc, out = await repin._run(_git(root, "apply", path), root, 60)
+        if rc != 0:
+            await undo(disk=False)
+            raise ApplyError(409, "couldn't write it to the files on disk, so it was undone: " + _last_lines(out))
+        # 4. Still a working versions.yaml?
+        why = _versions_problem(root) if checks_versions else None
+        if why is None and pin_before is not None and pin_before[0]:
+            after = await _pin_check(root)
+            if after is not None and not after[0]:
+                why = "pin check fails afterwards: " + _last_lines(after[1])
+        if why:
+            await undo(disk=True)
+            raise ApplyError(409, why + "; so it was undone")
+    return commit
+
+
+async def _git_ok_env(root: Path, env: dict[str, str], *args: str) -> str:
+    rc, out = await repin._run(_git(root, *args), root, 60, env=env)
+    if rc != 0:
+        raise ApplyError(409, (out.strip().splitlines() or ["git failed"])[-1][:300])
     return out
 
 
@@ -356,26 +500,10 @@ async def apply(session_id: str, sha256: str, user: str, message: str | None = N
     if found:
         raise ApplyError(422, "; ".join(found))
     root = repin.repo_root()
-    paths = list(dict.fromkeys(p for f in files for p in f.paths()))
     name, email = _author(pending.get("agent") or "assistant")
     async with repin.repo_lock():
-        found = await checkout_problems(root, files, patch)
-        if found:
-            raise ApplyError(409, "; ".join(found))
-        with _PatchFile(patch) as path:
-            await _git_ok(root, "apply", "--index", path)
-            rc, out = await repin._run(_git(
-                root, "-c", f"user.name={name}", "-c", f"user.email={email}",
-                "commit", "--quiet", "-m", commit_message(message, pending, session_id, user, link), "--", *paths,
-            ), root, 60)
-            if rc != 0:
-                # Put the checkout back as it was.
-                undo_rc, undo = await repin._run(_git(root, "apply", "-R", "--index", path), root, 60)
-                if undo_rc != 0:
-                    log.error("agent apply: commit failed and undoing it failed too: %s / %s", out, undo)
-                raise ApplyError(409, "couldn't commit it, so it was undone: "
-                                 + (out.strip().splitlines() or ["git failed"])[-1][:300])
-        commit = (await _git_ok(root, "rev-parse", "HEAD")).strip()
+        commit = await commit_patch(root, files, patch, commit_message(message, pending, session_id, user, link),
+                                    name, email)
     services = services_for(files, root)
     log.info("agent apply: session %s applied as %s by %s (%s)", session_id, commit[:12], user,
              ", ".join(f.path for f in files))

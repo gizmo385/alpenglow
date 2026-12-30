@@ -111,11 +111,104 @@ def test_applying_a_reviewed_diff_commits_it_locally(client, checkout, dispatche
     assert not again["canApply"]
 
 
-def test_local_edits_on_those_files_stop_it(client, checkout, dispatcher):
+PINS = "".join(f"img{i}:\n  tag: '1.{i}'\n" for i in range(12))
+
+
+def _pins(root, text=PINS):
+    (root / "versions.yaml").write_text(text)
+    git(root, "-c", "user.name=t", "-c", "user.email=t@x", "commit", "-qam", "pins")
+
+
+def test_uncommitted_pins_elsewhere_in_the_file_are_kept(client, checkout, dispatcher):
+    """An Update button's pin, left uncommitted, no longer stops an agent's diff
+    to other lines of versions.yaml: the commit holds only the agent's change and
+    the pin stays uncommitted on top."""
+    _pins(checkout)
+    dispatcher["patch"] = diff_of(checkout, lambda r: (r / "versions.yaml").write_text(
+        PINS.replace("'1.10'", "'2.0'")))
+    (checkout / "versions.yaml").write_text(PINS.replace("'1.0'", "'1.0.1'"))  # the Update button's pin
+    sha = hashlib.sha256(dispatcher["patch"].encode()).hexdigest()
+
+    got = client.get("/api/agents/sessions/abcdef012345/apply").json()
+    assert got["canApply"], got["problems"]
+    ok = post(client, "/api/agents/sessions/abcdef012345/apply", {"sha256": sha})
+    assert ok.status_code == 200, ok.text
+
+    on_disk = (checkout / "versions.yaml").read_text()
+    assert "'2.0'" in on_disk and "'1.0.1'" in on_disk
+    committed = git(checkout, "show", "HEAD:versions.yaml")
+    assert "'2.0'" in committed and "'1.0.1'" not in committed
+    assert git(checkout, "diff", "--cached") == ""  # nothing left staged
+    assert git(checkout, "diff", "--name-only") == "versions.yaml\n"  # the pin, still uncommitted
+    assert git(checkout, "show", "--stat", "--format=", "HEAD").count("|") == 1
+
+
+def test_overlapping_uncommitted_edits_stop_it(client, checkout, dispatcher):
+    _pins(checkout)
+    dispatcher["patch"] = diff_of(checkout, lambda r: (r / "versions.yaml").write_text(
+        PINS.replace("'1.5'", "'2.0'")))
+    pinned = PINS.replace("'1.5'", "'1.5.1'")
+    (checkout / "versions.yaml").write_text(pinned)
+    head = git(checkout, "rev-parse", "HEAD")
+    got = client.get("/api/agents/sessions/abcdef012345/apply").json()
+    assert not got["canApply"] and "overlaps uncommitted edits on the server in versions.yaml" in got["problems"][0]
+    sha = hashlib.sha256(dispatcher["patch"].encode()).hexdigest()
+    assert post(client, "/api/agents/sessions/abcdef012345/apply", {"sha256": sha}).status_code == 409
+    assert (checkout / "versions.yaml").read_text() == pinned and git(checkout, "rev-parse", "HEAD") == head
+
+
+def test_a_file_that_moved_on_stops_it(client, checkout, dispatcher):
+    dispatcher["patch"] = diff_of(checkout, lambda r: (r / "docs" / "a.md").write_text("two\n"))
+    (checkout / "docs" / "a.md").write_text("committed on the server\n")
+    git(checkout, "-c", "user.name=t", "-c", "user.email=t@x", "commit", "-qam", "moved")
+    got = client.get("/api/agents/sessions/abcdef012345/apply").json()
+    assert not got["canApply"] and "doesn't apply to the server's last commit" in got["problems"][0]
+
+
+def test_staged_changes_stop_it(client, checkout, dispatcher):
+    dispatcher["patch"] = diff_of(checkout, lambda r: (r / "docs" / "a.md").write_text("one\ntwo\n"))
+    (checkout / "docs" / "a.md").write_text("zero\none\n")
+    git(checkout, "add", "docs/a.md")
+    got = client.get("/api/agents/sessions/abcdef012345/apply").json()
+    assert not got["canApply"] and "staged changes" in got["problems"][0]
+
+
+def test_a_versions_file_with_a_key_twice_is_undone(client, checkout, dispatcher):
+    """Two edits that don't overlap can still add the same image twice."""
+    _pins(checkout)
+    dispatcher["patch"] = diff_of(checkout, lambda r: (r / "versions.yaml").write_text(
+        PINS + "new:\n  tag: '1'\n"))
+    pinned = "new:\n  tag: '1'\n" + PINS
+    (checkout / "versions.yaml").write_text(pinned)
+    head = git(checkout, "rev-parse", "HEAD")
+    sha = hashlib.sha256(dispatcher["patch"].encode()).hexdigest()
+    got = post(client, "/api/agents/sessions/abcdef012345/apply", {"sha256": sha})
+    assert got.status_code == 409 and "doesn't read as YAML" in got.json()["detail"] and "undone" in got.json()["detail"]
+    assert (checkout / "versions.yaml").read_text() == pinned
+    assert git(checkout, "rev-parse", "HEAD") == head and git(checkout, "diff", "--cached") == ""
+
+
+def test_a_pin_check_it_breaks_is_undone(client, checkout, dispatcher):
+    """pin check passed before, fails after: put everything back."""
+    pin = checkout / "pin"
+    pin.write_text("#!/bin/sh\ngrep -q broken docs/a.md && { echo 'error: docs disagree'; exit 1; }; exit 0\n")
+    pin.chmod(0o755)
+    git(checkout, "add", "pin")
+    git(checkout, "-c", "user.name=t", "-c", "user.email=t@x", "commit", "-qm", "pin")
+    dispatcher["patch"] = diff_of(checkout, lambda r: (r / "docs" / "a.md").write_text("broken\n"))
+    head = git(checkout, "rev-parse", "HEAD")
+    sha = hashlib.sha256(dispatcher["patch"].encode()).hexdigest()
+    got = post(client, "/api/agents/sessions/abcdef012345/apply", {"sha256": sha})
+    assert got.status_code == 409 and "pin check fails afterwards" in got.json()["detail"], got.text
+    assert (checkout / "docs" / "a.md").read_text() == "one\n"
+    assert git(checkout, "rev-parse", "HEAD") == head and git(checkout, "status", "--porcelain") == ""
+
+
+def test_local_edits_on_those_lines_stop_it(client, checkout, dispatcher):
     dispatcher["patch"] = diff_of(checkout, lambda r: (r / "docs" / "a.md").write_text("two\n"))
     (checkout / "docs" / "a.md").write_text("edited on the server\n")
     got = client.get("/api/agents/sessions/abcdef012345/apply").json()
-    assert not got["canApply"] and "doesn't apply" in got["problems"][0]
+    assert not got["canApply"] and "overlaps uncommitted edits" in got["problems"][0]
     sha = hashlib.sha256(dispatcher["patch"].encode()).hexdigest()
     assert post(client, "/api/agents/sessions/abcdef012345/apply", {"sha256": sha}).status_code == 409
     assert (checkout / "docs" / "a.md").read_text() == "edited on the server\n"
