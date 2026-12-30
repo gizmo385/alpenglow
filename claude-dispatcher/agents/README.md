@@ -357,6 +357,11 @@ which will come with the GitHub broker.
 If the download fails, the run fails with the reason rather than running
 without the repo.
 
+A session agent's conversation keeps its first turn's copy (with its own
+changes) from turn to turn. It gets a newer one after its pull request is
+merged, or when someone clicks **Update copy** on the run page, with its
+changes merged onto it (README, "Updating a conversation's repo copy").
+
 ## Egress gateway broker
 
 The optional [egress broker](../../egress-gateway/README.md#optional-dispatcher-broker)

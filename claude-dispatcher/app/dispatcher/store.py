@@ -160,6 +160,10 @@ CREATE INDEX IF NOT EXISTS session_events_session ON session_events (session_id,
 -- Whether history.py has worked out the per-turn diffs and events of a
 -- session from before they were recorded (new sessions don't need it).
 ALTER TABLE sessions ADD COLUMN IF NOT EXISTS history_done BOOLEAN NOT NULL DEFAULT FALSE;
+-- Someone asked for a newer repo copy (the run page's Update): the next run
+-- swaps it in, keeping the conversation's changes, and clears the mark.
+ALTER TABLE sessions ADD COLUMN IF NOT EXISTS refresh_mark BOOLEAN NOT NULL DEFAULT FALSE;
+ALTER TABLE sessions ADD COLUMN IF NOT EXISTS refresh_by TEXT;
 -- Proving stacks (brokers/proving_log.py), written by the brokers: the files
 -- of every up, so a stack's code outlives the stack; what was done to each
 -- stack and by whom; and expiries someone moved later (+7 days).
@@ -334,6 +338,8 @@ class Session:
     applied_at: dt.datetime | None = None
     history_done: bool = True
     provider: str = "anthropic"
+    refresh_mark: bool = False
+    refresh_by: str | None = None
 
     def to_json(self) -> dict:
         d = {k: _iso(v) for k, v in asdict(self).items()}
@@ -344,7 +350,8 @@ class Session:
 @dataclass(frozen=True)
 class SessionEvent:
     """Something that happened to a session's changes after one of its runs
-    (``after_run``): pr-opened, pr-updated, pr-merged, pr-closed, applied."""
+    (``after_run``): pr-opened, pr-updated, pr-merged, pr-closed, applied, or
+    repo-updated (its repo copy was swapped for a newer one, ``commit``)."""
 
     kind: str
     after_run: str | None
@@ -359,7 +366,7 @@ class SessionEvent:
         return {k: _iso(v) for k, v in asdict(self).items()}
 
 
-EVENT_KINDS = ("pr-opened", "pr-updated", "pr-merged", "pr-closed", "applied")
+EVENT_KINDS = ("pr-opened", "pr-updated", "pr-merged", "pr-closed", "applied", "repo-updated")
 
 
 def _run(row: dict) -> Run:
@@ -617,6 +624,13 @@ class Store:
             "applied_at = %s WHERE id = %s",
             (sha, commit, applied_by, now(), session_id),
         )
+
+    def set_refresh(self, session_id: str, by: str | None) -> None:
+        """Someone asked for a newer repo copy: the next run gets one."""
+        self._execute("UPDATE sessions SET refresh_mark = TRUE, refresh_by = %s WHERE id = %s", (by, session_id))
+
+    def refresh_done(self, session_id: str) -> None:
+        self._execute("UPDATE sessions SET refresh_mark = FALSE, refresh_by = NULL WHERE id = %s", (session_id,))
 
     def apply_marked(self, session_id: str) -> None:
         self._execute("UPDATE sessions SET apply_mark = FALSE WHERE id = %s", (session_id,))

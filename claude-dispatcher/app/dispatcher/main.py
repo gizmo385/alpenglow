@@ -184,6 +184,7 @@ class Dispatcher:
         # run page can show a merge before the next turn notices it:
         # {(repo, number): (monotonic time, pull_info)}.
         self._pull_cache: dict[tuple[str, int], tuple[float, dict | None]] = {}
+        self._behind_cache: dict[tuple[str, str, str], tuple[float, dict | None]] = {}
         # Runs wait here, queued, for a free slot: one global, one per profile.
         self.slots = asyncio.Semaphore(max_concurrent)
         self.profile_slots = {name: asyncio.Semaphore(p.max_concurrent) for name, p in cfg.profiles.items()}
@@ -276,25 +277,50 @@ class Dispatcher:
                         "would add, and an open pull request still carries everything.)\n\n" + prompt
                     )
                 merged = await self._pull_request_ended(sess, profile, run_id)
-                if merged:
-                    # Start the repo copy over from the branch the pull request
-                    # went into, carrying over what came after it.
+                if (merged or sess.refresh_mark) and profile.repo is not None:
+                    # Start the repo copy over from the branch it came from (the
+                    # one the pull request went into), keeping the
+                    # conversation's changes: those since the pull request if
+                    # it was merged, else all of them.
                     try:
                         snapshot = await asyncio.to_thread(repos.fetch, profile.repo)
                     except repos.RepoError as err:
                         log.warning("run %s: couldn't refresh the repo copy: %s", run_id, err)
+                        if sess.refresh_mark:
+                            prompt = (f"(Someone asked for a newer copy of the repo, but it couldn't be "
+                                      f"downloaded: {err}. /work/repo is the copy you had.)\n\n" + prompt)
                     else:
-                        io = dataclasses.replace(io, refresh_repo=True)
+                        io = dataclasses.replace(io, refresh_repo="merged" if merged else "update")
                         files = snapshot.tar
+                        before = [r for r in self.store.session_runs(session_id) if r.id != run_id]
+                        old = next((r.repo for r in reversed(before) if r.repo), None)
                         self.store.set_repo(run_id, snapshot.label)
                         refreshed = True
-                        prompt = (
-                            f"(Pull request #{sess.pr_number} was merged, so /work/repo is now a fresh copy of "
-                            f"{snapshot.label} with it in. Changes you made after that pull request are carried "
-                            "over; if /work/unapplied.patch exists they didn't apply cleanly, so apply them by "
-                            "hand and delete it. What you change from here goes in a new pull request.)\n\n"
-                            + prompt
-                        )
+                        if merged:
+                            prompt = (
+                                f"(Pull request #{sess.pr_number} was merged, so /work/repo is now a fresh copy of "
+                                f"{snapshot.label} with it in. Changes you made after that pull request are carried "
+                                "over; if /work/unapplied.patch exists they clashed with changes on GitHub, so apply "
+                                "them by hand and delete it. What you change from here goes in a new pull "
+                                "request.)\n\n" + prompt
+                            )
+                        else:
+                            prompt = (
+                                f"({sess.refresh_by or 'Someone'} asked for a newer copy of the repo, so /work/repo "
+                                f"is now {snapshot.label}"
+                                + (f" (it was {old})" if old and old != snapshot.label else "")
+                                + ". Your changes so far are merged onto it; if /work/unapplied.patch exists they "
+                                "clashed with changes on GitHub, so /work/repo has none of them: apply them by hand "
+                                "and delete it.)\n\n" + prompt
+                            )
+                            self.store.add_event(session_id, SessionEvent(
+                                kind="repo-updated", after_run=before[-1].id if before else None, at=now(),
+                                commit=snapshot.commit, by=sess.refresh_by,
+                            ))
+            if sess is not None and sess.refresh_mark:
+                # Done, or moot: a conversation without its workspace starts
+                # from a fresh copy anyway.
+                self.store.refresh_done(session_id)
             if io is not None and io.resume is not None and not refreshed:
                 # The repo copy in the workspace is the one the session's last
                 # refresh (or first run) got.
@@ -524,6 +550,49 @@ class Dispatcher:
             "since_applied": last.unapplied is not None,
             "title": (first.request or first.title or "").strip().splitlines()[0][:120] if (first.request or first.title or "").strip() else "",
         }
+
+    def request_repo_update(self, session_id: str, requested_by: str | None) -> tuple[int, str]:
+        """Give a conversation a newer repo copy at its next turn (the run
+        page's Update). Its changes so far are merged onto the new copy."""
+        sess = self.store.get_session(session_id)
+        if sess is None:
+            return 404, "no such session"
+        profile = self.cfg.profiles.get(sess.profile)
+        if profile is None or profile.repo is None:
+            return 422, "this agent has no repo copy to update"
+        if sess.refresh_mark:
+            return 200, "already asked: the next message gets a newer copy"
+        self.store.set_refresh(session_id, requested_by)
+        log.info("session %s: %s asked for a newer repo copy", session_id, requested_by or "someone")
+        return 200, "the next message gets a newer copy"
+
+    async def repo_status(self, sess: Session, runs: list[Run]) -> dict | None:
+        """The conversation's repo copy, how many commits its branch has
+        gained since (None if that can't be asked: no GitHub App, or GitHub
+        didn't answer; at most five minutes old), and whether an update is
+        waiting for the next turn."""
+        profile = self.cfg.profiles.get(sess.profile)
+        if profile is None or profile.repo is None:
+            return None
+        copy = next((r.repo for r in reversed(runs) if r.repo), None)
+        status = {"copy": copy, "behind": None, "ref": profile.repo.ref or None, "update_requested": sess.refresh_mark}
+        if not copy or "@" not in copy or self.github is None:
+            return status
+        repo, commit = copy.split("@", 1)
+        key = (repo, commit, profile.repo.ref or "")
+        cached = self._behind_cache.get(key)
+        if cached and time.monotonic() - cached[0] < 300:
+            got = cached[1]
+        else:
+            try:
+                got = await asyncio.to_thread(self.github.behind, repo, commit, profile.repo.ref or None)
+            except (GitHubError, httpx.HTTPError, KeyError, TypeError, ValueError) as err:
+                log.warning("session %s: couldn't check how far %s is behind: %s", sess.id, copy, err)
+                got = None
+            self._behind_cache[key] = (time.monotonic(), got)
+        if got:
+            status.update(behind=got["behind"], ref=got["ref"])
+        return status
 
     def record_applied(self, session_id: str, sha: str, commit: str, applied_by: str | None) -> tuple[int, str]:
         """The dashboard applied the pending patch: remember it, so the same
@@ -1403,6 +1472,8 @@ def create_app(
             "pull_requests": bool(d.github and profile and profile.repo),
             # Whether Apply to server is allowed for its agent.
             "direct_apply": bool(profile and profile.direct_apply),
+            # Its repo copy, and how far behind GitHub it is.
+            "repo": await d.repo_status(sess, runs),
         }
 
     @app.get("/sessions/{session_id}/patch")
@@ -1436,6 +1507,22 @@ def create_app(
         if code != 200:
             raise HTTPException(status_code=code, detail=why)
         return {"ok": True}
+
+    @app.post("/sessions/{session_id}/update-repo")
+    async def update_repo(session_id: str, request: Request) -> dict:
+        """Swap the conversation's repo copy for a newer one at its next turn."""
+        d = check_runs_auth(request)
+        if not SESSION_ID.fullmatch(session_id):
+            raise HTTPException(status_code=404)
+        try:
+            body = await request.json()
+        except ValueError:
+            body = {}
+        by = body.get("requested_by") if isinstance(body, dict) and isinstance(body.get("requested_by"), str) else None
+        code, why = d.request_repo_update(session_id, by)
+        if code != 200:
+            raise HTTPException(status_code=code, detail=why)
+        return {"ok": True, "detail": why}
 
     @app.post("/sessions/{session_id}/pull-request")
     async def pull_request(session_id: str, request: Request) -> dict:

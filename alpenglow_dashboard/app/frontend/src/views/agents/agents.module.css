@@ -609,3 +609,9 @@ th.num { text-align: right; }
   border-top: 1px solid var(--color-divider);
   cursor: pointer;
 }
+
+/* Under the run page's Repo row: how far behind GitHub the conversation's
+   copy is, and the button that gets it a newer one. */
+.repoStatus { flex-basis: 100%; display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; margin-top: 6px; font-size: 12px; color: var(--color-neutral-500); }
+.repoStatus :global(.btn) { padding: 4px 9px; font-size: 12px; }
+.repoBehind { color: #f5cf86; }

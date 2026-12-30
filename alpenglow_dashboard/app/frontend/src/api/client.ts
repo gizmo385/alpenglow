@@ -199,6 +199,9 @@ export const api = {
       "POST",
       text,
     ),
+  /** A newer copy of the conversation's repo at its next message. */
+  updateRepo: (session: string) =>
+    mutate<{ ok: boolean; detail: string }>(`/api/agents/sessions/${encodeURIComponent(session)}/update-repo`, "POST"),
   applyPreview: (session: string) =>
     request<ApplyPreview>(`/api/agents/sessions/${encodeURIComponent(session)}/apply`),
   applyToServer: (session: string, body: { sha256: string; message?: string; link?: string }) =>

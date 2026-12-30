@@ -135,6 +135,25 @@ class FakeGitHub:
         self.commits[sha] = {"tree": tree, "parents": parents, "message": message}
         return sha
 
+    def _ancestors(self, sha: str) -> set[str]:
+        seen, todo = set(), [sha]
+        while todo:
+            c = todo.pop()
+            if c not in seen:
+                seen.add(c)
+                todo.extend(self.commits[c]["parents"])
+        return seen
+
+    def _only(self, head: str, base: str) -> set[str]:
+        """Commits reachable from head but not from base."""
+        return self._ancestors(head) - self._ancestors(base)
+
+    def push_main(self, files: dict[str, bytes]) -> str:
+        """Someone else's commit on main."""
+        tree = {p: {"path": p, "mode": "100644", "type": "blob", "sha": self._blob(c)} for p, c in files.items()}
+        self.refs["main"] = self._commit(self._tree(tree), [self.refs["main"]], "upstream")
+        return self.refs["main"]
+
     def files_at(self, ref: str) -> dict[str, bytes]:
         tree = self.trees[self.commits[self.refs[ref]]["tree"]]
         return {p: self.blobs[e["sha"]] for p, e in tree.items()}
@@ -184,6 +203,15 @@ class FakeGitHub:
         if m == "PATCH" and path.startswith(f"{r}/git/refs/heads/"):
             self.refs[path.split("/git/refs/heads/", 1)[1]] = body["sha"]
             return httpx.Response(200, json={})
+        if m == "GET" and path.startswith(f"{r}/compare/"):
+            a, b = (self.refs.get(x, x) for x in path.split("/compare/", 1)[1].split("..."))
+            a = next(s for s in self.commits if s.startswith(a))
+            b = next(s for s in self.commits if s.startswith(b))
+            if a == b:
+                return httpx.Response(200, json={"status": "identical", "ahead_by": 0, "behind_by": 0})
+            ahead, behind = self._only(b, a), self._only(a, b)
+            status = "ahead" if not behind else "behind" if not ahead else "diverged"
+            return httpx.Response(200, json={"status": status, "ahead_by": len(ahead), "behind_by": len(behind)})
         if m == "GET" and path == r:
             return httpx.Response(200, json={"default_branch": "main"})
         if m == "POST" and path == f"{r}/pulls":
@@ -237,3 +265,28 @@ def test_refuses_when_theres_nothing_to_do_or_no_access():
     for bad in ("main", "claude/../main", "refs/heads/main", "claude/"):
         with pytest.raises(GitHubError, match="only claude/ branches"):
             fake_app(gh).open_or_update("gizmo385/alpenglow", gh.base[:12], bad, unchanged, "t", "body")
+
+
+def test_a_repo_copy_updated_since_the_branch_was_made_is_merged_in():
+    """After the repo copy was updated to a newer main, the next update to
+    the pull request has that commit as a second parent, so the pull request
+    shows only the conversation's changes."""
+    gh = FakeGitHub()
+    app = fake_app(gh)
+    first = tgz({"work/repo/a.py": b"new\n", "work/repo/keep.txt": b"keep\n"})
+    pr = app.open_or_update("gizmo385/alpenglow", gh.base[:12], "claude/assistant-abc", first, "Fix a", "body")
+    assert app.behind("gizmo385/alpenglow", gh.base) == {"behind": 0, "ref": "main"}
+
+    newer = gh.push_main({"a.py": b"old\n", "keep.txt": b"keep\n", "upstream.md": b"theirs\n"})
+    assert app.behind("gizmo385/alpenglow", gh.base) == {"behind": 1, "ref": "main"}
+    updated = tgz({"work/repo/a.py": b"newer\n", "work/repo/keep.txt": b"keep\n", "work/repo/upstream.md": b"theirs\n"})
+    again = app.open_or_update("gizmo385/alpenglow", newer, "claude/assistant-abc", updated, "Fix a", "body",
+                               existing=pr.number)
+    assert gh.commits[again.commit]["parents"] == [pr.commit, newer]
+    assert gh.files_at("claude/assistant-abc") == {"a.py": b"newer\n", "keep.txt": b"keep\n", "upstream.md": b"theirs\n"}
+
+    # From then on the branch has main in it: plain commits again.
+    last = tgz({"work/repo/a.py": b"newest\n", "work/repo/keep.txt": b"keep\n", "work/repo/upstream.md": b"theirs\n"})
+    third = app.open_or_update("gizmo385/alpenglow", newer, "claude/assistant-abc", last, "Fix a", "body",
+                               existing=pr.number)
+    assert gh.commits[third.commit]["parents"] == [again.commit]

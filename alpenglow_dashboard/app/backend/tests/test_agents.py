@@ -200,6 +200,15 @@ def test_answering_a_permission_passes_through(client, live):
                        json={"kind": "site", "subject": "a.b", "answer": "allow"}, headers=headers).status_code == 404
 
 
+def test_asking_for_a_newer_repo_copy_passes_through(client, live):
+    headers = csrf(client)
+    resp = client.post("/api/agents/sessions/5e55a1b2c3d4/update-repo", json={}, headers=headers)
+    assert resp.status_code == 200
+    assert live[-1] == ("POST", "/sessions/5e55a1b2c3d4/update-repo", {"requested_by": "dev@localhost"})
+    assert client.post("/api/agents/sessions/5e55a1b2c3d4/update-repo", json={}).status_code == 403
+    assert client.post("/api/agents/sessions/nope/update-repo", json={}, headers=headers).status_code == 404
+
+
 def test_opening_a_pull_request_passes_through(client, live):
     headers = csrf(client)
     resp = client.post("/api/agents/sessions/5e55a1b2c3d4/pull-request", json={}, headers=headers)

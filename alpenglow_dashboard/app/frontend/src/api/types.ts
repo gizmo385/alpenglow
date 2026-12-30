@@ -616,9 +616,10 @@ export interface SiteHold extends Omit<PermissionRequest, "kind" | "subject"> {
 }
 
 /** Something that happened to a session's changes between turns: a pull
- *  request opened, updated, merged or closed, or a commit to the server. */
+ *  request opened, updated, merged or closed, a commit to the server, or its
+ *  repo copy swapped for a newer one (`commit` is the new copy's). */
 export interface SessionEvent {
-  kind: "pr-opened" | "pr-updated" | "pr-merged" | "pr-closed" | "applied";
+  kind: "pr-opened" | "pr-updated" | "pr-merged" | "pr-closed" | "applied" | "repo-updated";
   /** The turn it came after. */
   afterRun: string;
   number?: number;
@@ -678,6 +679,10 @@ export interface AgentSession {
   /** What became of its changes, oldest first. */
   events?: SessionEvent[];
   since?: SessionSince | null;
+  /** Its repo copy ("owner/repo@commit"), how many commits its branch has
+   *  gained since (null: unknown), and whether a newer copy is waiting for
+   *  the next message. Absent for an agent without a repo. */
+  repo?: { copy: string | null; behind: number | null; ref: string | null; updateRequested: boolean } | null;
 }
 
 /** What Apply to server would put on the server's checkout. */

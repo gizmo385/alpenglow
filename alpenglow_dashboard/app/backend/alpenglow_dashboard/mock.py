@@ -938,6 +938,14 @@ def open_pull_request() -> dict:
     return {**_MOCK_PR, "created": created}
 
 
+_MOCK_REPO_UPDATE: dict = {"asked": False}
+
+
+def update_repo() -> dict:
+    _MOCK_REPO_UPDATE["asked"] = True
+    return {"ok": True, "detail": "the next message gets a newer copy"}
+
+
 def block_site(host: str) -> None:
     _MOCK_APPROVED[:] = [s for s in _MOCK_APPROVED if s["host"] != host]
     if not any(s["host"] == host for s in _MOCK_KEPT_BLOCKED):
@@ -1159,7 +1167,9 @@ def agent_run(run_id: str) -> dict | None:
                              "turnChanges": _MOCK_TURN_CHANGES.get(r[0], "")} for r in mine],
                    "sites": list(_MOCK_APPROVED), "blockedSites": list(_MOCK_KEPT_BLOCKED), "approvals": True, "pullRequests": True,
                    "actions": _mock_actions(),
-                   "directApply": True}
+                   "directApply": True,
+                   "repo": {"copy": _mock_run(mine[-1], False).get("repo"), "behind": 4, "ref": "main",
+                            "updateRequested": _MOCK_REPO_UPDATE["asked"]}}
         session["session"].update(prNumber=_MOCK_PR.get("number"), prUrl=_MOCK_PR.get("url"))
         events, since, fields = _mock_session_history()
         session["session"].update(fields)

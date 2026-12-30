@@ -675,12 +675,32 @@ title and description alone.
 
 Once that pull request is merged, the conversation's next turn starts the
 repo copy over: the dispatcher sees the merge on GitHub, sends a fresh
-snapshot of the repo, and the job swaps it in and re-applies whatever
-changed after the pull request was last opened or updated (a patch that
-won't apply is left in `/work/unapplied.patch` for the agent). The diff then
+snapshot of the repo, and the job swaps it in, keeping whatever changed after
+the pull request was last opened or updated. The diff then
 shows only the new work, and the next pull request is a new one on
 `claude/<agent>-<session>-2`. A pull request closed without merging also
-makes the next one new, but the repo copy stays as it is. It goes through a GitHub App whose key only the dispatcher can read
+makes the next one new, but the repo copy stays as it is.
+
+### Updating a conversation's repo copy
+
+Otherwise a conversation keeps the copy its first turn got, however long it
+goes on, so it falls behind `main`. The run page's Repo row says by how many
+commits (asked of GitHub through the App, at most every five minutes; without
+the App it just says when it was copied), and **Update copy** there
+(`POST /sessions/<id>/update-repo`) gives the next message a fresh snapshot.
+The job keeps every change the conversation made: it's a three-way merge
+(`git merge-tree`) of those changes and what changed on GitHub since, so a
+fix that's on `main` now merges cleanly rather than applying twice. If they
+clash, the copy is the plain new snapshot, the changes are left in
+`/work/unapplied.patch`, and the agent is told to apply them by hand (the
+same goes for a merged pull request's later changes). The agent is told which
+commit it moved from and to, and the conversation shows the update between
+its turns. An apply to the server's checkout starts over with it, like after
+a merge. An open pull request stays open: its next update is a merge commit
+with the new base as a parent, so the pull request still shows only the
+conversation's changes.
+
+It goes through a GitHub App whose key only the dispatcher can read
 (`app/dispatcher/github_app.py`), with a token for that one repo and only
 contents and pull requests. No job ever gets the key or a token.
 

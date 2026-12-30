@@ -205,6 +205,14 @@ class GitHubApp:
         pr = self._call("GET", f"/repos/{repo}/pulls/{number}", self.repo_token(repo), ok404=True)
         return _pull_info(pr) if pr is not None else None
 
+    def behind(self, repo: str, commit: str, ref: str | None = None) -> dict:
+        """How far ``commit`` (a repo copy's) is behind ``ref`` (the default
+        branch when None): how many commits it's missing, and that branch."""
+        token = self.repo_token(repo)
+        ref = ref or self._call("GET", f"/repos/{repo}", token)["default_branch"]
+        got = self._call("GET", f"/repos/{repo}/compare/{commit}...{ref}?per_page=1", token)
+        return {"behind": int(got.get("ahead_by") or 0), "ref": ref}
+
     def pulls_for_branch(self, repo: str, branch: str) -> list[dict]:
         """Every pull request from ``branch`` (any state), each with its
         number, url, when it was opened, its state as in pull_info, and when
@@ -258,13 +266,21 @@ class GitHubApp:
 
         ref = self._call("GET", f"/repos/{repo}/git/ref/heads/{branch}", token, ok404=True)
         parent = ref["object"]["sha"] if ref else base_sha
+        parents = [parent]
         if ref:
             head = self._call("GET", f"/repos/{repo}/git/commits/{parent}", token)
             if head["tree"]["sha"] == new_tree["sha"]:
                 raise GitHubError("the pull request already has these changes")
+            # The repo copy was updated to a newer commit since the branch was
+            # made: make that commit a parent too (a merge), so the pull
+            # request shows only the conversation's changes, not what came
+            # into the base branch meanwhile.
+            since = self._call("GET", f"/repos/{repo}/compare/{base_sha}...{parent}?per_page=1", token)
+            if since.get("status") not in ("ahead", "identical"):
+                parents.append(base_sha)
         message = title if ref is None else f"{title} (update)"
         new_commit = self._call("POST", f"/repos/{repo}/git/commits", token, {
-            "message": message, "tree": new_tree["sha"], "parents": [parent],
+            "message": message, "tree": new_tree["sha"], "parents": parents,
         })
         if ref is None:
             self._call("POST", f"/repos/{repo}/git/refs", token, {"ref": f"refs/heads/{branch}", "sha": new_commit["sha"]})
