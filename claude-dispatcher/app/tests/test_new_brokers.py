@@ -360,3 +360,61 @@ def test_the_dispatcher_starts_a_run_for_an_agent(monkeypatch):
     assert run.request.startswith("(Started by the ops agent, from its run abcdefabcdef, once chris (dashboard) "
                                   "allowed this request.)")
     assert "Raise immich's mem_limit." in r.prompts[0]
+
+
+# ── repo ────────────────────────────────────────────────────────────────────
+
+
+def test_request_update_asks_the_dispatcher_for_this_run():
+    from dispatcher.brokers import proving, repo
+
+    seen = []
+
+    def fake(request: httpx.Request):
+        if request.headers.get("x-brokers-key") != tokens.brokers_key(SECRET):
+            return httpx.Response(401)
+        seen.append((request.url.path, json.loads(request.content)))
+        return httpx.Response(200, json={"ok": True, "detail": "Update requested for the next turn."})
+
+    d = agents.Dispatcher("http://claude-dispatcher:8080", SECRET, transport=httpx.MockTransport(fake))
+    [tool] = repo.tools(server.Tool, server.ToolError, connect=lambda: d)
+    me = Profile(name="assistant", sessions=True, brokers=Brokers(repo=ToolGrant(("request_update",))))
+    token = proving.CURRENT_RUN.set("abcdefabcdef")
+    try:
+        assert tool.run(me, {}) == "Update requested for the next turn."
+        with pytest.raises(server.ToolError, match="may not use the repo broker"):
+            tool.run(Profile(name="other"), {})
+    finally:
+        proving.CURRENT_RUN.reset(token)
+    assert seen == [("/brokers/repo-update", {"by_agent": "assistant", "by_run": "abcdefabcdef"})]
+
+
+def test_the_dispatcher_marks_the_runs_conversation_for_an_update(tmp_path, monkeypatch):
+    import asyncio
+
+    from test_dispatcher import make
+
+    from dispatcher import repos
+    from dispatcher.jobs import JobResult
+    from dispatcher.main import create_app
+    from dispatcher.sessions import SessionFiles
+
+    monkeypatch.setattr(repos, "fetch", lambda spec: repos.Snapshot("gizmo385/alpenglow", "a" * 40, b"T", 1))
+    d, _, r = make(manual=True, sessions=True, repo=config.RepoInput(repo="gizmo385/alpenglow"),
+                   brokers=Brokers(repo=ToolGrant(("request_update",))))
+    d.sessions = SessionFiles(tmp_path / "sessions")
+    run, _, _ = d.accept_manual("test", "hi", "chris")
+    r.result = JobResult("Hi.", False, 1, 0.01, session_id="c1", state=b"WS")
+    asyncio.run(d.handle_manual(run, "hi"))
+    d.cfg.profiles["plain"] = Profile(name="plain", sessions=True)
+    key = {"x-brokers-key": tokens.brokers_key(SECRET)}
+    body = {"by_agent": "test", "by_run": run.id}
+    with TestClient(create_app(d, "webhook", broker_secret=SECRET)) as client:
+        assert client.post("/brokers/repo-update", json=body).status_code == 401
+        assert client.post("/brokers/repo-update", json={**body, "by_agent": "plain"}, headers=key).status_code == 403
+        assert client.post("/brokers/repo-update", json={**body, "by_run": "000000000000"}, headers=key).status_code == 404
+        assert client.post("/brokers/repo-update", json={"by_agent": "test"}, headers=key).status_code == 422
+        resp = client.post("/brokers/repo-update", json=body, headers=key)
+        assert resp.status_code == 200 and resp.json()["detail"] == "Update requested for the next turn."
+    sess = d.store.get_session(run.session_id)
+    assert sess.refresh_mark and sess.refresh_by == "the test agent"

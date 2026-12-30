@@ -277,6 +277,10 @@ class Dispatcher:
                         "would add, and an open pull request still carries everything.)\n\n" + prompt
                     )
                 merged = await self._pull_request_ended(sess, profile, run_id)
+                status = await self.repo_status(sess, self.store.session_runs(session_id)) if profile.repo else None
+                behind = (status or {}).get("behind") or 0
+                if behind and profile.repo.auto_update and not sess.refresh_mark:
+                    sess = dataclasses.replace(sess, refresh_mark=True, refresh_by="auto_update")
                 if (merged or sess.refresh_mark) and profile.repo is not None:
                     # Start the repo copy over from the branch it came from (the
                     # one the pull request went into), keeping the
@@ -287,8 +291,8 @@ class Dispatcher:
                     except repos.RepoError as err:
                         log.warning("run %s: couldn't refresh the repo copy: %s", run_id, err)
                         if sess.refresh_mark:
-                            prompt = (f"(Someone asked for a newer copy of the repo, but it couldn't be "
-                                      f"downloaded: {err}. /work/repo is the copy you had.)\n\n" + prompt)
+                            prompt = (f"(A newer copy of the repo couldn't be downloaded: {err}. /work/repo is the "
+                                      "copy you had.)\n\n" + prompt)
                     else:
                         io = dataclasses.replace(io, refresh_repo="merged" if merged else "update")
                         files = snapshot.tar
@@ -305,8 +309,10 @@ class Dispatcher:
                                 "request.)\n\n" + prompt
                             )
                         else:
+                            why = ("Your copy of the repo was behind GitHub" if sess.refresh_by == "auto_update"
+                                   else f"{sess.refresh_by or 'Someone'} asked for a newer copy of the repo")
                             prompt = (
-                                f"({sess.refresh_by or 'Someone'} asked for a newer copy of the repo, so /work/repo "
+                                f"({why}, so /work/repo "
                                 f"is now {snapshot.label}"
                                 + (f" (it was {old})" if old and old != snapshot.label else "")
                                 + ". Your changes so far are merged onto it; if /work/unapplied.patch exists they "
@@ -315,8 +321,12 @@ class Dispatcher:
                             )
                             self.store.add_event(session_id, SessionEvent(
                                 kind="repo-updated", after_run=before[-1].id if before else None, at=now(),
-                                commit=snapshot.commit, by=sess.refresh_by,
+                                commit=snapshot.commit,
+                                by=None if sess.refresh_by == "auto_update" else sess.refresh_by,
                             ))
+                if not refreshed and behind:
+                    prompt = (f"(Your copy of the repo, {status['copy']}, is {behind} commit"
+                              f"{'' if behind == 1 else 's'} behind {status['ref']} on GitHub.)\n\n" + prompt)
             if sess is not None and sess.refresh_mark:
                 # Done, or moot: a conversation without its workspace starts
                 # from a fresh copy anyway.
@@ -956,7 +966,8 @@ def agent_json(profile: Profile, registry_names: tuple[str, ...] | None = None) 
         "approve": list(profile.brokers.gated),
         "inputs": {
             "repo": (
-                {"name": profile.repo.repo, "ref": profile.repo.ref or None, "paths": list(profile.repo.paths)}
+                {"name": profile.repo.repo, "ref": profile.repo.ref or None, "paths": list(profile.repo.paths),
+                 "auto_update": profile.repo.auto_update}
                 if profile.repo
                 else None
             )
@@ -1411,6 +1422,37 @@ def create_app(
         state["tasks"].add(task)
         task.add_done_callback(state["tasks"].discard)
         return {"id": run.id, "session": run.session_id}
+
+    @app.post("/brokers/repo-update")
+    async def repo_update_for_an_agent(request: Request) -> dict:
+        """An agent asked for a newer repo copy (request_update,
+        brokers/repo.py). Only the brokers hold the key. The run must be the
+        agent's, in a conversation, and its grant must allow it."""
+        d: Dispatcher = state["dispatcher"]
+        secret = state["broker_secret"] or os.environ.get("BROKER_SECRET", "")
+        if not secret:
+            raise HTTPException(status_code=404)
+        given = request.headers.get("x-brokers-key", "")
+        if not hmac.compare_digest(broker_tokens.brokers_key(secret).encode(), given.encode(errors="replace")):
+            raise HTTPException(status_code=401)
+        try:
+            body = await request.json()
+        except ValueError:
+            raise HTTPException(status_code=400, detail="expected JSON") from None
+        if not isinstance(body, dict) or not all(isinstance(body.get(k), str) and body[k] for k in ("by_agent", "by_run")):
+            raise HTTPException(status_code=422, detail="expected {by_agent, by_run}")
+        asking = d.cfg.profiles.get(body["by_agent"])
+        if asking is None or not asking.brokers.allows("repo", "request_update"):
+            raise HTTPException(status_code=403, detail=f"{body['by_agent']} may not ask for a newer copy")
+        run = d.store.get(body["by_run"])
+        if run is None or run.profile != asking.name:
+            raise HTTPException(status_code=404, detail="no such run")
+        if not run.session_id:
+            raise HTTPException(status_code=409, detail="this run isn't part of a conversation, so it has no next turn")
+        code, why = d.request_repo_update(run.session_id, f"the {asking.name} agent")
+        if code != 200:
+            raise HTTPException(status_code=code, detail=why)
+        return {"ok": True, "detail": "Update requested for the next turn."}
 
     @app.post("/route")
     async def route(request: Request) -> dict:

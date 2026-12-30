@@ -700,6 +700,12 @@ a merge. An open pull request stays open: its next update is a merge commit
 with the new base as a parent, so the pull request still shows only the
 conversation's changes.
 
+Each turn is told how many commits behind its copy is. An agent granted the
+`repo` broker can ask for an update itself (`request_update`, through
+`POST /brokers/repo-update`, which only the brokers can call), and
+`inputs.repo.auto_update: true` updates the copy at every turn that starts
+behind (agents/README.md).
+
 It goes through a GitHub App whose key only the dispatcher can read
 (`app/dispatcher/github_app.py`), with a token for that one repo and only
 contents and pull requests. No job ever gets the key or a token.

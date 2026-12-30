@@ -64,7 +64,7 @@ WRITE_TOOLS = {b.name: b.write_tools for b in NATIVE_BY_NAME.values() if b.write
 SENSITIVE_TOOLS = {b.name: b.sensitive_tools for b in NATIVE_BY_NAME.values() if b.sensitive_tools}
 # Tools that make a service send requests where the agent says.
 OUTBOUND_TOOLS = {b.name: b.outbound_tools for b in NATIVE_BY_NAME.values() if b.outbound_tools}
-REPO_KEYS = {"name", "ref", "paths"}
+REPO_KEYS = {"name", "ref", "paths", "auto_update"}
 ROUTING_KEYS = {"when", "examples"}
 ROUTING_MAX_EXAMPLES = 20
 ROUTING_MAX_CHARS = 800
@@ -82,6 +82,9 @@ class RepoInput:
     repo: str  # owner/name
     ref: str = ""  # branch, tag or commit; empty = the default branch
     paths: tuple[str, ...] = ()  # folders to copy; empty = all of it
+    # A conversation's copy is updated at any turn that starts behind its
+    # branch, rather than only when someone asks (sessions only).
+    auto_update: bool = False
 
 
 @dataclass(frozen=True)
@@ -413,7 +416,8 @@ def _repo_input(inputs: dict) -> RepoInput | None:
         if not p.strip("/") or clean == "." or clean.startswith("..") or clean.startswith("/"):
             raise ValueError(f"inputs.repo.paths: {p!r} isn't a folder inside the repo")
         paths.append(clean)
-    return RepoInput(repo=name, ref=ref, paths=tuple(paths))
+    auto_update = _bool(raw.get("auto_update", False), "inputs.repo.auto_update")
+    return RepoInput(repo=name, ref=ref, paths=tuple(paths), auto_update=auto_update)
 
 
 def _int(v, where: str, low: int, high: int) -> int:

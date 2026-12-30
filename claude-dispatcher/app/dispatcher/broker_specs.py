@@ -204,6 +204,14 @@ NATIVE: tuple[BrokerSpec, ...] = (
                      "comment:write", "move_task:write", "label:write"),
         scope="projects", keys=frozenset({"projects"}),
     ),
+    BrokerSpec(
+        name="repo", title="Repo copy", description="Ask for a newer copy of the repo at the next turn",
+        instructions="Your copy of the repo in /work/repo stays as it was when this conversation started (or was "
+                     "last updated), so it falls behind GitHub. `request_update` asks for a newer copy, which "
+                     "arrives at the start of the next turn with your changes so far merged onto it. It can't "
+                     "change the copy during this turn.",
+        tools=_tools("request_update"),
+    ),
 )
 
 

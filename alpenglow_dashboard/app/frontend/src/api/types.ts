@@ -786,7 +786,7 @@ export interface AgentInfo {
   /** Every broker tool that waits for a person on each call, as "broker.tool". */
   approve?: string[];
   /** A repo copied into /work/repo for each run. */
-  inputs?: { repo: { name: string; ref: string | null; paths: string[] } | null };
+  inputs?: { repo: { name: string; ref: string | null; paths: string[]; autoUpdate?: boolean } | null };
   limits: {
     maxTurns: number;
     timeoutMinutes: number;

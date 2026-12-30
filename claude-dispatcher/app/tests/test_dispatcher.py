@@ -1919,9 +1919,10 @@ def test_asking_for_a_newer_repo_copy(tmp_path, monkeypatch):
     event = d.store.session_events(run.session_id)[-1]
     assert (event.kind, event.commit, event.by, event.after_run) == ("repo-updated", "b" * 40, "chris", run.id)
 
-    # Only once: the turn after keeps that copy.
+    # Only once: the turn after keeps that copy, and is told how far behind it is.
     later = reply("one more")
     assert not r.sessions[-1].refresh_repo and d.store.get(later.id).repo.endswith("b" * 12)
+    assert f"Your copy of the repo, gizmo385/alpenglow@{'b' * 12}, is 3 commits behind main" in r.prompts[-1]
 
     # A download that fails leaves the copy as it was, says so, and isn't retried.
     d.request_repo_update(run.session_id, "chris")
@@ -1940,6 +1941,40 @@ def test_asking_for_a_newer_repo_copy(tmp_path, monkeypatch):
     plain, _, _ = d2.accept_manual("test", "hi", "chris")
     asyncio.run(d2.handle_manual(plain, "hi"))
     assert d2.request_repo_update(plain.session_id, "chris")[0] == 422
+
+
+def test_auto_update_swaps_in_a_newer_copy_whenever_its_behind(tmp_path, monkeypatch):
+    from dispatcher.sessions import SessionFiles
+
+    snaps = [repos.Snapshot(repo="gizmo385/alpenglow", commit="a" * 40, tar=b"OLD", files=1)]
+    monkeypatch.setattr(repos, "fetch", lambda spec: snaps[-1])
+    d, _, r = make(manual=True, sessions=True, repo=config.RepoInput(repo="gizmo385/alpenglow", auto_update=True))
+    d.sessions, d.github = SessionFiles(tmp_path / "sessions"), FakeGitHubApp()
+    run, _, _ = d.accept_manual("test", "hi", "chris")
+    r.result = JobResult("Hi.", False, 1, 0.01, session_id="c1", state=b"WS")
+    asyncio.run(d.handle_manual(run, "hi"))
+    snaps.append(repos.Snapshot(repo="gizmo385/alpenglow", commit="b" * 40, tar=b"NEW", files=1))
+    nxt, _, _ = d.accept_manual("test", "more", "chris", run.session_id)
+    asyncio.run(d.handle_manual(nxt, "more"))
+    assert r.sessions[-1].refresh_repo == "update" and r.files[-1] == b"NEW"
+    assert r.prompts[-1].startswith("(Your copy of the repo was behind GitHub, so /work/repo is now")
+    assert d.store.session_events(run.session_id)[-1].by is None
+    # Up to date: nothing to do.
+    d.github.behind = lambda repo, commit, ref=None: {"behind": 0, "ref": "main"}
+    d._behind_cache.clear()
+    last, _, _ = d.accept_manual("test", "again", "chris", run.session_id)
+    asyncio.run(d.handle_manual(last, "again"))
+    assert not r.sessions[-1].refresh_repo and "behind" not in r.prompts[-1]
+
+
+def test_auto_update_in_agent_yaml(tmp_path):
+    folder = tmp_path / "a"
+    folder.mkdir()
+    (folder / "agent.yaml").write_text("inputs: {repo: {name: gizmo385/alpenglow, auto_update: true}}\n")
+    assert config.load_agent(folder, {})[0].repo.auto_update
+    (folder / "agent.yaml").write_text("inputs: {repo: {name: gizmo385/alpenglow, auto_update: yes please}}\n")
+    with pytest.raises(TypeError, match="auto_update"):
+        config.load_agent(folder, {})
 
 
 def _session_wrapper(tmp_path):
