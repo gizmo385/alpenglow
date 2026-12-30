@@ -1,6 +1,6 @@
 services:
   youtube_rss_manager:
-    image: ghcr.io/gizmo385/youtube-rss-manager:sha-087d4db@sha256:bc009b242894df8fd909e7d18618c7cafb2615fbb8fb738dd3b87eb0727c715c
+    image: ghcr.io/gizmo385/youtube-rss-manager:sha-2d9f675@sha256:485fffb148e98378a0925d73b0b9a01071bd1771f1c575bbb7b3dfd45adbb830
     restart: unless-stopped
     env_file: .env
     user: "994:985"
@@ -37,7 +37,7 @@ services:
       - postgres
 
   youtube_rss_downloader:
-    image: ghcr.io/gizmo385/youtube-rss-manager-downloader:sha-087d4db@sha256:c80f7e1fa2dc0076be1ebb8d83e17a7fdc067ed466a8e444ea5bb8fdf9a900c7
+    image: ghcr.io/gizmo385/youtube-rss-manager-downloader:sha-2d9f675@sha256:b25d206dc14d25b76966135b5101fdd17e57c9dd4a43d4f3cde61b72dde75e54
     restart: unless-stopped
     env_file: .env
     user: "994:985"

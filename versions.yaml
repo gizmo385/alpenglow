@@ -36,8 +36,8 @@ exclude:
 
 images:
   henrygd/beszel:
-    tag: 0.21.2
-    digest: sha256:b0be90bd4aee2993fde763032a5098ce4386fba43cfe5031ec017b8d9e8c97a2
+    tag: 0.22.0
+    digest: sha256:656c76dd6673ad5ae6455b1eb467f681145822bcaa9269bf7c6841e6241a9fe4
     group: beszel
     policy: auto-eligible
     auto:
@@ -48,8 +48,8 @@ images:
     compatibility:
       - henrygd/beszel-agent (keep it on the same version as the hub)
   henrygd/beszel-agent:
-    tag: 0.21.2-alpine
-    digest: sha256:2ea69d4c9a6690d07368d50762cf606281d96b447cdd411855c87ff4027465d9
+    tag: 0.22.0-alpine
+    digest: sha256:9664731258e15bc6f7b40d876b6326ae8dac638c028afca4575e898b9bde5bef
     group: beszel
     policy: auto-eligible
     auto:
@@ -75,8 +75,8 @@ images:
       verdict: Easy
       monitor: "Copyparty (Files)"
   freikin/dawarich:
-    tag: 1.26.4
-    digest: sha256:6c74f72f8739360f1df153febeb0b9e4151d245d618eaedbc5225d467d578742
+    tag: 1.26.6
+    digest: sha256:6e2e6211595dc6c093c89395292fc850206ad88b569bbeb85806679ff3817c18
     policy: auto-eligible
     auto:
       max_bump: minor
@@ -96,8 +96,8 @@ images:
     policy: float
     reason: Built from main with no release tags yet; pin once the repo publishes them
   ghcr.io/home-assistant/home-assistant:
-    tag: 2026.12.3
-    digest: sha256:fa89e5dd48140095bf5294949a4c8fdf5fd1bcf25bd2ef5b94638a68a140bbae
+    tag: 2026.12.4
+    digest: sha256:c3df3045f5b54ba0d889fe0f584284fb0c0feb249e2cfd93c1908e831d6cbfea
     policy: auto-eligible
     auto:
       max_bump: minor
@@ -130,8 +130,8 @@ images:
       soak: 12h
       verdict: Easy
   ghcr.io/music-assistant/server:
-    tag: 2.11.2
-    digest: sha256:07fb767987d2589d797416bd5616b72c6f7833776becfeb35bff03117c2effdb
+    tag: 2.11.3
+    digest: sha256:76c2bbd2aad8557a600a68861ab917f5cbe181daf041500a77a3e6481628744c
     policy: auto-eligible
     auto:
       max_bump: minor
@@ -148,16 +148,16 @@ images:
       verdict: Easy
       monitor: "Jellyfin (Media Server)"
   lscr.io/linuxserver/ddclient:
-    tag: v4.0.0-ls242
-    digest: sha256:6861d9894690347c8d685b96c37bda2c0da1a03663696cda7d8ef18c23f15f7d
+    tag: v4.0.0-ls243
+    digest: sha256:d88b46c004b45ee36fff5cc0e3fd48c5243bec72a26ceca99c1fb1794fe338d3
     policy: auto-eligible
     auto:
       max_bump: minor
       soak: 12h
       verdict: Easy
   mauriceboe/trek:
-    tag: 5.3.0
-    digest: sha256:f65ad939cf6edc8528b5648bd065e554b252fc23a0664494fb891ecddceccf7d
+    tag: 5.3.1
+    digest: sha256:80696f66e6df61a52632dfaac8f6b73053c6186943adb7e3d173de2af96669c7
     policy: auto-eligible
     auto:
       max_bump: minor
@@ -317,8 +317,8 @@ images:
       soak: 12h
       verdict: Easy
   twentycrm/twenty:
-    tag: v2.75.0
-    digest: sha256:9f3ee89cc9c002ac83a2d71e08dd7b2574b26ca5fed6fe197a02e665c4180653
+    tag: v2.76.0
+    digest: sha256:36ee8ef90e2a8386b6390c8f15909c438f27dcbca7c44a1c605badbd9a5d9667
     policy: auto-eligible
     auto:
       max_bump: minor
@@ -346,8 +346,8 @@ images:
       monitor: Photos
     group: immich
   ghcr.io/gizmo385/youtube-rss-manager:
-    tag: sha-087d4db
-    digest: sha256:bc009b242894df8fd909e7d18618c7cafb2615fbb8fb738dd3b87eb0727c715c
+    tag: sha-2d9f675
+    digest: sha256:485fffb148e98378a0925d73b0b9a01071bd1771f1c575bbb7b3dfd45adbb830
     policy: auto-eligible
     reason: Publishes only latest and sha-* tags; updates by following latest
     auto:
@@ -373,8 +373,8 @@ images:
       soak: 12h
       verdict: Easy
   signoz/signoz:
-    tag: v0.157.2
-    digest: sha256:9317fbd5fbb253dbba1e0d8335132165b4e6c2de9fc475a2820f3d24b4f66077
+    tag: v0.158.0
+    digest: sha256:1becf39fe9d8103765ded9cb5ef8d75de314d04339a18c740e6b7b43e57f76e0
     compatibility:
       - signoz/signoz-otel-collector (versioned separately; check the release notes for the collector version SigNoz expects)
       - signoz/ingester/ingester.yaml and signoz/clickhouse/ (config is hand-maintained since leaving Foundry)
@@ -385,16 +385,16 @@ images:
       - signoz/signoz (versioned separately)
       - signoz/ingester/ingester.yaml
   clickhouse/clickhouse-server:
-    tag: 26.12.8
-    digest: sha256:a5b738bf011047fd0ffa6f3bc404741babb3a54329dd9e908ea87e4b8034c773
+    tag: 26.12.11
+    digest: sha256:b9d66949963a8cee6384a1f2640d96b6de44db53307a69475f790efc08bdc1bb
     group: clickhouse
     reason: SigNoz's telemetry store
     compatibility:
       - The ClickHouse version SigNoz supports (SigNoz release notes and issues)
       - signoz/clickhouse/config-0-0.yaml (allow_simdjson must stay 1)
   clickhouse/clickhouse-keeper:
-    tag: 26.12.8
-    digest: sha256:970ca0b4c10de09ef93a341435bc5bd01e21707aa2615b6b50a169c42ba5e006
+    tag: 26.12.11
+    digest: sha256:1a1d9d2fae0107e1102e80a3bd98e29f65aafb6f6c98f68ff0f3c8c253eb5e7f
     group: clickhouse
     reason: Moves with clickhouse/clickhouse-server
   johly/airtrail:
@@ -415,8 +415,8 @@ images:
     policy: approve
     reason: Copied into cve-scanner's image; matches package lists against vulnerabilities
   ghcr.io/gizmo385/youtube-rss-manager-downloader:
-    tag: sha-087d4db
-    digest: sha256:c80f7e1fa2dc0076be1ebb8d83e17a7fdc067ed466a8e444ea5bb8fdf9a900c7
+    tag: sha-2d9f675
+    digest: sha256:b25d206dc14d25b76966135b5101fdd17e57c9dd4a43d4f3cde61b72dde75e54
     policy: auto-eligible
     # Same commit as the web image. Not a group (follow can't be grouped): both
     # follow latest on the same schedule, so they're due, and go out, together.

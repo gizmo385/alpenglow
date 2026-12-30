@@ -1,6 +1,6 @@
 services:
   beszel:
-    image: henrygd/beszel:0.21.2@sha256:b0be90bd4aee2993fde763032a5098ce4386fba43cfe5031ec017b8d9e8c97a2
+    image: henrygd/beszel:0.22.0@sha256:656c76dd6673ad5ae6455b1eb467f681145822bcaa9269bf7c6841e6241a9fe4
     container_name: beszel
     restart: unless-stopped
     extra_hosts:
@@ -16,7 +16,7 @@ services:
     env_file: .hub_env
 
   beszel-agent:
-    image: henrygd/beszel-agent:0.21.2-alpine@sha256:2ea69d4c9a6690d07368d50762cf606281d96b447cdd411855c87ff4027465d9
+    image: henrygd/beszel-agent:0.22.0-alpine@sha256:9664731258e15bc6f7b40d876b6326ae8dac638c028afca4575e898b9bde5bef
     container_name: beszel-agent
     restart: unless-stopped
     network_mode: host
