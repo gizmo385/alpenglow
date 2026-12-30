@@ -149,6 +149,18 @@ class StepRecorder:
         self.seq += 1
 
 
+def stale_text(status: dict) -> str:
+    """How a repo copy has fallen behind, for the agent: "is 3 commits
+    behind main on GitHub"."""
+    n = status.get("behind")
+    commits = f"{n} commit{'' if n == 1 else 's'}" if n else ""
+    if status.get("source") == "server":
+        if commits:
+            return f"is {commits} behind the server's checkout"
+        return "is behind the server's checkout, which has new uncommitted edits"
+    return f"is {commits or 'some commits'} behind {status.get('ref') or 'its branch'} on GitHub"
+
+
 def start_of_day() -> dt.datetime:
     """Midnight UTC today: daily limits count from it."""
     return dt.datetime.combine(dt.datetime.now(dt.UTC).date(), dt.time(), dt.UTC)
@@ -278,16 +290,20 @@ class Dispatcher:
                     )
                 merged = await self._pull_request_ended(sess, profile, run_id)
                 status = await self.repo_status(sess, self.store.session_runs(session_id)) if profile.repo else None
-                behind = (status or {}).get("behind") or 0
-                if behind and profile.repo.auto_update and not sess.refresh_mark:
+                stale = bool(status and status.get("changed"))
+                if stale and profile.repo.auto_update and not sess.refresh_mark:
                     sess = dataclasses.replace(sess, refresh_mark=True, refresh_by="auto_update")
                 if (merged or sess.refresh_mark) and profile.repo is not None:
                     # Start the repo copy over from the branch it came from (the
                     # one the pull request went into), keeping the
                     # conversation's changes: those since the pull request if
                     # it was merged, else all of them.
+                    # A merged pull request is on GitHub, which the server's
+                    # checkout may not have pulled yet: that copy comes
+                    # from GitHub whatever the agent's source.
+                    fetch = repos.fetch_github if merged and profile.repo.source == "server" else repos.fetch
                     try:
-                        snapshot = await asyncio.to_thread(repos.fetch, profile.repo)
+                        snapshot = await asyncio.to_thread(fetch, profile.repo)
                     except repos.RepoError as err:
                         log.warning("run %s: couldn't refresh the repo copy: %s", run_id, err)
                         if sess.refresh_mark:
@@ -299,6 +315,7 @@ class Dispatcher:
                         before = [r for r in self.store.session_runs(session_id) if r.id != run_id]
                         old = next((r.repo for r in reversed(before) if r.repo), None)
                         self.store.set_repo(run_id, snapshot.label)
+                        self._keep_source(session_id, snapshot)
                         refreshed = True
                         if merged:
                             prompt = (
@@ -309,14 +326,17 @@ class Dispatcher:
                                 "request.)\n\n" + prompt
                             )
                         else:
-                            why = ("Your copy of the repo was behind GitHub" if sess.refresh_by == "auto_update"
+                            where = "the server's checkout" if snapshot.source == "server" else "GitHub"
+                            why = (f"Your copy of the repo was behind {where}" if sess.refresh_by == "auto_update"
                                    else f"{sess.refresh_by or 'Someone'} asked for a newer copy of the repo")
+                            edits = (f" with uncommitted edits to {snapshot.edits} tracked file"
+                                     f"{'' if snapshot.edits == 1 else 's'}" if snapshot.edits else "")
                             prompt = (
                                 f"({why}, so /work/repo "
-                                f"is now {snapshot.label}"
+                                f"is now {where}'s {snapshot.label}{edits}"
                                 + (f" (it was {old})" if old and old != snapshot.label else "")
                                 + ". Your changes so far are merged onto it; if /work/unapplied.patch exists they "
-                                "clashed with changes on GitHub, so /work/repo has none of them: apply them by hand "
+                                f"clashed with changes in {where}, so /work/repo has none of them: apply them by hand "
                                 "and delete it.)\n\n" + prompt
                             )
                             self.store.add_event(session_id, SessionEvent(
@@ -324,9 +344,8 @@ class Dispatcher:
                                 commit=snapshot.commit,
                                 by=None if sess.refresh_by == "auto_update" else sess.refresh_by,
                             ))
-                if not refreshed and behind:
-                    prompt = (f"(Your copy of the repo, {status['copy']}, is {behind} commit"
-                              f"{'' if behind == 1 else 's'} behind {status['ref']} on GitHub.)\n\n" + prompt)
+                if not refreshed and stale:
+                    prompt = f"(Your copy of the repo, {status['copy']}, {stale_text(status)}.)\n\n" + prompt
             if sess is not None and sess.refresh_mark:
                 # Done, or moot: a conversation without its workspace starts
                 # from a fresh copy anyway.
@@ -345,6 +364,8 @@ class Dispatcher:
                     log.warning("run %s: %s", run_id, err)
                     return JobResult(text=f"Couldn't copy the repo into the job: {err}.", is_error=True)
                 self.store.set_repo(run_id, snapshot.label)
+                if session_id is not None:
+                    self._keep_source(session_id, snapshot)
                 files = snapshot.tar
                 prompt = repos.prompt_note(snapshot, profile.repo) + "\n\n" + prompt
             holds = None
@@ -465,6 +486,16 @@ class Dispatcher:
         if not started or "@" not in started:
             return 409, "this conversation has no repo copy", None
         repo, commit = started.split("@", 1)
+        # A copy of the server's checkout starts from the newest commit GitHub
+        # has, and carries only what the conversation changed, not the
+        # checkout's own local commits and uncommitted edits.
+        since = None
+        info = sess.repo_source or {}
+        if info.get("source") == "server" and (info.get("head") or "").startswith(commit):
+            since = self.sessions.load_manifest(session_id)
+            if since is None:
+                return 409, "this conversation's copy of the server's checkout wasn't kept, so its changes can't be told apart", None
+            commit = info.get("base") or commit
         first = runs[0]
         title = (title or "").strip().splitlines()[0][:120] if (title or "").strip() else ""
         title = title or (first.request or first.title or "Changes from the assistant").strip().splitlines()[0][:120]
@@ -488,7 +519,7 @@ class Dispatcher:
         try:
             pr = await asyncio.to_thread(
                 self.github.open_or_update, repo, commit, branch, state, title, body,
-                profile.repo.paths, sess.pr_number, profile.repo.ref or None,
+                profile.repo.paths, sess.pr_number, profile.repo.ref or None, since=since,
             )
         except (GitHubError, httpx.HTTPError) as err:
             log.warning("session %s: pull request failed: %s", session_id, err)
@@ -561,6 +592,13 @@ class Dispatcher:
             "title": (first.request or first.title or "").strip().splitlines()[0][:120] if (first.request or first.title or "").strip() else "",
         }
 
+    def _keep_source(self, session_id: str, snapshot: repos.Snapshot) -> None:
+        """Remember where a session's copy came from, and for a copy of the
+        server's checkout, what was in it (for its pull requests)."""
+        self.store.set_repo_source(session_id, snapshot.source_info)
+        if self.sessions is not None:
+            self.sessions.save_manifest(session_id, snapshot.manifest if snapshot.source == "server" else None)
+
     def request_repo_update(self, session_id: str, requested_by: str | None) -> tuple[int, str]:
         """Give a conversation a newer repo copy at its next turn (the run
         page's Update). Its changes so far are merged onto the new copy."""
@@ -577,31 +615,48 @@ class Dispatcher:
         return 200, "the next message gets a newer copy"
 
     async def repo_status(self, sess: Session, runs: list[Run]) -> dict | None:
-        """The conversation's repo copy, how many commits its branch has
-        gained since (None if that can't be asked: no GitHub App, or GitHub
-        didn't answer; at most five minutes old), and whether an update is
-        waiting for the next turn."""
+        """The conversation's repo copy and where it stands against where it
+        came from (at most five minutes old): ``behind``, the commits since
+        (None if that can't be asked: no GitHub App, or no answer), and
+        ``changed``, whether a new copy would differ at all (the server's
+        checkout can also have new uncommitted edits). Also whether an update
+        is waiting for the next turn."""
         profile = self.cfg.profiles.get(sess.profile)
         if profile is None or profile.repo is None:
             return None
         copy = next((r.repo for r in reversed(runs) if r.repo), None)
-        status = {"copy": copy, "behind": None, "ref": profile.repo.ref or None, "update_requested": sess.refresh_mark}
-        if not copy or "@" not in copy or self.github is None:
+        info = sess.repo_source or {}
+        server = profile.repo.source == "server"
+        status = {"copy": copy, "behind": None, "changed": None, "source": "server" if server else "github",
+                  "ref": None if server else profile.repo.ref or None, "edits": info.get("edits") or 0,
+                  "update_requested": sess.refresh_mark}
+        if not copy or "@" not in copy:
             return status
         repo, commit = copy.split("@", 1)
-        key = (repo, commit, profile.repo.ref or "")
+        if server:
+            # A copy from GitHub (after a merge) has no checkout state to match.
+            state = info.get("state") if info.get("source") == "server" else ""
+            key = (repo, commit, "server:" + (state or ""))
+            ask = lambda: repos.checkout_status(repo, info.get("head") or commit, state or "")  # noqa: E731
+        else:
+            if self.github is None:
+                return status
+            key = (repo, commit, profile.repo.ref or "")
+            ask = lambda: self.github.behind(repo, commit, profile.repo.ref or None)  # noqa: E731
         cached = self._behind_cache.get(key)
         if cached and time.monotonic() - cached[0] < 300:
             got = cached[1]
         else:
             try:
-                got = await asyncio.to_thread(self.github.behind, repo, commit, profile.repo.ref or None)
-            except (GitHubError, httpx.HTTPError, KeyError, TypeError, ValueError) as err:
+                got = await asyncio.to_thread(ask)
+            except (GitHubError, repos.RepoError, httpx.HTTPError, KeyError, TypeError, ValueError) as err:
                 log.warning("session %s: couldn't check how far %s is behind: %s", sess.id, copy, err)
                 got = None
             self._behind_cache[key] = (time.monotonic(), got)
-        if got:
-            status.update(behind=got["behind"], ref=got["ref"])
+        if got and server:
+            status.update(behind=got.get("behind"), changed=bool(got.get("changed")), now_edits=got.get("edits") or 0)
+        elif got:
+            status.update(behind=got["behind"], ref=got["ref"], changed=got["behind"] > 0)
         return status
 
     def record_applied(self, session_id: str, sha: str, commit: str, applied_by: str | None) -> tuple[int, str]:

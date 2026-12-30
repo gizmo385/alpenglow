@@ -70,6 +70,7 @@ inputs:
     ref: main                        # optional: branch, tag or commit; default branch if unset
     paths: [postgres/, vikunja/]     # optional: only these folders
     auto_update: true                # optional: a conversation's copy is updated at any turn it's behind
+    source: server                   # optional: the server's checkout (with pending pins), not GitHub; no ref
 
 brokers:                             # credential brokers (../README.md#brokers); omit or [] for none
   signoz:

@@ -290,3 +290,16 @@ def test_a_repo_copy_updated_since_the_branch_was_made_is_merged_in():
     third = app.open_or_update("gizmo385/alpenglow", newer, "claude/assistant-abc", last, "Fix a", "body",
                                existing=pr.number)
     assert gh.commits[third.commit]["parents"] == [again.commit]
+
+
+def test_a_copy_of_the_servers_checkout_opens_only_what_the_conversation_changed():
+    """The copy had a local commit (notes.md) and a pending pin (keep.txt) that
+    GitHub doesn't: the pull request has only the conversation's a.py."""
+    gh = FakeGitHub()
+    app = fake_app(gh)
+    since = {"a.py": blob_sha(b"old\n"), "gone.txt": blob_sha(b"bye\n"), "keep.txt": blob_sha(b"pinned\n"),
+             "notes.md": blob_sha(b"local\n")}
+    ws = tgz({"work/repo/a.py": b"mine\n", "work/repo/gone.txt": b"bye\n", "work/repo/keep.txt": b"pinned\n",
+              "work/repo/notes.md": b"local\n"})
+    app.open_or_update("gizmo385/alpenglow", gh.base[:12], "claude/assistant-srv", ws, "t", "body", since=since)
+    assert gh.files_at("claude/assistant-srv") == {"a.py": b"mine\n", "gone.txt": b"bye\n", "keep.txt": b"keep\n"}

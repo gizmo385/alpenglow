@@ -682,7 +682,18 @@ export interface AgentSession {
   /** Its repo copy ("owner/repo@commit"), how many commits its branch has
    *  gained since (null: unknown), and whether a newer copy is waiting for
    *  the next message. Absent for an agent without a repo. */
-  repo?: { copy: string | null; behind: number | null; ref: string | null; updateRequested: boolean } | null;
+  repo?: {
+    copy: string | null;
+    behind: number | null;
+    /** Whether a new copy would differ (commits, or the server's uncommitted edits). */
+    changed?: boolean | null;
+    /** "server": a copy of the server's checkout, else GitHub's. */
+    source?: "github" | "server";
+    /** Uncommitted edits to tracked files in the copy (server copies). */
+    edits?: number;
+    ref: string | null;
+    updateRequested: boolean;
+  } | null;
 }
 
 /** What Apply to server would put on the server's checkout. */

@@ -216,7 +216,14 @@ function RepoRow({
       <dd title="A copy in /work/repo" style={status && latest ? { flexWrap: "wrap" } : undefined}>
         <GitBranchIcon size={12} />{" "}
         <span>
-          {commit ? (
+          {commit && status?.source === "server" ? (
+            <>
+              <span title={status.edits ? `Plus uncommitted edits to ${status.edits} tracked file${status.edits === 1 ? "" : "s"}` : undefined}>
+                server @ {commit.slice(0, 7)}
+                {status.edits ? ` +${status.edits} edit${status.edits === 1 ? "" : "s"}` : ""}
+              </span>
+            </>
+          ) : commit ? (
             <a href={`https://github.com/${name}/tree/${commit}`} target="_blank" rel="noopener noreferrer">
               {name}@{commit.slice(0, 7)}
             </a>
@@ -234,14 +241,8 @@ function RepoRow({
               </span>
             ) : (
               <>
-                <span className={status.behind ? styles.repoBehind : undefined}>
-                  {status.behind == null
-                    ? `Copied ${relativeAgo(session!.runs.find((r) => r.repo === status.copy)?.startedAt ?? session!.session.createdAt)}.`
-                    : status.behind === 0
-                      ? `Up to date with ${status.ref ?? "main"}.`
-                      : `${status.behind} commit${status.behind === 1 ? "" : "s"} behind ${status.ref ?? "main"}.`}
-                </span>
-                {status.behind !== 0 && (
+                <span className={status.changed ? styles.repoBehind : undefined}>{repoStatusText(status, session!)}</span>
+                {status.changed !== false && (
                   <button
                     className="btn btn-secondary"
                     onClick={() => void update()}
@@ -259,6 +260,16 @@ function RepoRow({
       </dd>
     </>
   );
+}
+
+/** Where a conversation's repo copy stands against where it came from. */
+function repoStatusText(status: NonNullable<AgentSession["repo"]>, session: AgentSession): string {
+  const where = status.source === "server" ? "the server's checkout" : (status.ref ?? "main");
+  if (status.changed == null)
+    return `Copied ${relativeAgo(session.runs.find((r) => r.repo === status.copy)?.startedAt ?? session.session.createdAt)}.`;
+  if (!status.changed) return `Up to date with ${where}.`;
+  if (status.behind) return `${status.behind} commit${status.behind === 1 ? "" : "s"} behind ${where}.`;
+  return status.source === "server" ? "The server's checkout has new uncommitted edits." : `Behind ${where}.`;
 }
 
 function stepSummary(steps: AgentStep[], busy: boolean): string {

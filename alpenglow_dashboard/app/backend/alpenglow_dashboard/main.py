@@ -10,7 +10,7 @@ from fastapi import FastAPI
 from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
 
-from . import actions, agent_apply, broker_api, agent_edit, agents, auth, builds, autoupdate, categories, digest, discord, egress, inventory, models, proving, proving_rules, repo_pull, security, status, streams, tags, upgrades
+from . import actions, agent_apply, broker_api, checkout_snapshot, agent_edit, agents, auth, builds, autoupdate, categories, digest, discord, egress, inventory, models, proving, proving_rules, repo_pull, security, status, streams, tags, upgrades
 from .integrations import overview as overview_routes
 from .integrations import updates as updates_routes
 
@@ -58,6 +58,7 @@ def create_app() -> FastAPI:
     app.include_router(repo_pull.router)
     app.include_router(discord.router)
     app.include_router(broker_api.router)
+    app.include_router(checkout_snapshot.router)
     # Outside /api, so no identity or CSRF; Caddy only routes it from the
     # tailnet (status.py). Before the SPA catch-all, which would answer it.
     app.include_router(status.router)

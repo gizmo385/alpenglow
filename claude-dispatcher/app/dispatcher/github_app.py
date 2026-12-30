@@ -234,8 +234,11 @@ class GitHubApp:
     def open_or_update(
         self, repo: str, base_commit: str, branch: str, state: bytes, title: str, body: str,
         paths: tuple[str, ...] = (), existing: int | None = None, base_branch: str | None = None,
-        files: dict[str, File] | None = None,
+        files: dict[str, File] | None = None, since: dict[str, str] | None = None,
     ) -> PullRequest:
+        """``since``: the blob id of each file in the copy the workspace
+        started from, when that isn't ``base_commit`` (a copy of the server's
+        checkout): only files changed since then go in."""
         # The token could push anywhere; this only ever writes claude/ branches.
         if not BRANCH.fullmatch(branch):
             raise GitHubError(f"won't push to {branch!r}: only claude/ branches")
@@ -245,7 +248,11 @@ class GitHubApp:
         tree = self._call("GET", f"/repos/{repo}/git/trees/{base_tree_sha}?recursive=1", token)
         if tree.get("truncated"):
             raise GitHubError(f"{repo} is too big to compare file by file")
-        changes = changes_against(tree["tree"], files if files is not None else workspace_repo(state), paths)
+        current = files if files is not None else workspace_repo(state)
+        changes = changes_against(tree["tree"], current, paths)
+        if since is not None:
+            changes = [c for c in changes
+                       if since.get(c.path) != (blob_sha(c.file.content) if c.file else None)]
         if not changes:
             raise GitHubError("the repo copy has no changes to open a pull request for")
         if len(changes) > MAX_FILES:

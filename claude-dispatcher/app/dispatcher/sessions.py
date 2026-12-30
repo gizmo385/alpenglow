@@ -12,6 +12,7 @@ then starts over with a fresh copy of the repo.
 
 from __future__ import annotations
 
+import json
 import logging
 import os
 import re
@@ -49,6 +50,26 @@ class SessionFiles:
             f.write(data)
         tmp.replace(final)
 
+    def save_manifest(self, session_id: str, manifest: dict[str, str] | None) -> None:
+        """The blob ids of the files in a copy of the server's checkout, so a
+        pull request carries only what the conversation changed (None:
+        the copy came from GitHub, which needs none)."""
+        path = self._file(session_id).with_suffix(".manifest.json")
+        if manifest is None:
+            path.unlink(missing_ok=True)
+            return
+        tmp = path.with_suffix(".tmp")
+        fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+        with os.fdopen(fd, "w") as f:
+            json.dump(manifest, f)
+        tmp.replace(path)
+
+    def load_manifest(self, session_id: str) -> dict[str, str] | None:
+        try:
+            return json.loads(self._file(session_id).with_suffix(".manifest.json").read_text())
+        except (FileNotFoundError, ValueError):
+            return None
+
     def prune(self) -> int:
         """Delete workspaces untouched for ``keep_days``."""
         cutoff = time.time() - self.keep_days * 86_400
@@ -60,6 +81,11 @@ class SessionFiles:
                     n += 1
             except FileNotFoundError:
                 pass
+        # A manifest goes with its workspace (it's written once per copy, so
+        # its own age says nothing).
+        for f in self.path.glob("*.manifest.json"):
+            if not f.with_name(f.name.removesuffix(".manifest.json") + ".tgz").exists():
+                f.unlink(missing_ok=True)
         if n:
             log.info("deleted %d session workspace(s) older than %d days", n, self.keep_days)
         return n

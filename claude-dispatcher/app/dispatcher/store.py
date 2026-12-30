@@ -164,6 +164,9 @@ ALTER TABLE sessions ADD COLUMN IF NOT EXISTS history_done BOOLEAN NOT NULL DEFA
 -- swaps it in, keeping the conversation's changes, and clears the mark.
 ALTER TABLE sessions ADD COLUMN IF NOT EXISTS refresh_mark BOOLEAN NOT NULL DEFAULT FALSE;
 ALTER TABLE sessions ADD COLUMN IF NOT EXISTS refresh_by TEXT;
+-- Where the session's repo copy came from (repos.Snapshot.source_info):
+-- {"source": "github" | "server", "head", "base", "state", "edits"}.
+ALTER TABLE sessions ADD COLUMN IF NOT EXISTS repo_source JSONB;
 -- Proving stacks (brokers/proving_log.py), written by the brokers: the files
 -- of every up, so a stack's code outlives the stack; what was done to each
 -- stack and by whom; and expiries someone moved later (+7 days).
@@ -340,6 +343,7 @@ class Session:
     provider: str = "anthropic"
     refresh_mark: bool = False
     refresh_by: str | None = None
+    repo_source: dict | None = None
 
     def to_json(self) -> dict:
         d = {k: _iso(v) for k, v in asdict(self).items()}
@@ -628,6 +632,9 @@ class Store:
     def set_refresh(self, session_id: str, by: str | None) -> None:
         """Someone asked for a newer repo copy: the next run gets one."""
         self._execute("UPDATE sessions SET refresh_mark = TRUE, refresh_by = %s WHERE id = %s", (by, session_id))
+
+    def set_repo_source(self, session_id: str, source: dict) -> None:
+        self._execute("UPDATE sessions SET repo_source = %s WHERE id = %s", (Jsonb(source), session_id))
 
     def refresh_done(self, session_id: str) -> None:
         self._execute("UPDATE sessions SET refresh_mark = FALSE, refresh_by = NULL WHERE id = %s", (session_id,))

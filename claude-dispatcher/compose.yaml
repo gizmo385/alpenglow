@@ -37,6 +37,10 @@ services:
       ROUTER_MODE: ${ROUTER_MODE:-chat}
       ROUTER_MODEL: ${ROUTER_MODEL:-qwen3:4b}
       ROUTER_EMBED_MODEL: ${ROUTER_EMBED_MODEL:-nomic-embed-text}
+      # Agents with inputs.repo.source: server copy the server's checkout from
+      # the dashboard's /internal/checkout routes, over board, with
+      # RUNS_API_TOKEN (README "Updating a conversation's repo copy").
+      CHECKOUT_URL: http://alpenglow_dashboard:8080
     volumes:
       - ./agents:/config/agents:ro
       - ./job:/build/job:ro

@@ -700,6 +700,21 @@ a merge. An open pull request stays open: its next update is a merge commit
 with the new base as a parent, so the pull request still shows only the
 conversation's changes.
 
+An agent with `inputs.repo.source: server` (the assistant and ops) copies
+the server's own checkout instead of GitHub's `main`: HEAD, including local
+commits from Commit to server, plus uncommitted edits to tracked files (an
+Update button's pins), never untracked or ignored files, so `.env` files stay
+out as before. The dashboard, which already holds `/services`, serves it at
+`/internal/checkout/snapshot` and `/status` to the dispatcher only
+(`CHECKOUT_URL`, with `RUNS_API_TOKEN` as the bearer token; nothing in the
+checkout is written), and "behind" then means behind the server's checkout,
+new commits or new edits. A pull request from such a copy starts from the
+newest commit GitHub has and carries only what the conversation changed, not
+the checkout's local commits or pins (the dispatcher keeps the copy's file
+list next to the workspace for that). After a merged pull request the new
+copy comes from GitHub, which has the merge even if the server hasn't pulled
+it yet.
+
 Each turn is told how many commits behind its copy is. An agent granted the
 `repo` broker can ask for an update itself (`request_update`, through
 `POST /brokers/repo-update`, which only the brokers can call), and

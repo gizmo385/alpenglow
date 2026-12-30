@@ -1168,7 +1168,8 @@ def agent_run(run_id: str) -> dict | None:
                    "sites": list(_MOCK_APPROVED), "blockedSites": list(_MOCK_KEPT_BLOCKED), "approvals": True, "pullRequests": True,
                    "actions": _mock_actions(),
                    "directApply": True,
-                   "repo": {"copy": _mock_run(mine[-1], False).get("repo"), "behind": 4, "ref": "main",
+                   "repo": {"copy": _mock_run(mine[-1], False).get("repo"), "behind": 2, "ref": None,
+                            "changed": True, "source": "server", "edits": 1,
                             "updateRequested": _MOCK_REPO_UPDATE["asked"]}}
         session["session"].update(prNumber=_MOCK_PR.get("number"), prUrl=_MOCK_PR.get("url"))
         events, since, fields = _mock_session_history()
