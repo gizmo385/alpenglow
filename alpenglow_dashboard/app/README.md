@@ -242,7 +242,7 @@ pull request, for a quick fix you've reviewed with it. The dialog loads what
 would be applied (the same diff, or only what changed since the last apply),
 the files and services it touches, and anything that stops it, and asks for
 a commit message. **Commit** applies it to `/services`, commits
-just those files there as `AGENT_APPLY_GIT_AUTHOR` (default "Claude
+just the agent's change there as `AGENT_APPLY_GIT_AUTHOR` (default "Claude
 (<agent> agent)") with an `Applied-by:` line naming you and a link to the
 conversation, and offers **Restart** for each service whose files changed.
 Restart (here and on a service's page) runs `docker compose up -d --build
@@ -273,9 +273,19 @@ privileges. What it does check:
   `.git`; links, submodules and binary changes go through a pull request
   (`backend/alpenglow_dashboard/agent_apply.py`).
 - **The checkout as it stands.** Files it changes or deletes must be tracked;
-  files it adds must not exist or be gitignored. `git apply --index --check`
-  must pass, which also refuses files with uncommitted edits, like an Update
-  button's pins. If the commit fails, the patch is reversed.
+  files it adds must not exist or be gitignored; none may have staged
+  changes. It must apply both to the last commit and to the files on disk.
+- **Uncommitted edits are kept.** An Update button's pins left uncommitted
+  don't stop it: the commit is built from the last commit in a staging area
+  of its own (`git apply --cached` with a scratch `GIT_INDEX_FILE`), so it
+  holds only the agent's change, and then `git apply` puts it on the files on
+  disk, around the pins, which stay uncommitted. It refuses, changing
+  nothing, only when the diff touches the same lines as those edits (or
+  lines within git's 3 lines of context).
+- **All or nothing.** `main` moves only if it hasn't since the check. If
+  `versions.yaml` changed it must still parse with no key twice, and `pin
+  check` must pass if it passed before. If any step fails, the branch and
+  the files go back as they were. git apply never writes conflict markers.
 - **Admins only**, like every button here. From Discord, the bot passes the
   clicker's Discord id with its own `DISCORD_APPLY_TOKEN`
   (`/internal/agents/sessions/<id>/apply`), and the dashboard checks that

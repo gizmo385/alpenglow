@@ -318,8 +318,10 @@ def _env(owner: tuple[int, int] | None) -> dict[str, str]:
     }
 
 
-async def _run(argv: list[str], root: Path, timeout: float) -> tuple[int, str]:
+async def _run(argv: list[str], root: Path, timeout: float,
+               env: dict[str, str] | None = None) -> tuple[int, str]:
     """Run as the repo's owner in ``root``; return (returncode, stdout+stderr).
+    ``env`` adds to the environment (a ``GIT_INDEX_FILE``, say).
 
     In a worker thread with ``subprocess.run``, because the server runs on
     uvloop, whose ``create_subprocess_exec`` refuses user, group and extra_groups.
@@ -334,7 +336,7 @@ async def _run(argv: list[str], root: Path, timeout: float) -> tuple[int, str]:
             subprocess.run,
             argv,
             cwd=str(root),
-            env=_env(owner),
+            env=_env(owner) | (env or {}),
             stdout=subprocess.PIPE,
             stderr=subprocess.STDOUT,
             timeout=timeout,

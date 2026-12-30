@@ -543,22 +543,13 @@ def _email(user: str) -> str:
 
 async def _commit(root: Path, name: str, patch: str, message: str, author: str) -> str:
     files = agent_apply.parse(patch)
-    found = agent_apply.problems(patch, files) + await agent_apply.checkout_problems(root, files, patch)
+    found = agent_apply.problems(patch, files)
     if found:
         raise EditError(409, "; ".join(found))
-    paths = [p for f in files for p in f.paths()]
-    with agent_apply._PatchFile(patch) as path:
-        await agent_apply._git_ok(root, "apply", "--index", path)
-        rc, out = await repin._run(agent_apply._git(
-            root, "-c", f"user.name={author}", "-c", f"user.email={_email(author)}",
-            "commit", "--quiet", "-m", message, "--", *paths), root, 60)
-        if rc != 0:
-            undo_rc, undo = await repin._run(agent_apply._git(root, "apply", "-R", "--index", path), root, 60)
-            if undo_rc != 0:
-                log.error("agent edit: commit failed and undoing it failed too: %s / %s", out, undo)
-            raise EditError(409, "couldn't commit it, so it was undone: "
-                            + (out.strip().splitlines() or ["git failed"])[-1][:300])
-    return (await agent_apply._git_ok(root, "rev-parse", "HEAD")).strip()
+    try:
+        return await agent_apply.commit_patch(root, files, patch, message, author, _email(author))
+    except agent_apply.ApplyError as err:
+        raise EditError(err.status, err.detail) from err
 
 
 async def history(name: str, limit: int = 30) -> list[dict]:
