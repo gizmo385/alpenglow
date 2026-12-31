@@ -69,6 +69,8 @@ inputs:
     name: gizmo385/alpenglow
     ref: main                        # optional: branch, tag or commit; default branch if unset
     paths: [postgres/, vikunja/]     # optional: only these folders
+    auto_update: true                # optional: a conversation's copy is updated at any turn it's behind
+    source: server                   # optional: the server's checkout (with pending pins), not GitHub; no ref
 
 brokers:                             # credential brokers (../README.md#brokers); omit or [] for none
   signoz:
@@ -98,6 +100,8 @@ brokers:                             # credential brokers (../README.md#brokers)
   #   allow: [projects, tasks, task, create_task, update_task, comment, move_task, label]
   #   projects: [7]                  # required: Vikunja project ids, no wildcard
   #   approve: [create_task, update_task, comment, move_task, label]  # writes: must be listed
+  # repo:                            # ask for a newer repo copy at the next turn (sessions with inputs.repo)
+  #   allow: [request_update]
   # agents:                          # start a run of another agent
   #   allow: [agents, start_agent]
   #   agents: [assistant]            # which; each needs triggers.manual
@@ -157,7 +161,7 @@ things:
   `security`, `findings`, `status`, and `update`, `rebuild` and `restart`; CrowdSec has
   `alerts`, `decisions` and `unban`; vikunja has `projects`, `tasks`,
   `task`, and `create_task`, `update_task`, `comment`, `move_task` and
-  `label`; agents has `agents` and `start_agent`. Tools left out aren't listed to the agent, are refused by the
+  `label`; agents has `agents` and `start_agent`; repo has `request_update`. Tools left out aren't listed to the agent, are refused by the
   broker, and aren't in the job's allowed tools.
 - **on what** (`services` or `containers`, `projects` for Vikunja, and `metrics` for metric names:
   host, Caddy and Pi-hole metrics have no service, so they're granted by name.
@@ -356,6 +360,16 @@ which will come with the GitHub broker.
 
 If the download fails, the run fails with the reason rather than running
 without the repo.
+
+A session agent's conversation keeps its first turn's copy (with its own
+changes) from turn to turn. It gets a newer one after its pull request is
+merged, or when someone clicks **Update copy** on the run page, with its
+changes merged onto it (README, "Updating a conversation's repo copy"). Each
+turn is told how many commits behind its branch the copy is. With the `repo`
+broker the agent can ask for a newer copy itself (`request_update`: it lands
+at the next turn, and asks no one, since it only changes the agent's own
+sandbox), and with `auto_update: true` every turn that starts behind gets
+one.
 
 ## Egress gateway broker
 

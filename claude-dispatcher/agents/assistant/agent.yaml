@@ -49,6 +49,9 @@ direct_apply: true
 inputs:
   repo:
     name: gizmo385/alpenglow
+    # The server's own checkout, with its local commits and pending pins,
+    # rather than GitHub's main (README "Updating a conversation's repo copy").
+    source: server
 
 # Proving stacks: it can start throwaway trials of a service at
 # https://<name>.proving.acbc.house, check on them and take them down

@@ -175,19 +175,55 @@ function Timeline({ steps, busy, logsUrl }: { steps: AgentStep[]; busy: boolean;
 }
 
 /** The repo the run read: its commit when it has started, else what the agent
- *  is set to copy. */
-function RepoRow({ run, agent }: { run: AgentRunT; agent: AgentInfo | null | undefined }) {
+ *  is set to copy. In a conversation, how far behind GitHub its copy is, and
+ *  a button to give the next message a newer one. */
+function RepoRow({
+  run,
+  agent,
+  session,
+  onChange,
+}: {
+  run: AgentRunT;
+  agent: AgentInfo | null | undefined;
+  session?: AgentSession | null;
+  onChange?: () => void;
+}) {
   const spec = agent?.inputs?.repo;
   const [name, commit] = run.repo ? run.repo.split("@") : [spec?.name, null];
+  const [sending, setSending] = useState(false);
+  const [error, setError] = useState<string | null>(null);
   if (!name) return null;
   const paths = spec?.paths.length ? ` (${spec.paths.join(", ")})` : "";
+  const status = session?.repo;
+  // Only the conversation's newest turn says where the copy stands now.
+  const latest = session ? session.runs[session.runs.length - 1]?.id === run.id : false;
+  const update = async () => {
+    if (!session) return;
+    setSending(true);
+    setError(null);
+    try {
+      await api.updateRepo(session.session.id);
+      onChange?.();
+    } catch (e) {
+      setError(e instanceof ApiError ? e.detail : "Couldn't ask for a newer copy.");
+    } finally {
+      setSending(false);
+    }
+  };
   return (
     <>
       <dt>Repo</dt>
-      <dd title="A copy in /work/repo">
+      <dd title="A copy in /work/repo" style={status && latest ? { flexWrap: "wrap" } : undefined}>
         <GitBranchIcon size={12} />{" "}
         <span>
-          {commit ? (
+          {commit && status?.source === "server" ? (
+            <>
+              <span title={status.edits ? `Plus uncommitted edits to ${status.edits} tracked file${status.edits === 1 ? "" : "s"}` : undefined}>
+                server @ {commit.slice(0, 7)}
+                {status.edits ? ` +${status.edits} edit${status.edits === 1 ? "" : "s"}` : ""}
+              </span>
+            </>
+          ) : commit ? (
             <a href={`https://github.com/${name}/tree/${commit}`} target="_blank" rel="noopener noreferrer">
               {name}@{commit.slice(0, 7)}
             </a>
@@ -196,9 +232,44 @@ function RepoRow({ run, agent }: { run: AgentRunT; agent: AgentInfo | null | und
           )}
           {paths}
         </span>
+        {status && latest && (
+          <div className={styles.repoStatus}>
+            {status.updateRequested ? (
+              <span>
+                <ArrowClockwiseIcon size={12} /> The next message gets a newer copy, with the changes so far merged
+                onto it.
+              </span>
+            ) : (
+              <>
+                <span className={status.changed ? styles.repoBehind : undefined}>{repoStatusText(status, session!)}</span>
+                {status.changed !== false && (
+                  <button
+                    className="btn btn-secondary"
+                    onClick={() => void update()}
+                    disabled={sending}
+                    title="Give the next message a fresh copy from GitHub, with this conversation's changes merged onto it"
+                  >
+                    <ArrowClockwiseIcon size={12} /> {sending ? "Asking…" : "Update copy"}
+                  </button>
+                )}
+              </>
+            )}
+            {error && <span className={styles.repoBehind}>{error}</span>}
+          </div>
+        )}
       </dd>
     </>
   );
+}
+
+/** Where a conversation's repo copy stands against where it came from. */
+function repoStatusText(status: NonNullable<AgentSession["repo"]>, session: AgentSession): string {
+  const where = status.source === "server" ? "the server's checkout" : (status.ref ?? "main");
+  if (status.changed == null)
+    return `Copied ${relativeAgo(session.runs.find((r) => r.repo === status.copy)?.startedAt ?? session.session.createdAt)}.`;
+  if (!status.changed) return `Up to date with ${where}.`;
+  if (status.behind) return `${status.behind} commit${status.behind === 1 ? "" : "s"} behind ${where}.`;
+  return status.source === "server" ? "The server's checkout has new uncommitted edits." : `Behind ${where}.`;
 }
 
 function stepSummary(steps: AgentStep[], busy: boolean): string {
@@ -336,6 +407,12 @@ function SessionEventRow({ e, turns }: { e: SessionEvent; turns: number[] }) {
       </>,
     ],
     "pr-closed": [<XIcon size={14} />, <>{Pr} was closed without merging. Its changes are still here for the next one.</>],
+    "repo-updated": [
+      <ArrowClockwiseIcon size={14} />,
+      <>
+        Updated the repo copy to <code>{(e.commit ?? "").slice(0, 12)}</code>, with the changes so far merged onto it.
+      </>,
+    ],
     applied: [
       <HardDrivesIcon size={14} />,
       <>
@@ -1715,6 +1792,7 @@ const EVENT_LABEL: Record<SessionEvent["kind"], (e: SessionEvent) => string> = {
   "pr-merged": (e) => `PR #${e.number} merged`,
   "pr-closed": (e) => `PR #${e.number} closed`,
   applied: () => "Committed to the server",
+  "repo-updated": () => "Repo copy updated",
 };
 
 /** Over a conversation, out of the way until opened: a button that says which
@@ -1980,7 +2058,7 @@ export function AgentRun() {
                 <dd>{agent.tools.join(", ")}</dd>
                 <dt>Image</dt>
                 <dd>{agent.customImage ? `claude-agent-${agent.name}` : "claude-job"}</dd>
-                <RepoRow run={run} agent={agent} />
+                <RepoRow run={run} agent={agent} session={session} onChange={refresh} />
                 <BrokerRows agent={agent} />
               </dl>
             </Card>

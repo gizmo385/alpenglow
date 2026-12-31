@@ -19,6 +19,9 @@ camelCase, to signed-in users:
   dispatcher's daily limits apply; its refusals come back with their reason.
 - ``POST /api/agents/sessions/{id}/pull-request`` (admins): open a draft
   pull request from a session's changes, or add them to the one it has.
+- ``POST /api/agents/sessions/{id}/update-repo`` (admins): give a
+  conversation a newer copy of its repo at its next message, with its
+  changes so far merged onto it.
 - ``POST /api/agents/sessions/{id}/permissions`` (admins): allow or keep
   blocked something the agent asked for, ``{"kind": "site", "subject":
   "pypi.org", "answer": "allow" | "block"}``, for that conversation only.
@@ -208,6 +211,19 @@ async def pull_request(session_id: str, request: Request, body: OpenPullRequest 
     identity = getattr(request.state, "identity", None)
     payload = {"requested_by": identity.user if identity else None, **(body.model_dump() if body else {})}
     return await _call("POST", f"/sessions/{session_id}/pull-request", body=payload)
+
+
+@router.post("/sessions/{session_id}/update-repo")
+async def update_repo(session_id: str, request: Request) -> dict:
+    if not re.fullmatch(r"[0-9a-f]{12}", session_id):
+        raise HTTPException(status_code=404, detail="Not found.")
+    if mock.mock_enabled():
+        return mock.update_repo()
+    if not dispatcher_token():
+        raise HTTPException(status_code=409, detail="Not connected to the claude-dispatcher.")
+    identity = getattr(request.state, "identity", None)
+    return await _call("POST", f"/sessions/{session_id}/update-repo",
+                       body={"requested_by": identity.user if identity else None})
 
 
 class AnswerPermission(BaseModel):

@@ -128,7 +128,9 @@ def spec_from(agent_yaml: str, prompt: str) -> dict:
         "sessions": bool(raw.get("sessions", False)),
         "directApply": bool(raw.get("direct_apply", False)),
         "repo": ({"name": str(repo.get("name") or ""), "ref": str(repo.get("ref") or ""),
-                  "paths": [str(p) for p in repo.get("paths") or []]} if isinstance(repo, dict) else None),
+                  "paths": [str(p) for p in repo.get("paths") or []],
+                  "source": str(repo.get("source") or "github"), "autoUpdate": bool(repo.get("auto_update", False))}
+                 if isinstance(repo, dict) else None),
         "brokers": {name: _broker_spec(g) for name, g in brokers.items() if isinstance(g, dict)},
         "routing": ({"when": " ".join(str(routing.get("when") or "").split()),
                      "examples": [str(e) for e in routing.get("examples") or []]} if isinstance(routing, dict) else None),
@@ -256,6 +258,15 @@ def render(agent_yaml: str, spec: dict) -> str:
             r["ref"] = repo["ref"]
         if repo.get("paths"):
             r["paths"] = list(repo["paths"])
+        # The form doesn't show these yet: a form without them keeps what's there.
+        had = (doc.get("inputs") or {}).get("repo") if isinstance(doc.get("inputs"), dict) else None
+        had = had if isinstance(had, dict) else {}
+        auto = repo.get("autoUpdate", had.get("auto_update", False))
+        source = repo.get("source", had.get("source", "github"))
+        if auto:
+            r["auto_update"] = True
+        if source and source != "github":
+            r["source"] = source
         inputs = doc.get("inputs") if isinstance(doc.get("inputs"), CommentedMap) else None
         if inputs is None:
             doc["inputs"] = inputs = CommentedMap()

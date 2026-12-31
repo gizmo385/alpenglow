@@ -282,7 +282,8 @@ def test_repo_agents_load_unchanged():
         assert not a.brokers.needs_approval("egress", op)
     assert a.brokers.read_names == () and a.brokers.free_sensitive == ()
     assert "assistant" not in cfg.projects.values()
-    assert a.repo == config.RepoInput(repo="gizmo385/alpenglow")
+    assert a.repo == config.RepoInput(repo="gizmo385/alpenglow", source="server")
+    assert ops.repo.source == "server"  # both conversations work on the server's checkout
 
 
 # ── images ──────────────────────────────────────────────────────────────────
@@ -1691,11 +1692,15 @@ class FakeGitHubApp:
         return {"state": self.state, "at": at,
                 "by": "gizmo385" if self.state == "merged" else None}
 
-    def open_or_update(self, repo, commit, branch, state, title, body, paths=(), existing=None, base_branch=None):
+    def behind(self, repo, commit, ref=None):
+        return {"behind": 3, "ref": ref or "main"}
+
+    def open_or_update(self, repo, commit, branch, state, title, body, paths=(), existing=None, base_branch=None,
+                       since=None):
         from dispatcher.github_app import GitHubError, PullRequest
 
         self.calls.append(dict(repo=repo, commit=commit, branch=branch, state=state, title=title, body=body,
-                               existing=existing, base_branch=base_branch))
+                               existing=existing, base_branch=base_branch, since=since))
         if self.fail:
             raise GitHubError(self.fail)
         return PullRequest(existing or 9, f"https://github.com/{repo}/pull/{existing or 9}", branch, "c0ffee",
@@ -1859,7 +1864,7 @@ def test_the_session_wrapper_swaps_in_a_fresh_repo_and_carries_later_changes(tmp
 
     script = SESSION_SH.replace("/tmp/", f"{scratch}/").replace("/work", str(work))
     out = subprocess.run(["sh", "-c", script, "claude"], input=snapshot + b"hello", capture_output=True,
-                         env={**env, "INPUT_BYTES": str(len(snapshot)), "STATE_BYTES": "0", "REFRESH_REPO": "1"})
+                         env={**env, "INPUT_BYTES": str(len(snapshot)), "STATE_BYTES": "0", "REFRESH_REPO": "merged"})
     repo = work / "repo"
     assert (repo / "README.md").read_text() == "hi\n"  # the fresh copy
     assert (repo / "compose.yaml").read_text() == "image: v2\n"
@@ -1872,6 +1877,281 @@ def test_the_session_wrapper_swaps_in_a_fresh_repo_and_carries_later_changes(tmp
     diff = split_session_output(stdout)[1]
     assert split_unapplied(stdout) is None  # never applied
     assert "notes.md" in diff and "compose.yaml" not in diff
+
+
+def test_asking_for_a_newer_repo_copy(tmp_path, monkeypatch):
+    from dispatcher.sessions import SessionFiles
+
+    first = repos.Snapshot(repo="gizmo385/alpenglow", commit="a" * 40, tar=b"OLD", files=1)
+    fresh = repos.Snapshot(repo="gizmo385/alpenglow", commit="b" * 40, tar=b"NEW", files=1)
+    snaps = [first]
+    monkeypatch.setattr(repos, "fetch", lambda spec: snaps[-1])
+    d, _, r = make(manual=True, sessions=True, repo=config.RepoInput(repo="gizmo385/alpenglow"))
+    d.sessions, d.github = SessionFiles(tmp_path / "sessions"), FakeGitHubApp()
+    run, _, _ = d.accept_manual("test", "Bump immich", "chris")
+    r.result = JobResult("Bumped.", False, 1, 0.01, session_id="c1", state=b"WS1", changes="diff1")
+    asyncio.run(d.handle_manual(run, "Bump immich"))
+
+    def reply(text):
+        r.result = JobResult("Ok.", False, 1, 0.01, session_id="c1", state=b"WS", changes="diff")
+        nxt, code, _ = d.accept_manual("test", text, "chris", run.session_id)
+        assert code == 202, code
+        asyncio.run(d.handle_manual(nxt, text))
+        return nxt
+
+    with TestClient(create_app(d, SECRET, runs_token="t0k")) as client:
+        auth = {"Authorization": "Bearer t0k"}
+        got = client.get(f"/sessions/{run.session_id}", headers=auth).json()["repo"]
+        assert got == {"copy": f"gizmo385/alpenglow@{'a' * 12}", "behind": 3, "ref": "main", "update_requested": False,
+                       "changed": True, "source": "github", "edits": 0}
+        assert client.post(f"/sessions/{run.session_id}/update-repo", json={}).status_code == 401
+        assert client.post("/sessions/000000000000/update-repo", json={}, headers=auth).status_code == 404
+        ok = client.post(f"/sessions/{run.session_id}/update-repo", json={"requested_by": "chris"}, headers=auth)
+        assert ok.status_code == 200 and "next message" in ok.json()["detail"]
+        assert client.get(f"/sessions/{run.session_id}", headers=auth).json()["repo"]["update_requested"]
+
+    # The next turn swaps the copy in, keeping everything, and is told so.
+    snaps.append(fresh)
+    after = reply("carry on")
+    io = r.sessions[-1]
+    assert io.refresh_repo == "update" and r.files[-1] == b"NEW"
+    assert "chris asked for a newer copy" in r.prompts[-1] and f"it was gizmo385/alpenglow@{'a' * 12}" in r.prompts[-1]
+    assert d.store.get(after.id).repo == f"gizmo385/alpenglow@{'b' * 12}"
+    sess = d.store.get_session(run.session_id)
+    assert not sess.refresh_mark and sess.refresh_by is None
+    event = d.store.session_events(run.session_id)[-1]
+    assert (event.kind, event.commit, event.by, event.after_run) == ("repo-updated", "b" * 40, "chris", run.id)
+
+    # Only once: the turn after keeps that copy, and is told how far behind it is.
+    later = reply("one more")
+    assert not r.sessions[-1].refresh_repo and d.store.get(later.id).repo.endswith("b" * 12)
+    assert f"Your copy of the repo, gizmo385/alpenglow@{'b' * 12}, is 3 commits behind main" in r.prompts[-1]
+
+    # A download that fails leaves the copy as it was, says so, and isn't retried.
+    d.request_repo_update(run.session_id, "chris")
+
+    def broken(spec):
+        raise repos.RepoError("GitHub answered 502")
+
+    monkeypatch.setattr(repos, "fetch", broken)
+    failed = reply("again")
+    assert not r.sessions[-1].refresh_repo and "couldn't be downloaded: GitHub answered 502" in r.prompts[-1]
+    assert d.store.get(failed.id).repo.endswith("b" * 12) and not d.store.get_session(run.session_id).refresh_mark
+
+    # An agent without a repo has nothing to update.
+    d2, _, r2 = make(manual=True, sessions=True)
+    d2.sessions = SessionFiles(tmp_path / "s2")
+    plain, _, _ = d2.accept_manual("test", "hi", "chris")
+    asyncio.run(d2.handle_manual(plain, "hi"))
+    assert d2.request_repo_update(plain.session_id, "chris")[0] == 422
+
+
+def test_auto_update_swaps_in_a_newer_copy_whenever_its_behind(tmp_path, monkeypatch):
+    from dispatcher.sessions import SessionFiles
+
+    snaps = [repos.Snapshot(repo="gizmo385/alpenglow", commit="a" * 40, tar=b"OLD", files=1)]
+    monkeypatch.setattr(repos, "fetch", lambda spec: snaps[-1])
+    d, _, r = make(manual=True, sessions=True, repo=config.RepoInput(repo="gizmo385/alpenglow", auto_update=True))
+    d.sessions, d.github = SessionFiles(tmp_path / "sessions"), FakeGitHubApp()
+    run, _, _ = d.accept_manual("test", "hi", "chris")
+    r.result = JobResult("Hi.", False, 1, 0.01, session_id="c1", state=b"WS")
+    asyncio.run(d.handle_manual(run, "hi"))
+    snaps.append(repos.Snapshot(repo="gizmo385/alpenglow", commit="b" * 40, tar=b"NEW", files=1))
+    nxt, _, _ = d.accept_manual("test", "more", "chris", run.session_id)
+    asyncio.run(d.handle_manual(nxt, "more"))
+    assert r.sessions[-1].refresh_repo == "update" and r.files[-1] == b"NEW"
+    assert r.prompts[-1].startswith("(Your copy of the repo was behind GitHub, so /work/repo is now")
+    assert d.store.session_events(run.session_id)[-1].by is None
+    # Up to date: nothing to do.
+    d.github.behind = lambda repo, commit, ref=None: {"behind": 0, "ref": "main"}
+    d._behind_cache.clear()
+    last, _, _ = d.accept_manual("test", "again", "chris", run.session_id)
+    asyncio.run(d.handle_manual(last, "again"))
+    assert not r.sessions[-1].refresh_repo and "behind" not in r.prompts[-1]
+
+
+def test_auto_update_in_agent_yaml(tmp_path):
+    folder = tmp_path / "a"
+    folder.mkdir()
+    (folder / "agent.yaml").write_text("inputs: {repo: {name: gizmo385/alpenglow, auto_update: true}}\n")
+    assert config.load_agent(folder, {})[0].repo.auto_update
+    (folder / "agent.yaml").write_text("inputs: {repo: {name: gizmo385/alpenglow, auto_update: yes please}}\n")
+    with pytest.raises(TypeError, match="auto_update"):
+        config.load_agent(folder, {})
+
+
+def test_a_copy_of_the_servers_checkout(monkeypatch):
+    import httpx
+
+    from dispatcher.github_app import blob_sha
+
+    seen = []
+
+    def dashboard(request: httpx.Request):
+        seen.append((request.url.path, dict(request.url.params), request.headers.get("authorization")))
+        if request.url.path.endswith("/snapshot"):
+            body = github_archive({"versions.yaml": b"kuma: 2\n", "notes.md": b"local\n"}, commit="c" * 40)
+            return httpx.Response(200, content=body, headers={"X-Head": "c" * 40, "X-Base": "b" * 40,
+                                                              "X-State": "s1", "X-Edits": "1"})
+        return httpx.Response(200, json={"head": "d" * 40, "state": "s2", "behind": 2, "changed": True, "edits": 0})
+
+    client = httpx.Client(transport=httpx.MockTransport(dashboard))
+    spec = config.RepoInput(repo="gizmo385/alpenglow", source="server")
+    with pytest.raises(repos.RepoError, match="CHECKOUT_URL"):
+        repos.fetch(spec, client)
+    monkeypatch.setenv("CHECKOUT_URL", "http://alpenglow_dashboard:8080/")
+    monkeypatch.setenv("RUNS_API_TOKEN", "t0k")
+    snap = repos.fetch(spec, client)
+    assert (snap.source, snap.commit, snap.base, snap.state, snap.edits) == ("server", "c" * 40, "b" * 40, "s1", 1)
+    assert snap.manifest == {"versions.yaml": blob_sha(b"kuma: 2\n"), "notes.md": blob_sha(b"local\n")}
+    assert seen[-1] == ("/internal/checkout/snapshot", {"repo": "gizmo385/alpenglow"}, "Bearer t0k")
+    note = repos.prompt_note(snap, spec)
+    assert "server's own checkout" in note and "GitHub has it up to bbbbbbbbbbbb" in note and "1 tracked file" in note
+    st = repos.checkout_status("gizmo385/alpenglow", "c" * 40, "s1", client=httpx.Client(transport=httpx.MockTransport(dashboard)))
+    assert st["behind"] == 2 and seen[-1][1] == {"repo": "gizmo385/alpenglow", "head": "c" * 40, "state": "s1"}
+
+
+def test_source_server_in_agent_yaml(tmp_path):
+    folder = tmp_path / "a"
+    folder.mkdir()
+    (folder / "agent.yaml").write_text("inputs: {repo: {name: gizmo385/alpenglow, source: server}}\n")
+    assert config.load_agent(folder, {})[0].repo.source == "server"
+    for bad, why in (("source: gitlab", "github or server"), ("source: server, ref: dev", "leave ref out")):
+        (folder / "agent.yaml").write_text(f"inputs: {{repo: {{name: gizmo385/alpenglow, {bad}}}}}\n")
+        with pytest.raises(ValueError, match=why):
+            config.load_agent(folder, {})
+
+
+def test_a_conversation_on_the_servers_checkout(tmp_path, monkeypatch):
+    from dispatcher.sessions import SessionFiles
+
+    server = repos.Snapshot(repo="gizmo385/alpenglow", commit="c" * 40, tar=b"SERVER", files=2, source="server",
+                            base="b" * 40, state="s1", edits=1, manifest={"versions.yaml": "v1", "notes.md": "n1"})
+    monkeypatch.setattr(repos, "fetch", lambda spec: server)
+    monkeypatch.setattr(repos, "fetch_github",
+                        lambda spec: repos.Snapshot(repo="gizmo385/alpenglow", commit="e" * 40, tar=b"GH", files=1))
+    answers = {"behind": 0, "changed": True, "edits": 2}
+    monkeypatch.setattr(repos, "checkout_status", lambda repo, head, state: {**answers, "head": head})
+    d, _, r = make(manual=True, sessions=True,
+                   repo=config.RepoInput(repo="gizmo385/alpenglow", source="server"))
+    d.sessions, d.github = SessionFiles(tmp_path / "sessions"), FakeGitHubApp()
+    run, _, _ = d.accept_manual("test", "Bump immich", "chris")
+    r.result = JobResult("Bumped.", False, 1, 0.01, session_id="c1", state=b"WS1", changes="diff1")
+    asyncio.run(d.handle_manual(run, "Bump immich"))
+    sess = d.store.get_session(run.session_id)
+    assert sess.repo_source == {"source": "server", "head": "c" * 40, "base": "b" * 40, "state": "s1", "edits": 1}
+    assert d.sessions.load_manifest(run.session_id) == server.manifest
+
+    # Its pull request starts from the commit GitHub has, and carries only
+    # what changed since the copy.
+    assert asyncio.run(d.pull_request(run.session_id, "chris"))[1] == "opened"
+    call = d.github.calls[-1]
+    assert call["commit"] == "b" * 40 and call["since"] == server.manifest
+
+    # New uncommitted edits on the server: the next turn is told.
+    nxt, _, _ = d.accept_manual("test", "more", "chris", run.session_id)
+    asyncio.run(d.handle_manual(nxt, "more"))
+    assert "is behind the server's checkout, which has new uncommitted edits" in r.prompts[-1]
+    status = asyncio.run(d.repo_status(d.store.get_session(run.session_id), d.store.session_runs(run.session_id)))
+    assert status["source"] == "server" and status["changed"] and status["ref"] is None
+
+    # A merged pull request's new copy comes from GitHub, which has it.
+    d.github.state = "merged"
+    merged, _, _ = d.accept_manual("test", "after", "chris", run.session_id)
+    asyncio.run(d.handle_manual(merged, "after"))
+    assert r.files[-1] == b"GH" and d.store.get_session(run.session_id).repo_source["source"] == "github"
+    assert d.sessions.load_manifest(run.session_id) is None
+
+
+def _session_wrapper(tmp_path):
+    """SESSION_SH with /work and /tmp moved under tmp_path, a stub claude,
+    and a repo copy as the first run leaves it (tagged dispatcher-snapshot)."""
+    import subprocess
+
+    from dispatcher.jobs import SESSION_SH
+
+    work, scratch, bin_ = tmp_path / "work", tmp_path / "tmp", tmp_path / "bin"
+    for p in (work / "repo", scratch, bin_):
+        p.mkdir(parents=True)
+    (bin_ / "claude").write_text("#!/bin/sh\ncat > /dev/null\necho '{\"result\": \"ok\"}'\n")
+    (bin_ / "claude").chmod(0o755)
+    env = {"PATH": f"{bin_}:/usr/bin:/bin", "HOME": str(tmp_path), "GIT_AUTHOR_NAME": "C",
+           "GIT_AUTHOR_EMAIL": "c@x", "GIT_COMMITTER_NAME": "C", "GIT_COMMITTER_EMAIL": "c@x"}
+
+    def git(*args):
+        return subprocess.run(["git", "-C", str(work / "repo"), *args], check=True, env=env,
+                              capture_output=True).stdout.decode()
+
+    def run(snapshot: bytes, mode: str):
+        script = SESSION_SH.replace("/tmp/", f"{scratch}/").replace("/work", str(work))
+        return subprocess.run(["sh", "-c", script, "claude"], input=snapshot + b"hello", capture_output=True,
+                              env={**env, "INPUT_BYTES": str(len(snapshot)), "STATE_BYTES": "0", "REFRESH_REPO": mode})
+
+    return work, git, run
+
+
+def _tar(files: dict[str, str]) -> bytes:
+    import io as iolib
+    import tarfile
+
+    buf = iolib.BytesIO()
+    with tarfile.open(fileobj=buf, mode="w") as tar:
+        for name, text in files.items():
+            data = text.encode()
+            info = tarfile.TarInfo(f"repo/{name}")
+            info.size = len(data)
+            tar.addfile(info, iolib.BytesIO(data))
+    return buf.getvalue()
+
+
+def test_the_session_wrapper_merges_changes_onto_a_newer_copy(tmp_path):
+    from dispatcher.jobs import split_session_output
+
+    work, git, run = _session_wrapper(tmp_path)
+    repo = work / "repo"
+    (repo / "compose.yaml").write_text("image: v1\nrestart: always\nports: 80\n")
+    (repo / "old.md").write_text("old\n")
+    git("init", "-q")
+    git("add", "-A")
+    git("commit", "-qm", "snapshot")
+    git("tag", "dispatcher-snapshot")
+    git("tag", "dispatcher-applied")
+    # The conversation's changes: one line of compose.yaml, a new file, and a
+    # fix someone has since pushed to GitHub as well.
+    (repo / "compose.yaml").write_text("image: v2\nrestart: always\nports: 80\n")
+    (repo / "notes.md").write_text("mine\n")
+    (repo / "fix.md").write_text("fixed\n")
+
+    # GitHub now: another line of compose.yaml changed, old.md gone, a new
+    # README, and the same fix.
+    out = run(_tar({"compose.yaml": "image: v1\nrestart: always\nports: 8080\n", "README.md": "hi\n", "fix.md": "fixed\n"}), "update")
+    assert out.returncode == 0, out.stderr
+    assert (repo / "compose.yaml").read_text() == "image: v2\nrestart: always\nports: 8080\n"  # both
+    assert (repo / "README.md").read_text() == "hi\n" and not (repo / "old.md").exists()
+    assert (repo / "notes.md").read_text() == "mine\n" and (repo / "fix.md").read_text() == "fixed\n"
+    assert not (work / "unapplied.patch").exists() and not (work / ".fresh").exists()
+    # The diff is now against the newer copy: only what GitHub doesn't have.
+    diff = split_session_output(out.stdout.decode())[1]
+    assert "notes.md" in diff and "image: v2" in diff and "fix.md" not in diff and "README" not in diff
+    # The apply tag went with the old copy.
+    assert "dispatcher-applied" not in git("tag")
+
+
+def test_the_session_wrapper_leaves_a_patch_when_changes_clash(tmp_path):
+    work, git, run = _session_wrapper(tmp_path)
+    repo = work / "repo"
+    (repo / "compose.yaml").write_text("image: v1\n")
+    git("init", "-q")
+    git("add", "-A")
+    git("commit", "-qm", "snapshot")
+    git("tag", "dispatcher-snapshot")
+    (repo / "compose.yaml").write_text("image: mine\n")
+
+    out = run(_tar({"compose.yaml": "image: theirs\n"}), "update")
+    assert out.returncode == 0, out.stderr
+    assert (repo / "compose.yaml").read_text() == "image: theirs\n"  # the plain new copy
+    patch = (work / "unapplied.patch").read_text()
+    assert "-image: v1" in patch and "+image: mine" in patch
 
 
 def test_no_pull_requests_for_an_agent_without_a_repo(tmp_path):

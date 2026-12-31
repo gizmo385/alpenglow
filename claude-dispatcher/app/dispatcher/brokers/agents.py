@@ -46,13 +46,16 @@ class Dispatcher:
         self.url, self.secret, self.transport = url.rstrip("/"), secret, transport
 
     def start(self, body: dict) -> dict:
+        return self.post("/brokers/runs", body)
+
+    def post(self, path: str, body: dict) -> dict:
         from .tokens import brokers_key
 
         if not self.secret:
             raise DispatcherError("BROKER_SECRET isn't set")
         try:
             with httpx.Client(transport=self.transport, timeout=TIMEOUT) as c:
-                resp = c.post(f"{self.url}/brokers/runs", json=body,
+                resp = c.post(f"{self.url}{path}", json=body,
                               headers={"x-brokers-key": brokers_key(self.secret)})
         except httpx.HTTPError as err:
             raise DispatcherError(f"couldn't reach the dispatcher: {type(err).__name__}") from err
@@ -61,7 +64,7 @@ class Dispatcher:
                 detail = resp.json().get("detail")
             except ValueError:
                 detail = None
-            raise DispatcherError(f"the dispatcher didn't start it: {detail or resp.status_code}")
+            raise DispatcherError(f"the dispatcher refused: {detail or resp.status_code}")
         return resp.json()
 
 

@@ -145,9 +145,11 @@ class SessionIO:
     # The workspace's repo copy is what a pull request was just made from:
     # tag it, so a later refresh knows what came after.
     mark_pull_request: bool = False
-    # The pull request was merged: swap the repo copy for the fresh snapshot
-    # sent ahead of the workspace, carrying over what came after it.
-    refresh_repo: bool = False
+    # Swap the repo copy for the fresh snapshot sent ahead of the workspace:
+    # "merged" (its pull request was merged: carry over what came after it)
+    # or "update" (someone asked for a newer copy: carry over everything).
+    # "" leaves it alone.
+    refresh_repo: str = ""
     # The repo copy is what was just applied to the server's checkout: tag
     # it, so later runs can show what came after.
     mark_applied: bool = False
@@ -262,7 +264,7 @@ STATE_MAX_BYTES = 64 * 1024 * 1024  # gzipped
 CHANGES_MAX_BYTES = 1_000_000
 
 # For a session run. stdin holds, in order: the repo snapshot (INPUT_BYTES,
-# the first run, or a run after its pull request was merged), the last run's
+# the first run, or a run that updates the copy), the last run's
 # workspace (STATE_BYTES, later runs), then the prompt. The first run makes
 # the repo copy a git repo, so the change so far is `git diff
 # dispatcher-snapshot`. After Claude exits it prints that diff and the
@@ -270,10 +272,16 @@ CHANGES_MAX_BYTES = 1_000_000
 # a marker line, and exits with Claude's code.
 #
 # MARK_PR (the first run after a pull request was opened or updated) commits
-# the repo copy as it was then and tags it dispatcher-pr. REFRESH_REPO (the
-# first run after it was merged) replaces the repo copy with the fresh
-# snapshot, re-applying what changed since dispatcher-pr; a patch that won't
-# apply is left in /work/unapplied.patch. MARK_APPLIED (the first run after
+# the repo copy as it was then and tags it dispatcher-pr. REFRESH_REPO swaps
+# the repo copy for the fresh snapshot sent ahead of the workspace, keeping
+# the conversation's changes: "merged" (the first run after its pull request
+# was merged) keeps what changed since dispatcher-pr, since the rest is in the
+# snapshot now; "update" (someone asked for a newer copy) keeps everything
+# since dispatcher-snapshot. Either way it's a three-way merge (git
+# merge-tree) of those changes with what changed upstream since, so a change
+# that's upstream already merges cleanly instead of applying twice. When they
+# conflict, the copy is the plain snapshot and the changes are left in
+# /work/unapplied.patch. MARK_APPLIED (the first run after
 # the diff was applied to the server's checkout) does the same as MARK_PR with
 # a dispatcher-applied tag, and from then on each run also prints the change
 # since that tag, which is what the next Apply would put on the server. A
@@ -303,19 +311,35 @@ if [ -n "${{MARK_APPLIED:-}}" ] && [ -d /work/repo/.git ]; then
     && git tag -f dispatcher-applied) >/dev/null 2>&1
 fi
 if [ -n "${{REFRESH_REPO:-}}" ] && [ -d /work/.fresh/repo ]; then
-  : > /tmp/.carry.patch
-  if git -C /work/repo rev-parse -q --verify dispatcher-pr >/dev/null 2>&1; then
-    git -C /work/repo add -A -N >/dev/null 2>&1
-    git -C /work/repo diff --binary dispatcher-pr > /tmp/.carry.patch 2>/dev/null
+  if git -C /work/repo rev-parse -q --verify dispatcher-snapshot >/dev/null 2>&1; then
+    (
+      set -e
+      cd /work/repo
+      base=dispatcher-snapshot
+      if [ "$REFRESH_REPO" = merged ] && git rev-parse -q --verify dispatcher-pr >/dev/null 2>&1; then
+        base=dispatcher-pr
+      fi
+      b=$(git rev-parse "$base^{{commit}}")
+      git add -A
+      w=$(git commit-tree "$(git write-tree)" -p "$b" -m "before the update")
+      ft=$(GIT_INDEX_FILE=/tmp/.fresh.idx git --work-tree=/work/.fresh/repo add -A \
+        && GIT_INDEX_FILE=/tmp/.fresh.idx git write-tree)
+      f=$(git commit-tree "$ft" -p "$b" -m snapshot)
+      if t=$(git merge-tree --write-tree "$w" "$f" 2>/dev/null); then
+        t=$(echo "$t" | head -n 1)
+      else
+        t=$ft
+        git diff --binary "$b" "$w" > /work/unapplied.patch
+      fi
+      git read-tree --reset -u "$t"
+      git update-ref HEAD "$f"
+      git tag -f dispatcher-snapshot "$f"
+      git tag -d dispatcher-pr dispatcher-applied 2>/dev/null || true
+    ) >/dev/null 2>&1 || fail "couldn't update the repo copy"
+  else
+    rm -rf /work/repo && mv /work/.fresh/repo /work/repo
   fi
-  rm -rf /work/repo && mv /work/.fresh/repo /work/repo && rm -rf /work/.fresh
-  (cd /work/repo && git init -q && git add -A && git commit -q --allow-empty -m snapshot \
-    && git tag dispatcher-snapshot) >/dev/null 2>&1
-  if [ -s /tmp/.carry.patch ]; then
-    git -C /work/repo apply --whitespace=nowarn /tmp/.carry.patch 2>/dev/null \
-      || cp /tmp/.carry.patch /work/unapplied.patch
-  fi
-  rm -f /tmp/.carry.patch
+  rm -rf /work/.fresh /tmp/.fresh.idx
 fi
 if [ -d /work/repo ] && [ ! -d /work/repo/.git ]; then
   (cd /work/repo && git init -q && git add -A && git commit -q --allow-empty -m snapshot \
@@ -819,7 +843,7 @@ class Runner:
             if session.mark_pull_request:
                 options["environment"]["MARK_PR"] = "1"
             if session.refresh_repo:
-                options["environment"]["REFRESH_REPO"] = "1"
+                options["environment"]["REFRESH_REPO"] = session.refresh_repo
             if session.mark_applied:
                 options["environment"]["MARK_APPLIED"] = "1"
             stdin = (files or b"") + (session.state or b"") + prompt.encode()

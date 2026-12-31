@@ -33,6 +33,9 @@ sessions: true
 inputs:
   repo:
     name: gizmo385/alpenglow
+    # The server's own checkout, with its local commits and pending pins,
+    # rather than GitHub's main (README "Updating a conversation's repo copy").
+    source: server
 
 brokers:
   # "*" is every service and container except the sensitive ones in
