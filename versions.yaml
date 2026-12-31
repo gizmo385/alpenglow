@@ -42,7 +42,7 @@ images:
     policy: auto-eligible
     auto:
       max_bump: major
-      soak: 0d
+      soak: 12h
       verdict: Easy
     reason: First service on the lock, to try the upgrade flow
     compatibility:
@@ -54,7 +54,7 @@ images:
     policy: auto-eligible
     auto:
       max_bump: major
-      soak: 0d
+      soak: 12h
       verdict: Easy
     reason: Moves with henrygd/beszel
   alangrainger/immich-public-proxy:
@@ -181,7 +181,7 @@ images:
     policy: auto-eligible
     auto:
       max_bump: minor
-      soak: 1d
+      soak: 12h
       verdict: Easy
       monitor: DNS
   quay.io/keycloak/keycloak:
@@ -190,7 +190,7 @@ images:
     policy: auto-eligible
     auto:
       max_bump: minor
-      soak: 1d
+      soak: 12h
       verdict: Easy
       monitor: Login
   quay.io/oauth2-proxy/oauth2-proxy:
@@ -298,7 +298,7 @@ images:
     policy: auto-eligible
     auto:
       max_bump: major
-      soak: 0d
+      soak: 12h
       verdict: Easy
   redis:
     tag: 8.12.2-alpine
@@ -361,7 +361,7 @@ images:
     policy: auto-eligible
     auto:
       max_bump: major
-      soak: 0d
+      soak: 12h
       verdict: Easy
       monitor: "System Monitor"
   ghcr.io/klutchell/dnscrypt-proxy:
@@ -375,12 +375,22 @@ images:
   signoz/signoz:
     tag: v0.158.0
     digest: sha256:1becf39fe9d8103765ded9cb5ef8d75de314d04339a18c740e6b7b43e57f76e0
+    policy: auto-eligible
+    auto:
+      max_bump: minor
+      soak: 12h
+      verdict: Easy
     compatibility:
       - signoz/signoz-otel-collector (versioned separately; check the release notes for the collector version SigNoz expects)
       - signoz/ingester/ingester.yaml and signoz/clickhouse/ (config is hand-maintained since leaving Foundry)
   signoz/signoz-otel-collector:
     tag: v0.166.1
     digest: sha256:37728d9a46b237901b0a407ca57d21d500089e54c0c3e7e8b63ed95c545ec208
+    policy: auto-eligible
+    auto:
+      max_bump: minor
+      soak: 12h
+      verdict: Easy
     compatibility:
       - signoz/signoz (versioned separately)
       - signoz/ingester/ingester.yaml
