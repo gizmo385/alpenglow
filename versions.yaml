@@ -397,6 +397,11 @@ images:
   clickhouse/clickhouse-server:
     tag: 26.12.11
     digest: sha256:b9d66949963a8cee6384a1f2640d96b6de44db53307a69475f790efc08bdc1bb
+    policy: auto-eligible
+    auto:
+      max_bump: patch
+      soak: 12h
+      verdict: Easy
     group: clickhouse
     reason: SigNoz's telemetry store
     compatibility:
@@ -405,6 +410,11 @@ images:
   clickhouse/clickhouse-keeper:
     tag: 26.12.11
     digest: sha256:1a1d9d2fae0107e1102e80a3bd98e29f65aafb6f6c98f68ff0f3c8c253eb5e7f
+    policy: auto-eligible
+    auto:
+      max_bump: patch
+      soak: 12h
+      verdict: Easy
     group: clickhouse
     reason: Moves with clickhouse/clickhouse-server
   johly/airtrail:
