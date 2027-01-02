@@ -92,6 +92,13 @@ def test_redirect_aliases_are_not_listed():
     assert urls == ["https://files.acbc.house"]
 
 
+async def test_redirect_aliases_listed_separately(fixture_env):
+    detail = await inventory.build_service("alias_redirect")
+    assert detail is not None
+    assert detail.urls == ["https://files.acbc.house"]
+    assert detail.redirectUrls == ["https://f.acbc.house", "https://files.alpenglow.acbc.house"]
+
+
 def test_single_service_urls():
     assert _routing("tailnet_and_internal")[2] == ["https://home.acbc.house", "https://home.internal.acbc.house"]
     assert _routing("tailnet_pub")[2] == ["https://svc.acbc.house"]

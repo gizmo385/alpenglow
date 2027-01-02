@@ -314,6 +314,7 @@ class RepoService:
     tier: models.Tier = "internal"
     url: Optional[str] = None
     urls: list[str] = field(default_factory=list)  # every served host, url first
+    redirect_urls: list[str] = field(default_factory=list)  # hosts that only redirect
     # compose service name → that container's labels, in compose order
     container_labels: dict[str, dict[str, str]] = field(default_factory=dict)
     restart_policy: str = "—"
@@ -534,6 +535,7 @@ def _scan_repo_uncached(root: Path) -> dict[str, RepoService]:
             tier=tier,
             url=url,
             urls=urls,
+            redirect_urls=redirect_urls(list(container_labels.values()), urls),
             container_labels=container_labels,
             restart_policy=_restart_policy(services_block),
             ports=_ports_summary(services_block),
@@ -757,6 +759,19 @@ def resolve_category(meta: dict, override: Optional[str]) -> str:
 # ── summary/detail assembly ───────────────────────────────────────────────────
 
 
+def redirect_urls(label_sets: list[dict[str, str]], served: list[str]) -> list[str]:
+    """Hosts whose only job is to redirect elsewhere (old or alias names), in
+    compose order, leaving out any host that is also served."""
+    out: list[str] = []
+    for labels in label_sets:
+        for route in _collect_caddy_routes(labels):
+            host = _route_hostname(route) if route.redirect else None
+            url = f"https://{host}" if host else None
+            if url and url not in served and url not in out:
+                out.append(url)
+    return out
+
+
 def _routing_for(repo: RepoService, primary_name: Optional[str]) -> tuple[Optional[str], list[str]]:
     """(url, urls) with the primary container's routes preferred.
 
@@ -900,6 +915,7 @@ async def _build_summary(
         uptimeSeconds=uptime,
         url=url,
         urls=urls,
+        redirectUrls=list(repo.redirect_urls),
         tier=repo.tier,
         containers=refs,
         tags=list(svc_tags),

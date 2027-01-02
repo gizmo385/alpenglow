@@ -9,6 +9,7 @@
 import type { ReactNode } from "react";
 import {
   ArrowClockwiseIcon,
+  ArrowSquareOutIcon,
   CircleIcon,
   ClockIcon,
   CubeIcon,
@@ -80,7 +81,10 @@ export function OverviewTab({ svc, onTagsChanged }: OverviewTabProps) {
   const hasUpdate = Boolean(svc.latestVersion);
   const version = hasUpdate ? `${svc.currentVersion}  →  ${svc.latestVersion}` : svc.currentVersion;
   // Every host it's served on, the one Open goes to first.
-  const domains = svc.urls?.length ? svc.urls : svc.url ? [svc.url] : [];
+  const served = svc.urls?.length ? svc.urls : svc.url ? [svc.url] : [];
+  // Old or alias names that redirect to one of those, listed after them.
+  const redirects = svc.redirectUrls ?? [];
+  const domains = [...served, ...redirects];
 
   return (
     <>
@@ -113,8 +117,9 @@ export function OverviewTab({ svc, onTagsChanged }: OverviewTabProps) {
                 {domains.map((u) => (
                   <li key={u}>
                     <a href={u} target="_blank" rel="noopener noreferrer">
-                      {u.replace(/^https?:\/\//, "")}
+                      {u.replace(/^https?:\/\//, "")} <ArrowSquareOutIcon size={11} />
                     </a>
+                    {redirects.includes(u) && <span className={css.redirectNote}>redirect</span>}
                   </li>
                 ))}
               </ul>

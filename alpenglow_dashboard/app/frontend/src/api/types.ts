@@ -140,6 +140,7 @@ export interface ServiceSummary {
   uptimeSeconds: number | null;
   url: string | null; // the one Open goes to
   urls: string[]; // every host it's served on, url first
+  redirectUrls: string[]; // hosts that only redirect to one of urls
   tier: Tier;
   containers: ContainerRef[];
   tags: string[];

@@ -127,6 +127,7 @@ MOCK_SERVICES: dict[str, dict] = {
         latest="sha-fdfa579", released=0.017, follow="latest",
         changelog="https://github.com/gizmo385/youtube-rss-manager/compare/5c5381c...fdfa579",
         status="up", uptime=464400, url="https://youtube-rss.acbc.house", tier="tailnet",
+        redirects=["https://yt.acbc.house"],
         containers=["youtube_rss_manager"], tags=[], restart=_D, ports="8080", memLimit=None,
     ),
     "trek": dict(
@@ -334,6 +335,7 @@ def _summary(sid: str, s: dict) -> models.ServiceSummary:
         uptimeSeconds=s["uptime"],
         url=s["url"],
         urls=s.get("urls") or ([s["url"]] if s["url"] else []),
+        redirectUrls=s.get("redirects") or [],
         tier=s["tier"],
         containers=[
             models.ContainerRef(name=c, status="running" if s["status"] != "down" else "exited")

@@ -148,12 +148,20 @@
   gap: 3px;
 }
 .domains a {
-  color: inherit;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  color: var(--color-accent-300);
   text-decoration: none;
 }
 .domains a:hover {
-  color: var(--color-accent-300);
   text-decoration: underline;
+}
+.redirectNote {
+  margin-left: 8px;
+  font-family: var(--font-body);
+  font-size: 11px;
+  color: var(--color-neutral-500);
 }
 .factValue.accent {
   color: var(--color-accent-300);
