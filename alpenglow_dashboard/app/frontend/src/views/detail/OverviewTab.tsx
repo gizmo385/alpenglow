@@ -2,13 +2,14 @@
  *
  * auto-fit minmax(240px,1fr) facts grid, then the description paragraph, then the
  * Tags editor. Facts mirror the prototype: Status (colored), Uptime, Image (mono
- * wraps), Version (current → latest, accent when an update exists), Domain,
+ * wraps), Version (current → latest, accent when an update exists), Domain(s),
  * Access tier, Single sign-on (label + mono detection-source sub-line), Restart
  * policy, Ports, Mem limit. */
 
 import type { ReactNode } from "react";
 import {
   ArrowClockwiseIcon,
+  ArrowSquareOutIcon,
   CircleIcon,
   ClockIcon,
   CubeIcon,
@@ -79,6 +80,11 @@ export function OverviewTab({ svc, onTagsChanged }: OverviewTabProps) {
   const tier = TIER_META[svc.tier];
   const hasUpdate = Boolean(svc.latestVersion);
   const version = hasUpdate ? `${svc.currentVersion}  →  ${svc.latestVersion}` : svc.currentVersion;
+  // Every host it's served on, the one Open goes to first.
+  const served = svc.urls?.length ? svc.urls : svc.url ? [svc.url] : [];
+  // Old or alias names that redirect to one of those, listed after them.
+  const redirects = svc.redirectUrls ?? [];
+  const domains = [...served, ...redirects];
 
   return (
     <>
@@ -103,10 +109,25 @@ export function OverviewTab({ svc, onTagsChanged }: OverviewTabProps) {
           valueClass={`${css.mono}${hasUpdate ? ` ${css.accent}` : ""}`}
         />
         <Fact
-          label="Domain"
+          label={domains.length > 1 ? "Domains" : "Domain"}
           icon={<LinkIcon size={13} />}
-          value={svc.url ? svc.url.replace(/^https?:\/\//, "") : "— (no web ingress)"}
-          valueClass={svc.url ? css.monoSmall : undefined}
+          value={
+            domains.length ? (
+              <ul className={css.domains}>
+                {domains.map((u) => (
+                  <li key={u}>
+                    <a href={u} target="_blank" rel="noopener noreferrer">
+                      {u.replace(/^https?:\/\//, "")} <ArrowSquareOutIcon size={11} />
+                    </a>
+                    {redirects.includes(u) && <span className={css.redirectNote}>redirect</span>}
+                  </li>
+                ))}
+              </ul>
+            ) : (
+              "— (no web ingress)"
+            )
+          }
+          valueClass={domains.length ? css.monoSmall : undefined}
         />
         <Fact label="Access tier" icon={tier.icon} value={tier.label} />
         <Fact

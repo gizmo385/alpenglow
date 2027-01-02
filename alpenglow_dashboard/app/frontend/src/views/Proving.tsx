@@ -312,6 +312,27 @@ function DaemonCard({ daemon, reapedAt, reapError, stacks }: {
   );
 }
 
+/** Every address a stack answers on, the bare ``<stack>.<domain>`` one first. */
+function stackUrls(stack: Stack): string[] {
+  const urls = [...new Set(stack.urls)];
+  const bare = (u: string) => u.replace("https://", "").startsWith(`${stack.name}.`);
+  return [...urls.filter(bare), ...urls.filter((u) => !bare(u))];
+}
+
+function StackUrls({ stack }: { stack: Stack }) {
+  const urls = stackUrls(stack);
+  if (!urls.length) return null;
+  return (
+    <span className={css.urls}>
+      {urls.map((u) => (
+        <a key={u} className={css.url} href={u} target="_blank" rel="noreferrer">
+          {u.replace("https://", "")} <ArrowSquareOutIcon size={11} />
+        </a>
+      ))}
+    </span>
+  );
+}
+
 function StackCard({ s, onAct, busy, onDown }: {
   s: Stack;
   onAct: (name: string, a: Action) => void;
@@ -329,11 +350,7 @@ function StackCard({ s, onAct, busy, onDown }: {
           <Link to={`/proving/${s.name}`} className={css.stackName}>
             {s.name}
           </Link>
-          {s.urls[0] && (
-            <a className={css.url} href={s.urls[0]} target="_blank" rel="noreferrer">
-              {s.urls[0].replace("https://", "")} <ArrowSquareOutIcon size={11} />
-            </a>
-          )}
+          <StackUrls stack={s} />
         </div>
         <span className={`${css.health} ${h.cls}`}>{h.label}</span>
       </div>
@@ -351,7 +368,11 @@ function StackCard({ s, onAct, busy, onDown }: {
           <li key={v.name}>
             <SvcDot state={v.state} />
             <span className={css.svcName}>{v.name}</span>
-            {v.url && <span className="tag tag-outline">routed</span>}
+            {v.url && (
+              <span className="tag tag-outline" title={v.url.replace("https://", "")}>
+                routed
+              </span>
+            )}
             <span className={css.svcNote}>{stateText(v)}</span>
           </li>
         ))}
@@ -530,7 +551,12 @@ function ServicesTab({ stack, onLogs }: { stack: Stack; onLogs: (service: string
               <tr key={v.name}>
                 <td>
                   <span className={css.svcCell}>
-                    <SvcDot state={v.state} /> <b>{v.name}</b> {v.url && <span className="tag tag-outline">routed</span>}
+                    <SvcDot state={v.state} /> <b>{v.name}</b>{" "}
+                    {v.url && (
+                      <a className={css.url} href={v.url} target="_blank" rel="noreferrer">
+                        {v.url.replace("https://", "")} <ArrowSquareOutIcon size={11} />
+                      </a>
+                    )}
                   </span>
                 </td>
                 <td className={css.mono}>{v.image}</td>
@@ -931,11 +957,7 @@ export function ProvingStack() {
           <div>
             <h1 className={css.detailTitle}>{name}</h1>
             <p className={`${views.pageSub} ${css.metaRow}`}>
-              {stack?.urls[0] && (
-                <a href={stack.urls[0]} className={css.url} target="_blank" rel="noreferrer">
-                  {stack.urls[0].replace("https://", "")} <ArrowSquareOutIcon size={11} />
-                </a>
-              )}
+              {stack && <StackUrls stack={stack} />}
               <Owner owner={stack?.owner ?? lastUp?.owner ?? ""} runId={stack?.runId ?? lastUp?.runId} />
               {stack && stack.expires > 0 && (
                 <span>

@@ -1,0 +1,15 @@
+# a served host plus redirecting aliases (copyparty / youtube_rss_manager-style):
+# the aliases aren't listed and never become the url.
+services:
+  alias_redirect:
+    image: example/files:1
+    container_name: alias_redirect
+    labels:
+      caddy_0: "*.acbc.house"
+      caddy_0.@files.host: "files.acbc.house"
+      caddy_0.reverse_proxy: "@files {{upstreams 4180}}"
+      caddy_0.@short.host: "f.acbc.house"
+      caddy_0.redir: "@short https://files.acbc.house{uri} permanent"
+      caddy_1: "*.alpenglow.acbc.house"
+      caddy_1.@files_old.host: "files.alpenglow.acbc.house"
+      caddy_1.redir: "@files_old https://files.acbc.house{uri} permanent"

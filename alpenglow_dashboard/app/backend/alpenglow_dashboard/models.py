@@ -173,7 +173,9 @@ class ServiceSummary(BaseModel):
     changelogUrl: Optional[str]
     status: Status
     uptimeSeconds: Optional[int]
-    url: Optional[str]
+    url: Optional[str]  # the one to open
+    urls: list[str] = []  # every host the service is served on, url first
+    redirectUrls: list[str] = []  # hosts that only redirect to one of urls (old or alias names)
     tier: Tier
     containers: list[ContainerRef]
     tags: list[str]

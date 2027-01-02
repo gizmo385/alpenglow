@@ -65,6 +65,54 @@ def test_no_labels_is_internal_no_url():
     assert url is None
 
 
+def _routing(sid: str):
+    doc = inventory.yaml.safe_load((FIXTURE_SERVICES / sid / "compose.yaml").read_text())
+    return inventory.derive_routing(list(inventory._container_labels(doc["services"]).values()))
+
+
+def test_every_container_host_is_listed():
+    """Two containers reusing caddy_0/caddy_1 both keep their hosts, and one
+    host label naming two hosts lists both."""
+    tier, url, urls = _routing("share_proxy")
+    assert tier == "public"
+    # compose order with no primary known: the share proxy comes first
+    assert url == "https://app-share.acbc.house"
+    assert urls == [
+        "https://app-share.acbc.house",
+        "https://app.acbc.house",
+        "https://app.internal.acbc.house",
+        "https://app-lan.internal.acbc.house",
+    ]
+
+
+def test_redirect_aliases_are_not_listed():
+    tier, url, urls = _routing("alias_redirect")
+    assert tier == "management"  # unchanged: the *.alpenglow label still counts
+    assert url == "https://files.acbc.house"
+    assert urls == ["https://files.acbc.house"]
+
+
+async def test_redirect_aliases_listed_separately(fixture_env):
+    detail = await inventory.build_service("alias_redirect")
+    assert detail is not None
+    assert detail.urls == ["https://files.acbc.house"]
+    assert detail.redirectUrls == ["https://f.acbc.house", "https://files.alpenglow.acbc.house"]
+
+
+def test_single_service_urls():
+    assert _routing("tailnet_and_internal")[2] == ["https://home.acbc.house", "https://home.internal.acbc.house"]
+    assert _routing("tailnet_pub")[2] == ["https://svc.acbc.house"]
+    assert _routing("nolabels")[2] == []
+
+
+async def test_primary_container_host_opens_first(fixture_env):
+    detail = await inventory.build_service("share_proxy")
+    assert detail is not None
+    assert detail.url == "https://app.acbc.house"
+    assert detail.urls[:2] == ["https://app.acbc.house", "https://app-share.acbc.house"]
+    assert len(detail.urls) == 4
+
+
 # ── compose fact parsing ──────────────────────────────────────────────────────
 
 

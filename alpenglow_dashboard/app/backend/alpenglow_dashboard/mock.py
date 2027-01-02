@@ -49,6 +49,7 @@ MOCK_SERVICES: dict[str, dict] = {
         image="ghcr.io/immich-app/immich-server:release", version="v2.5.1",
         latest="v2.6.0", released=3, changelog="https://github.com/immich-app/immich/releases",
         status="up", uptime=1051200, url="https://photos.acbc.house", tier="public",
+        urls=["https://photos.acbc.house", "https://photos-share.acbc.house"],
         containers=["immich_server", "immich_machine_learning", "immich_public_proxy"],
         tags=["GPU", "User data"],
         restart=_D, ports="2283", memLimit=None,
@@ -126,6 +127,7 @@ MOCK_SERVICES: dict[str, dict] = {
         latest="sha-fdfa579", released=0.017, follow="latest",
         changelog="https://github.com/gizmo385/youtube-rss-manager/compare/5c5381c...fdfa579",
         status="up", uptime=464400, url="https://youtube-rss.acbc.house", tier="tailnet",
+        redirects=["https://yt.acbc.house"],
         containers=["youtube_rss_manager"], tags=[], restart=_D, ports="8080", memLimit=None,
     ),
     "trek": dict(
@@ -332,6 +334,8 @@ def _summary(sid: str, s: dict) -> models.ServiceSummary:
         status=s["status"],
         uptimeSeconds=s["uptime"],
         url=s["url"],
+        urls=s.get("urls") or ([s["url"]] if s["url"] else []),
+        redirectUrls=s.get("redirects") or [],
         tier=s["tier"],
         containers=[
             models.ContainerRef(name=c, status="running" if s["status"] != "down" else "exited")
