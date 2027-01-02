@@ -140,6 +140,21 @@
   font-size: 12.5px;
   word-break: break-all;
 }
+.domains {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 3px;
+}
+.domains a {
+  color: inherit;
+  text-decoration: none;
+}
+.domains a:hover {
+  color: var(--color-accent-300);
+  text-decoration: underline;
+}
 .factValue.accent {
   color: var(--color-accent-300);
 }

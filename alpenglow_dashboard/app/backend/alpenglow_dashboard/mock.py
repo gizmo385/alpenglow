@@ -49,6 +49,7 @@ MOCK_SERVICES: dict[str, dict] = {
         image="ghcr.io/immich-app/immich-server:release", version="v2.5.1",
         latest="v2.6.0", released=3, changelog="https://github.com/immich-app/immich/releases",
         status="up", uptime=1051200, url="https://photos.acbc.house", tier="public",
+        urls=["https://photos.acbc.house", "https://photos-share.acbc.house"],
         containers=["immich_server", "immich_machine_learning", "immich_public_proxy"],
         tags=["GPU", "User data"],
         restart=_D, ports="2283", memLimit=None,
@@ -332,6 +333,7 @@ def _summary(sid: str, s: dict) -> models.ServiceSummary:
         status=s["status"],
         uptimeSeconds=s["uptime"],
         url=s["url"],
+        urls=s.get("urls") or ([s["url"]] if s["url"] else []),
         tier=s["tier"],
         containers=[
             models.ContainerRef(name=c, status="running" if s["status"] != "down" else "exited")

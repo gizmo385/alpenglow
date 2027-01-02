@@ -8,3 +8,6 @@ services:
     category: Monitoring
     icon: ph-chart-line
     description: Fixture monitoring service.
+  share_proxy:
+    description: Fixture service whose public share proxy is listed before its server.
+    primary_container: share_proxy_server

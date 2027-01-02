@@ -107,29 +107,56 @@ def _worst(statuses: list[models.Status]) -> models.Status:
 @dataclass
 class CaddyRoute:
     site: str  # the caddy site label value, e.g. "*.acbc.house", "acbc.house", "*.internal.acbc.house:10443"
-    host: Optional[str] = None  # the @x.host value, e.g. "glances.alpenglow.acbc.house"
+    host: Optional[str] = None  # one @x.host value, e.g. "glances.alpenglow.acbc.house"
+    # The matcher is only used to redirect elsewhere (an old or alias name,
+    # ``caddy.redir: "@old https://new…"``), so the host isn't where it's served.
+    redirect: bool = False
 
 
 def _collect_caddy_routes(labels: dict[str, str]) -> list[CaddyRoute]:
-    """Group caddy labels into routes keyed by their caddy prefix.
+    """Turn one container's caddy labels into routes, one per host it answers on.
 
     caddy-docker-proxy uses either a single ``caddy`` prefix or numbered
     ``caddy_0``/``caddy_1`` prefixes; the site value is the bare prefix label and
-    the matcher host lives in ``<prefix>.@name.host``.
+    each matcher's hosts live in ``<prefix>.@name.host``. A prefix can carry
+    several matchers (a served name and a redirecting alias), and one
+    ``host`` value can name several space-separated hosts, so each host gets its
+    own route. A site with no host matcher (the literal apex) is one route.
     """
-    routes: dict[str, CaddyRoute] = {}
+    sites: dict[str, str] = {}
+    matchers: dict[str, dict[str, list[str]]] = {}  # prefix → matcher → hosts
+    # prefix → matcher → kinds of directive that use it ("redir" or "other")
+    used_by: dict[str, dict[str, set[str]]] = {}
     for key, value in labels.items():
         if not isinstance(value, str):
             value = str(value)
-        # bare site label: "caddy" or "caddy_0"
-        if key == "caddy" or (key.startswith("caddy_") and "." not in key):
-            routes.setdefault(key, CaddyRoute(site="")).site = value.strip()
+        prefix, _, rest = key.partition(".")
+        if prefix != "caddy" and not (prefix.startswith("caddy_") and prefix[6:].isdigit()):
             continue
-        # host matcher: "caddy.@foo.host" or "caddy_1.@foo.host"
-        if key.endswith(".host") and (key.startswith("caddy.@") or key.startswith("caddy_")):
-            prefix = key.split(".", 1)[0]
-            routes.setdefault(prefix, CaddyRoute(site="")).host = value.strip()
-    return [r for r in routes.values() if r.site]
+        if not rest:
+            sites[prefix] = value.strip()
+        elif rest.startswith("@"):
+            name, _, field_name = rest.partition(".")
+            if field_name == "host":
+                matchers.setdefault(prefix, {}).setdefault(name, []).extend(value.split())
+        else:
+            kind = "redir" if rest.split(".")[-1].split("_")[0] == "redir" else "other"
+            for token in value.split():
+                if token.startswith("@"):
+                    used_by.setdefault(prefix, {}).setdefault(token, set()).add(kind)
+
+    routes: list[CaddyRoute] = []
+    for prefix, site in sites.items():
+        if not site:
+            continue
+        named = matchers.get(prefix) or {}
+        if not named:
+            routes.append(CaddyRoute(site=site))
+            continue
+        for name, hosts in named.items():
+            redirect = used_by.get(prefix, {}).get(name) == {"redir"}
+            routes.extend(CaddyRoute(site=site, host=h, redirect=redirect) for h in hosts)
+    return routes
 
 
 def _site_is_public(site: str) -> bool:
@@ -153,7 +180,20 @@ def _route_hostname(route: CaddyRoute) -> Optional[str]:
 
 
 def derive_tier_and_url(labels: dict[str, str]) -> tuple[models.Tier, Optional[str]]:
-    """Derive (tier, url) from a service's merged caddy labels.
+    """Derive (tier, url) from one set of caddy labels (see :func:`derive_routing`)."""
+    tier, url, _ = derive_routing([labels])
+    return tier, url
+
+
+def derive_routing(
+    label_sets: list[dict[str, str]],
+) -> tuple[models.Tier, Optional[str], list[str]]:
+    """Derive (tier, url, urls) from a service's caddy labels, one dict per container.
+
+    ``url`` is the one to open; ``urls`` is every host the service is served on,
+    ``url`` first. Labels are read per container because two containers of one
+    project often reuse the same ``caddy_0``/``caddy_1`` prefixes (immich's
+    server and its share proxy), and merging them would drop all but one.
 
     Tier precedence (per PLAN.md Ground truth), highest wins:
       1. ``*.internal.acbc.house`` present            → ``internal``  (LAN-only)
@@ -169,9 +209,10 @@ def derive_tier_and_url(labels: dict[str, str]) -> tuple[models.Tier, Optional[s
     pattern is the LAN-only mirror, so it does not force the whole service to
     ``internal`` — see below.
     """
-    routes = _collect_caddy_routes(labels)
+    per_container = [_collect_caddy_routes(labels) for labels in label_sets]
+    routes = [r for found in per_container for r in found]
     if not routes:
-        return "internal", None
+        return "internal", None, []
 
     domains = [_site_domain(r.site) for r in routes]
     has_internal = any(d.endswith("internal.acbc.house") for d in domains)
@@ -202,9 +243,21 @@ def derive_tier_and_url(labels: dict[str, str]) -> tuple[models.Tier, Optional[s
     else:
         tier = "tailnet"
 
-    # ── url: prefer the primary (non-:10443) route matching the chosen tier ──
-    url = _pick_url(routes, tier)
-    return tier, url
+    # ── url: the first container (primary first) that serves anything, and
+    # within it the primary (non-:10443) route matching the chosen tier ──
+    served = [r for r in routes if not r.redirect]
+    url = None
+    for found in per_container:
+        url = _pick_url([r for r in found if not r.redirect], tier)
+        if url:
+            break
+    url = url or _pick_url(routes, tier)
+    urls = [url] if url else []
+    for route in served:
+        host = _route_hostname(route)
+        if host and f"https://{host}" not in urls:
+            urls.append(f"https://{host}")
+    return tier, url, urls
 
 
 def _pick_url(routes: list[CaddyRoute], tier: models.Tier) -> Optional[str]:
@@ -260,6 +313,9 @@ class RepoService:
     labels: dict[str, str] = field(default_factory=dict)  # merged across containers
     tier: models.Tier = "internal"
     url: Optional[str] = None
+    urls: list[str] = field(default_factory=list)  # every served host, url first
+    # compose service name → that container's labels, in compose order
+    container_labels: dict[str, dict[str, str]] = field(default_factory=dict)
     restart_policy: str = "—"
     ports: str = "—"
     mem_limit: Optional[str] = None
@@ -267,20 +323,30 @@ class RepoService:
     container_names: dict[str, str] = field(default_factory=dict)
 
 
-def _merged_labels(services_block: dict[str, dict]) -> dict[str, str]:
-    merged: dict[str, str] = {}
-    for svc in services_block.values():
+def _container_labels(services_block: dict[str, dict]) -> dict[str, dict[str, str]]:
+    """Each compose service's labels as a str → str dict, in compose order."""
+    out: dict[str, dict[str, str]] = {}
+    for sname, svc in services_block.items():
         if not isinstance(svc, dict):
             continue
+        found: dict[str, str] = {}
         labels = svc.get("labels")
         if isinstance(labels, dict):
             for k, v in labels.items():
-                merged[str(k)] = v if isinstance(v, str) else str(v)
+                found[str(k)] = v if isinstance(v, str) else str(v)
         elif isinstance(labels, list):
             for item in labels:
                 if isinstance(item, str) and "=" in item:
                     k, v = item.split("=", 1)
-                    merged[k.strip()] = v.strip()
+                    found[k.strip()] = v.strip()
+        out[str(sname)] = found
+    return out
+
+
+def _merged_labels(services_block: dict[str, dict]) -> dict[str, str]:
+    merged: dict[str, str] = {}
+    for found in _container_labels(services_block).values():
+        merged.update(found)
     return merged
 
 
@@ -457,7 +523,8 @@ def _scan_repo_uncached(root: Path) -> dict[str, RepoService]:
         raw_name = doc.get("name") if isinstance(doc, dict) else None
         project_name = str(raw_name).strip() if isinstance(raw_name, (str, int)) and str(raw_name).strip() else entry.name
         labels = _merged_labels(services_block)
-        tier, url = derive_tier_and_url(labels)
+        container_labels = _container_labels(services_block)
+        tier, url, urls = derive_routing(list(container_labels.values()))
         result[entry.name] = RepoService(
             id=entry.name,
             compose_path=compose,
@@ -466,6 +533,8 @@ def _scan_repo_uncached(root: Path) -> dict[str, RepoService]:
             labels=labels,
             tier=tier,
             url=url,
+            urls=urls,
+            container_labels=container_labels,
             restart_policy=_restart_policy(services_block),
             ports=_ports_summary(services_block),
             mem_limit=_mem_limit(services_block),
@@ -688,6 +757,22 @@ def resolve_category(meta: dict, override: Optional[str]) -> str:
 # ── summary/detail assembly ───────────────────────────────────────────────────
 
 
+def _routing_for(repo: RepoService, primary_name: Optional[str]) -> tuple[Optional[str], list[str]]:
+    """(url, urls) with the primary container's routes preferred.
+
+    The scan orders containers as compose does, which for immich puts the public
+    share proxy (photos-share) ahead of the server (photos). ``primary_name`` is
+    a compose service name or a container_name.
+    """
+    names = list(repo.container_labels)
+    first = [n for n in names if primary_name and primary_name in (n, repo.container_names.get(n))]
+    if not first:
+        return repo.url, list(repo.urls)
+    ordered = first + [n for n in names if n not in first]
+    _, url, urls = derive_routing([repo.container_labels[n] for n in ordered])
+    return url, urls
+
+
 def _select_primary(
     sid: str, repo: RepoService, meta: dict, containers: list[DockerContainer]
 ) -> tuple[Optional[str], Optional[DockerContainer]]:
@@ -751,6 +836,7 @@ async def _build_summary(
     enrich_all: Optional[dict[str, dict]] = None,
 ) -> models.ServiceDetail:
     primary_name, primary = _select_primary(sid, repo, meta, containers)
+    url, urls = _routing_for(repo, (primary.service if primary else None) or primary_name)
 
     # container refs + aggregate status
     #
@@ -812,7 +898,8 @@ async def _build_summary(
         changelogUrl=enrich.get("changelogUrl"),
         status=status,
         uptimeSeconds=uptime,
-        url=repo.url,
+        url=url,
+        urls=urls,
         tier=repo.tier,
         containers=refs,
         tags=list(svc_tags),

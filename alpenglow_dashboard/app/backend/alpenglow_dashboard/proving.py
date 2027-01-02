@@ -288,8 +288,9 @@ def _mock_stacks() -> list[dict]:
                   memory=1024, restarts=6, exit_code=1),
          ]},
         {"name": "weather-tracker", "owner": "agent:assistant", "expires": _ts(days=6, hours=13), "run_id": "beef412abcde",
-         "urls": [f"https://weather-tracker.{d}"], "working": None, "last_up": None,
+         "urls": [f"https://api-weather-tracker.{d}", f"https://weather-tracker.{d}"], "working": None, "last_up": None,
          "services": [
+             _svc("api", "built here (Dockerfile)", url=f"https://api-weather-tracker.{d}"),
              _svc("redis", "redis:8.12.2"),
              _svc("web", "built here (Dockerfile)", url=f"https://weather-tracker.{d}"),
              _svc("worker", "built here (Dockerfile)"),

@@ -1,0 +1,27 @@
+# immich-style: a public share proxy listed before the server, both reusing
+# caddy prefixes. Every host shows; the primary (server) host opens.
+services:
+  share:
+    image: example/share-proxy:1
+    container_name: share_proxy
+    labels:
+      caddy_0: "*.acbc.house"
+      caddy_0.@share.host: "app-share.acbc.house"
+      caddy_0.reverse_proxy: "@share {{upstreams http 3000}}"
+      caddy_1: "*.acbc.house:10443"
+      caddy_1.@share.host: "app-share.acbc.house"
+      caddy_1.reverse_proxy: "@share {{upstreams http 3000}}"
+  share_proxy_server:
+    image: example/app:2
+    container_name: share_proxy_server
+    labels:
+      caddy: "*.acbc.house"
+      caddy.@app.host: "app.acbc.house"
+      caddy.reverse_proxy: "@app {{upstreams http 2283}}"
+  sidecar:
+    image: example/sidecar:1
+    container_name: share_proxy_sidecar
+    labels:
+      caddy_0: "*.internal.acbc.house"
+      caddy_0.@lan.host: "app.internal.acbc.house app-lan.internal.acbc.house"
+      caddy_0.reverse_proxy: "@lan {{upstreams http 2283}}"
