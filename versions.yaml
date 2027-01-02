@@ -464,5 +464,5 @@ images:
     tag: '3.23'
     digest: sha256:469c9ea410b9215eaee7976ba6c0639039b444be8e5d638f7abbada189971eb2
   ghcr.io/berriai/litellm:
-    tag: main-stable
-    digest: sha256:77a5829661ef3bcf03ba661ce9e59668ceaab6e1d1dc6dc52b14811209c43110
+    tag: v1.116.0
+    digest: sha256:3da50b8ad7c69c7188b1da1bde3c42f0b60d87abdf4d931a374e916dfc041c31
